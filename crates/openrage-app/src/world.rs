@@ -26,7 +26,7 @@ mod field;
 pub mod lakes;
 pub use archetype_textures::add_archetype_textures;
 mod shared;
-pub use field::{CELL, Field, Levels, NearField, Switches, densest};
+pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
 const CACHE_VERSION: &str = "openrage-world 6";
 
@@ -456,9 +456,19 @@ impl LodLinks {
     /// The coarser stand-in of `link`: in this file when the place there holds one of the
     /// next level (a file may hold several levels), else in the `parent` file.
     pub fn parent_of<'a>(&'a self, link: &LodLink, parent: Option<&'a LodLinks>) -> Option<&'a LodLink> {
+        let (in_parent, at) = self.parent_place(link, parent)?;
+        if in_parent { parent?.entities.get(at) } else { self.entities.get(at) }
+    }
+
+    /// Where the coarser stand-in of `link` is ([`Self::parent_of`]): whether
+    /// in the `parent` file, and its place among the entities there.
+    pub fn parent_place(&self, link: &LodLink, parent: Option<&LodLinks>) -> Option<(bool, usize)> {
         let at = link.parent?;
-        let next = |l: &&LodLink| l.level == link.level + 1;
-        self.entities.get(at).filter(next).or_else(|| parent?.entities.get(at).filter(next))
+        let next = |l: &LodLink| l.level == link.level + 1;
+        if self.entities.get(at).is_some_and(next) {
+            return Some((false, at));
+        }
+        parent?.entities.get(at).is_some_and(next).then_some((true, at))
     }
 }
 
@@ -596,7 +606,7 @@ fn push_entity(world: &World, e: roxmltree::Node, lod: &EntityLod, out: &mut Vec
     else {
         return;
     };
-    let interior = world.archetypes.get(&arch).map(|a| a.interior.as_slice()).unwrap_or_default();
+    let interior = find_named(&world.archetypes, &arch).map(|(_, a)| a.interior.as_slice()).unwrap_or_default();
     if e.attribute("type") == Some("CMloInstanceDef") || !interior.is_empty() {
         let place = math::from_trs(p, conjugate(r), [1.0; 3]);
         out.extend(interior.iter().map(|o| {
@@ -675,6 +685,45 @@ pub struct Files {
     pub models: HashMap<String, String>,
     /// `name` (without extension) → path of its `.ytd`.
     pub textures: HashMap<String, String>,
+    /// The names of `textures` by their hash, made when first asked for.
+    texture_hashes: std::sync::OnceLock<HashMap<u32, String>>,
+}
+
+impl Files {
+    /// The texture dictionary `txd` as the files name it, and its path:
+    /// found whether written in another case or by its hash (`hash_…`),
+    /// as archetypes often name theirs.
+    pub fn texture_file(&self, txd: &str) -> Option<(&str, &str)> {
+        if let Some((name, path)) = find_named(&self.textures, txd) {
+            return Some((name, path));
+        }
+        let hash = hash_of(&txd.to_ascii_lowercase())?;
+        let hashes = self.texture_hashes.get_or_init(|| {
+            self.textures.keys().map(|n| (rage_core::hash::joaat(&n.to_ascii_lowercase()), n.clone())).collect()
+        });
+        let (name, path) = self.textures.get_key_value(hashes.get(&hash)?)?;
+        Some((name, path))
+    }
+}
+
+/// The hash a name written as `hash_…` stands for.
+fn hash_of(name: &str) -> Option<u32> {
+    let hex = name.get(..5).filter(|p| p.eq_ignore_ascii_case("hash_")).and(name.get(5..))?;
+    u32::from_str_radix(hex, 16).ok()
+}
+
+/// The ways the game's files write a name: as it is, in lower case, and by
+/// its hash (`hash_…`, the digits in either case). A name known only by its
+/// hash is written so in some files and in other cases in others.
+fn spellings(name: &str) -> [String; 4] {
+    let lower = name.to_ascii_lowercase();
+    let hash = hash_of(&lower).unwrap_or_else(|| rage_core::hash::joaat(&lower));
+    [name.to_owned(), lower, format!("hash_{hash:08x}"), format!("hash_{hash:08X}")]
+}
+
+/// The entry of `map` for `name` in any of its [`spellings`].
+pub(crate) fn find_named<'a, V>(map: &'a HashMap<String, V>, name: &str) -> Option<(&'a String, &'a V)> {
+    spellings(name).iter().find_map(|n| map.get_key_value(n))
 }
 
 /// The name map files call a file by: one whose name is not known (RDR2:
@@ -744,8 +793,9 @@ fn load_placed(
     let (total, done) = (list.len(), std::sync::atomic::AtomicUsize::new(0));
     progress(0, total);
     let read = |txd: &str| {
-        let tpath = files.textures.get(txd)?;
-        crate::models::dictionary_at(tpath, side, || shared::read(game_dir, keys.clone(), tpath))
+        let (name, tpath) = files.texture_file(txd)?;
+        let dictionary = crate::models::dictionary_at(tpath, side, || shared::read(game_dir, keys.clone(), tpath))?;
+        Some((name.to_owned(), dictionary))
     };
     list.into_par_iter()
         .flat_map_iter(|(vpath, wanted)| {
@@ -763,7 +813,7 @@ fn load_placed(
                     None => file.take().or_else(|| dictionary.as_deref().cloned()),
                 };
                 let Some(mut model) = model else { continue };
-                let own = world.archetypes.get(name).and_then(|a| a.textures.as_deref());
+                let own = archetype_textures::archetype_dictionary(world, name);
                 shared::add_textures(&mut model, own, &world.parents, &read);
                 out.push((name.to_owned(), model, transforms));
             }
@@ -795,15 +845,13 @@ fn dictionary(
 /// The file an archetype's model is read from, and the hash of its name
 /// there when it is one drawable of a dictionary.
 fn model_file<'a>(world: &World, files: &'a Files, name: &str) -> Option<(&'a str, Option<u32>)> {
-    if let Some(vpath) = files.models.get(name) {
+    if let Some((_, vpath)) = find_named(&files.models, name) {
         return Some((vpath, None));
     }
-    let dictionary = world.archetypes.get(name)?.drawables.as_deref()?;
-    let vpath = files.models.get(dictionary)?;
-    let hash = match name.strip_prefix("hash_") {
-        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-        None => rage_core::hash::joaat(name),
-    };
+    let dictionary = find_named(&world.archetypes, name)?.1.drawables.as_deref()?;
+    let (_, vpath) = find_named(&files.models, dictionary)?;
+    let lower = name.to_ascii_lowercase();
+    let hash = hash_of(&lower).unwrap_or_else(|| rage_core::hash::joaat(&lower));
     Some((vpath, Some(hash)))
 }
 
