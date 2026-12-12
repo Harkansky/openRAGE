@@ -332,10 +332,17 @@ pub(super) fn reach(e: &MapEntity, radius: f32) -> f32 {
     if e.in_interior && e.placed.archetype.contains("shell") { radius * 2.5 } else { radius }
 }
 
-/// A map file's name as others name it as their parent: without folders and `.ymap`.
+/// A map file's name as others name it as their parent: without folders and
+/// `.ymap`; one whose name is not known (RDR2: `…/hash/A4AA98EF.ymap`) by its
+/// hash, as `hash_a4aa98ef`.
 fn map_name(vpath: &str) -> String {
-    let file = vpath.rsplit('/').next().unwrap_or(vpath);
-    file.strip_suffix(".ymap").unwrap_or(file).to_ascii_lowercase()
+    let mut parts = vpath.rsplit('/');
+    let file = parts.next().unwrap_or(vpath).to_ascii_lowercase();
+    let stem = file.strip_suffix(".ymap").unwrap_or(&file);
+    let unnamed = parts.next().is_some_and(|folder| folder.eq_ignore_ascii_case("hash"))
+        && stem.len() == 8
+        && stem.bytes().all(|b| b.is_ascii_hexdigit());
+    if unnamed { format!("hash_{stem}") } else { stem.to_owned() }
 }
 
 /// Whether a low-detail stand-in is drawn from `centre`. As in the game, a
@@ -878,6 +885,8 @@ mod tests {
         // A place holding no next level anywhere: none.
         assert_eq!(own.parent_of(&own.entities[2], Some(&above)), None);
         assert_eq!(map_name("x64.rpf/levels/cs4_LOD.ymap"), "cs4_lod");
+        assert_eq!(map_name("x64/levels/rdr3/area/lod/a.rpf/hash/A4AA98EF.ymap"), "hash_a4aa98ef");
+        assert_eq!(map_name("x64/levels/hash/not_hex1.ymap"), "not_hex1");
     }
 
     /// A map file of `items` (name, `lodLevel` without `LODTYPES_DEPTH_`, x, parent index,
