@@ -168,9 +168,11 @@ pub(crate) fn open_model_with_animation(ui: &AppWindow, model: String, ycd: Stri
 pub(crate) fn open_model(ui: &AppWindow, model: String, ycd: Option<String>) {
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     ui.set_status(format!("Opening {model} …").into());
+    let loading = loading::work(ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = load_model_preview(&game_dir, keys, &model);
+        drop(loading);
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
             Ok(m) => {
                 let name = model.rsplit('/').next().unwrap_or(&model).to_owned();
@@ -473,6 +475,7 @@ pub(crate) fn save_scene_glb(
         else {
             return;
         };
+        let _loading = loading::begin_in(&main, loading::Kind::Work);
         let refs: Vec<(&openrage_app::models::LoadedModel, &openrage_app::models::Look, &[rage_formats::math::Mat4])> =
             items.iter().map(|(p, l, t)| (&p.loaded, l, t.as_slice())).collect();
         let result = openrage_app::models::scene_to_glb(&stem, &refs, center)
@@ -509,6 +512,7 @@ pub(crate) fn save_glb_with(
         else {
             return;
         };
+        let _loading = loading::begin_in(&main, loading::Kind::Work);
         let mut result = write_glb(&model, options, &path);
         if let Some(c) = collision.filter(|_| result.is_ok()) {
             let stem = path.file_stem().map_or_else(|| model.name.clone(), |s| s.to_string_lossy().into_owned());
@@ -549,6 +553,7 @@ pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWin
         else {
             return;
         };
+        let _loading = loading::begin_in(&main, loading::Kind::Work);
         let result = rage_formats::png(w, h, &rgba)
             .map_err(|e| e.to_string())
             .and_then(|png| std::fs::write(&path, png).map_err(|e| e.to_string()));

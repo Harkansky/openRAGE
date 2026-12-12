@@ -34,6 +34,7 @@ mod groups;
 mod history;
 mod i18n;
 mod legend;
+mod loading;
 mod logging;
 mod marks;
 mod mod_loader_ui;

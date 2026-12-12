@@ -55,16 +55,7 @@ fn wire_navigation(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
-    ui.on_tree_toggle(move |i| {
-        with_ui(&w, |ui| {
-            with_app(|a| {
-                if let Some(dir) = a.game_dir.clone() {
-                    a.tree.toggle(i as usize, &dir, a.keys.clone(), a.overlay);
-                }
-            });
-            refresh_tree(ui, None);
-        })
-    });
+    ui.on_tree_toggle(move |i| with_ui(&w, |ui| toggle_tree_node(ui, i as usize)));
     let w = ui.as_weak();
     ui.on_tree_action(move |i, action| {
         with_ui(&w, |ui| {
@@ -1171,3 +1162,29 @@ fn row_copy_action(ui: &AppWindow, row: usize, action: &str) {
 
 #[cfg(test)]
 mod tests;
+
+/// Collapses a tree node at once, or expands it: an archive is opened for that, so its children are read in the
+/// background (the status bar shows a spinner meanwhile) and shown when they are there.
+fn toggle_tree_node(ui: &AppWindow, idx: usize) {
+    if with_app(|a| a.tree.collapse_if_expanded(idx)) {
+        refresh_tree(ui, None);
+        return;
+    }
+    let Some((dir, keys, overlay, (vpath, depth))) =
+        with_app(|a| Some((a.game_dir.clone()?, a.keys.clone(), a.overlay, a.tree.to_expand(idx)?)))
+    else {
+        return;
+    };
+    let loading = loading::work(ui);
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let children = browser::read_children(&dir, &vpath, depth, keys, overlay);
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            let _loading = loading;
+            // A tree built anew meanwhile (another game, the overlay switched) has no such node.
+            if with_app(|a| a.game_dir.as_deref() == Some(dir.as_path()) && a.tree.insert_children(&vpath, children)) {
+                refresh_tree(&ui, None);
+            }
+        });
+    });
+}
