@@ -145,34 +145,38 @@ pub(super) fn find(drawables: &[(String, Drawable)], external: &[(String, Textur
         .flat_map(|(_, d)| d.shaders.iter().filter_map(|s| s.overlay_texture()))
         .filter(|t| !is_blank(t))
         .collect();
-    // Livery mod parts, when the body shows one of them.
-    let parts: Vec<String> = livery_parts(drawables).into_iter().map(|(_, texture, _)| texture).collect();
-    if let Some(current) = parts.iter().position(|p| shown.iter().any(|s| s.eq_ignore_ascii_case(p))) {
-        let liveries = Liveries { names: parts, current };
-        return if liveries.has_choice() { liveries } else { Liveries::default() };
-    }
-    // Numbered signs next to the one shown.
-    let dicts = || bodies().filter_map(|(_, d)| d.textures.as_ref()).chain(external.iter().map(|(_, t)| t));
-    for sign in &shown {
-        let Some((prefix, _)) = sign_number(sign) else { continue };
-        let mut found: Vec<(u32, String)> = Vec::new();
-        for t in dicts().flat_map(|d| &d.textures) {
-            let Some((p, number)) = sign_number(&t.name) else { continue };
-            if p.eq_ignore_ascii_case(prefix) && !found.iter().any(|(n, _)| *n == number) {
-                // The shown one keeps its spelling, so it is found on the layers again.
-                let name = if t.name.eq_ignore_ascii_case(sign) { (*sign).to_owned() } else { t.name.clone() };
-                found.push((number, name));
-            }
+    let dicts: Vec<&TextureDictionary> =
+        bodies().filter_map(|(_, d)| d.textures.as_ref()).chain(external.iter().map(|(_, t)| t)).collect();
+    // Livery mod parts, when the body shows one of them; else numbered signs.
+    let found = part_liveries(drawables, &shown)
+        .or_else(|| shown.iter().find_map(|sign| sign_liveries(sign, &dicts).filter(Liveries::has_choice)));
+    found.filter(Liveries::has_choice).unwrap_or_default()
+}
+
+/// The livery mod parts' pictures, when one of them is among `shown`.
+fn part_liveries(drawables: &[(String, Drawable)], shown: &[&str]) -> Option<Liveries> {
+    let names: Vec<String> = livery_parts(drawables).into_iter().map(|(_, texture, _)| texture).collect();
+    let current = names.iter().position(|p| shown.iter().any(|s| s.eq_ignore_ascii_case(p)))?;
+    Some(Liveries { names, current })
+}
+
+/// The numbered signs in `dicts` next to `sign` (`ambulance_sign_1`), in
+/// number order; `None` when `sign` is no numbered sign.
+fn sign_liveries(sign: &str, dicts: &[&TextureDictionary]) -> Option<Liveries> {
+    let (prefix, _) = sign_number(sign)?;
+    let mut found: Vec<(u32, String)> = Vec::new();
+    for t in dicts.iter().flat_map(|d| &d.textures) {
+        let Some((_, number)) = sign_number(&t.name).filter(|(p, _)| p.eq_ignore_ascii_case(prefix)) else { continue };
+        if !found.iter().any(|(n, _)| *n == number) {
+            // The shown one keeps its spelling, so it is found on the layers again.
+            let name = if t.name.eq_ignore_ascii_case(sign) { sign.to_owned() } else { t.name.clone() };
+            found.push((number, name));
         }
-        found.sort_by_key(|(number, _)| *number);
-        let names: Vec<String> = found.into_iter().map(|(_, name)| name).collect();
-        if let Some(current) = names.iter().position(|n| n == sign)
-            && names.len() > 1
-        {
-            return Liveries { names, current };
-        }
     }
-    Liveries::default()
+    found.sort_by_key(|(number, _)| *number);
+    let names: Vec<String> = found.into_iter().map(|(_, name)| name).collect();
+    let current = names.iter().position(|n| n == sign)?;
+    Some(Liveries { names, current })
 }
 
 /// Binds `texture` to the livery layers that name one of `empty`.
