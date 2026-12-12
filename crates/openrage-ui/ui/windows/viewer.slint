@@ -173,6 +173,10 @@ export component ViewerWindow inherits Window {
     in property <[PaintChoice]> paints;
     in-out property <int> paint-index: -1;
     callback paint-selected(int);
+    // GTA V vehicles with more than one livery: their texture names and the one shown.
+    in property <[string]> liveries;
+    in-out property <int> livery-index;
+    callback livery-selected(int);
     // The textures the model uses (see model_textures.slint).
     in property <[ModelTextureRow]> texture-rows;
     in property <int> textures-missing;
@@ -924,6 +928,20 @@ export component ViewerWindow inherits Window {
                                                 color: Theme.text-muted;
                                             }
                                         }
+                                    }
+                                }
+                                if root.liveries.length > 1: HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: @tr("Livery");
+                                        vertical-alignment: center;
+                                        color: Theme.text-muted;
+                                    }
+                                    ComboBox {
+                                        horizontal-stretch: 1;
+                                        model: root.liveries;
+                                        current-index <=> root.livery-index;
+                                        selected => { root.livery-selected(self.current-index); }
                                     }
                                 }
                                 Text {

@@ -104,6 +104,8 @@ pub struct Materials {
     images: Vec<Arc<Image>>,
     /// Indices into `images` per drawable and shader.
     per_shader: Vec<Vec<Slots>>,
+    /// Indices into `images` by lower-case texture name (and `#opaque`).
+    by_name: HashMap<String, Option<usize>>,
 }
 
 /// A shader's textures: indices into [`Materials::images`].
@@ -143,8 +145,17 @@ fn terrain_atlas_of(model: &LoadedModel, d: &rage_formats::drawable::Drawable, n
 impl Materials {
     /// Decodes the textures of every shader of every drawable.
     pub fn new(model: &LoadedModel) -> Self {
-        let mut by_name: HashMap<String, Option<usize>> = HashMap::new();
-        let mut images: Vec<Arc<Image>> = Vec::new();
+        Self::build(model, Vec::new(), HashMap::new())
+    }
+
+    /// The textures of `model`, which differs from the model these were made
+    /// for only in the textures its shaders name (another livery): pictures
+    /// of the same name are taken over, only new ones are decoded.
+    pub fn retextured(&self, model: &LoadedModel) -> Self {
+        Self::build(model, self.images.clone(), self.by_name.clone())
+    }
+
+    fn build(model: &LoadedModel, mut images: Vec<Arc<Image>>, mut by_name: HashMap<String, Option<usize>>) -> Self {
         // `opaque`: the shader's alpha channel holds other data (skin shaders).
         let mut decode = |d: &rage_formats::drawable::Drawable, name: Option<&str>, opaque: bool| {
             let name = name?;
@@ -199,7 +210,7 @@ impl Materials {
                     .collect()
             })
             .collect();
-        Self { images, per_shader }
+        Self { images, per_shader, by_name }
     }
 
     fn slot(&self, drawable: usize, shader: u16) -> Slots {

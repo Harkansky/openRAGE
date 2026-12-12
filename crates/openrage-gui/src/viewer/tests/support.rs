@@ -69,7 +69,7 @@ pub(super) fn image_harness() -> Harness {
     harness(Content::Image(slint::Image::default()))
 }
 
-fn texture(name: &str) -> Texture {
+pub(super) fn texture(name: &str) -> Texture {
     Texture {
         name: name.into(),
         width: 1,

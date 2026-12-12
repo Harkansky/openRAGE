@@ -3410,6 +3410,10 @@ msgstr "Vestimenta"
 msgid "Colour combination"
 msgstr "Combinación de colores"
 
+#: crates/openrage-ui/ui/windows/viewer.slint:936
+msgid "Livery"
+msgstr "Librea"
+
 #: crates/openrage-ui/ui/windows/viewer.slint:898
 msgid "Combination {} of {}"
 msgstr "Combinación {} de {}"

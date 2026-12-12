@@ -29,6 +29,7 @@ mod used;
 pub use collision::{load_collision, load_lod};
 pub(crate) use kept::dictionary_at;
 pub use kept::keep_small_on_this_thread;
+pub use livery::Liveries;
 pub use used::{Found, TextureOrigin, UsedTexture};
 
 /// Dictionaries the user added to a model are named with this prefix and win over the model's own textures.
@@ -76,6 +77,8 @@ pub struct LoadedModel {
     pub paints: Vec<crate::assets::paint::Paint>,
     /// The combination of [`Self::paints`] the default look shows.
     pub paint: Option<usize>,
+    /// The pictures a GTA V vehicle's livery layer can show, and which it shows.
+    pub liveries: Liveries,
 }
 
 /// Which outfit of an RDR2 ped a model shows.
@@ -143,6 +146,7 @@ impl LoadedModel {
             shader_material: Vec::new(),
             paints: Vec::new(),
             paint: None,
+            liveries: Liveries::default(),
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -165,6 +169,7 @@ impl LoadedModel {
             shader_material: Vec::new(),
             paints: Vec::new(),
             paint: None,
+            liveries: Liveries::default(),
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -247,6 +252,20 @@ impl LoadedModel {
             shader.textures.iter_mut().for_each(rename);
             shader.samplers.iter_mut().for_each(|(_, n)| rename(n));
         }
+    }
+
+    /// Shows livery `index` of [`Self::liveries`] on the livery layers that
+    /// show the current one; `false` (and nothing changes) for one it lacks
+    /// or the one shown already.
+    pub fn choose_livery(&mut self, index: usize) -> bool {
+        let Some(to) = self.liveries.names.get(index).cloned() else { return false };
+        let Some(from) = self.liveries.current_name().map(str::to_owned) else { return false };
+        if index == self.liveries.current {
+            return false;
+        }
+        livery::set_livery(&mut self.drawables, &[from], &to);
+        self.liveries.current = index;
+        true
     }
 
     /// The default visibility of every part.
@@ -872,6 +891,7 @@ fn assembled_model(
         shader_material: Vec::new(),
         paints: Vec::new(),
         paint: None,
+        liveries: Liveries::default(),
         skeleton,
         expressions: Vec::new(),
         ped: None,
@@ -980,7 +1000,7 @@ enum Gta5Body {
     /// Drawables and parts, and the dictionaries found inside the file.
     Parts(Assembled, Vec<(String, TextureDictionary)>),
     /// A model that is finished already.
-    Model(LoadedModel),
+    Model(Box<LoadedModel>),
 }
 
 impl Gta5Body {
@@ -1002,7 +1022,7 @@ fn load_gta5(
     let file = Gta5File { rpf, id, name: &name, lower: &lower, stem: &stem, res: &res };
     let ((mut drawables, mut parts), mut external) = match gta5_body(game_dir, keys.clone(), &file)? {
         Gta5Body::Parts(assembled, external) => (assembled, external),
-        Gta5Body::Model(model) => return Ok(model),
+        Gta5Body::Model(model) => return Ok(*model),
     };
 
     if lower.ends_with(".yft") {
@@ -1010,10 +1030,12 @@ fn load_gta5(
     }
     let dir = rpf.entry(id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
     add_neighbor_textures(&file, dir, &mut external);
+    let mut liveries = Liveries::default();
     if lower.ends_with(".yft") {
         add_shared_textures(game_dir, keys.clone(), &file, &drawables, &mut external);
         livery::add_inherited_textures(game_dir, keys.clone(), &stem, &mut external);
         livery::put_first_livery(&mut drawables, &mut external);
+        liveries = livery::find(&drawables, &external);
     }
     detail::add(game_dir, keys.clone(), &drawables, &mut external);
     // Peds keep their skeleton in a fragment next to the drawable dictionary.
@@ -1026,6 +1048,7 @@ fn load_gta5(
     }
     let vehicle = lower.ends_with(".yft") && skeleton.as_ref().is_some_and(|s| s.find_name("chassis").is_some());
     let mut model = assembled_model((drawables, parts), external, skeleton);
+    model.liveries = liveries;
     // Weapons: their base picture's alpha picks a palette colour, it is no transparency.
     crate::assets::tint::bake_palettes(&mut model);
     if vehicle {
@@ -1117,7 +1140,7 @@ fn fragment_body(f: &Gta5File) -> Result<Gta5Body> {
     if let Some(sk) = &skeleton {
         fit_to_skeleton(&mut drawables, sk);
     }
-    Ok(Gta5Body::Model(assembled_model((drawables, parts), textures, skeleton)))
+    Ok(Gta5Body::Model(Box::new(assembled_model((drawables, parts), textures, skeleton))))
 }
 
 /// Textures usually live next to the model: adder.yft → adder.ytd (+ vehshare.ytd for vehicles).
@@ -1851,6 +1874,7 @@ pub fn load_gta4_members(game: &Path, vpath: &str, wanted: &[(String, u32)]) -> 
             shader_material: Vec::new(),
             paints: Vec::new(),
             paint: None,
+            liveries: Liveries::default(),
             skeleton: d.skeleton.clone(),
             expressions: Vec::new(),
             ped: None,

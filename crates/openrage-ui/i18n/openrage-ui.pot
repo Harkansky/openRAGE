@@ -3508,6 +3508,10 @@ msgstr ""
 msgid "Colour combination"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/viewer.slint:936
+msgid "Livery"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/viewer.slint:898
 #: crates/openrage-ui/ui/windows/viewer.slint:898
 msgid "Combination {} of {}"

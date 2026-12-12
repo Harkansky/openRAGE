@@ -199,6 +199,7 @@ pub fn open_posed(
         win.set_software_rendering(crate::gpu::software());
         refresh_lists(&win, m, &entries);
         show_paints(&win, &m.loaded);
+        show_liveries(&win, &m.loaded);
         if let Some(p) = &m.loaded.ped {
             let names: Vec<slint::SharedString> = (0..p.outfits).map(|k| slint::format!("Outfit {k}")).collect();
             win.set_outfits(ModelRc::new(VecModel::from(names)));
@@ -502,7 +503,52 @@ fn set_paint(state: &State, index: i32) {
     }
 }
 
+/// A GTA V vehicle's liveries for the livery list (empty with one or none).
+fn show_liveries(win: &ViewerWindow, model: &openrage_app::models::LoadedModel) {
+    let liveries = &model.liveries;
+    let names: Vec<slint::SharedString> =
+        if liveries.has_choice() { liveries.names.iter().map(|n| n.as_str().into()).collect() } else { Vec::new() };
+    win.set_liveries(ModelRc::new(VecModel::from(names)));
+    win.set_livery_index(liveries.current as i32);
+}
+
+/// The model showing livery `index`: the same model with only the livery
+/// layers' textures swapped (only pictures not decoded yet are decoded);
+/// `None` when that livery is shown already or there is none.
+fn with_livery(m: &ModelPreview, index: i32) -> Option<ModelPreview> {
+    let mut loaded = m.loaded.clone();
+    if !loaded.choose_livery(usize::try_from(index).ok()?) {
+        return None;
+    }
+    let materials = m.materials.retextured(&loaded);
+    let look = m.look.read().ok()?.clone();
+    Some(ModelPreview { loaded, look: std::sync::RwLock::new(look), materials, name: m.name.clone() })
+}
+
+/// Shows livery `index` in the viewer.
+fn set_livery(w: &slint::Weak<ViewerWindow>, state: &SharedState, index: i32) {
+    let Some(win) = w.upgrade() else { return };
+    let preview = match state.borrow().model() {
+        Some(m) => with_livery(m, index),
+        None => return,
+    };
+    let Some(preview) = preview.map(Arc::new) else { return };
+    texture_list::show(&win, &preview);
+    let clip = {
+        let mut st = state.borrow_mut();
+        st.content = Content::Model(preview);
+        st.anim.as_ref().and_then(|a| a.clip)
+    };
+    // The clip is bound to the model it plays on.
+    if let Some(c) = clip {
+        win.invoke_anim_select(c as i32);
+    }
+    render(w, state);
+}
+
 fn wire_materials(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_livery_selected(move |i| set_livery(&w, &s, i));
     let (w, s) = (win.as_weak(), Rc::clone(state));
     let main = ui.as_weak();
     win.on_paint_selected(move |i| {
