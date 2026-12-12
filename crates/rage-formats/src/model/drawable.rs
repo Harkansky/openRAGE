@@ -460,7 +460,25 @@ pub fn holds_colour(hash: u32) -> Option<bool> {
             .map(|n| (rage_core::hash::joaat(n), n.to_ascii_lowercase()))
             .collect()
     });
-    let name = names.get(&hash)?;
+    names.get(&hash).and_then(|name| colour_by_name(name))
+}
+
+/// [`holds_colour`] for a texture parameter of this name (lower case).
+fn colour_by_name(name: &str) -> Option<bool> {
+    if holds_no_colour(name) {
+        return Some(false);
+    }
+    // Of terrain's four layers, the first is taken for the colour.
+    if ["layer1", "layer2", "layer3"].iter().any(|l| name.ends_with(l)) {
+        return None;
+    }
+    let first_layer = name == "texturesampler" || name == "texturesampler_layer0";
+    (name.contains("diffuse") || first_layer || name == "platebgsampler").then_some(true)
+}
+
+/// Whether a texture parameter's name (lower case) tells it holds something
+/// other than the colour: drawn over it, or normals, specular, masks, ….
+fn holds_no_colour(name: &str) -> bool {
     // Of the second layer or another UV set, drawn over the colour: not it.
     let over = name.ends_with("sampler2") || name.ends_with("tex2") || name.starts_with("lyr1");
     const OTHER: [&str; 19] = [
@@ -484,15 +502,7 @@ pub fn holds_colour(hash: u32) -> Option<bool> {
         "occlusion",
         "emissive",
     ];
-    if over || OTHER.iter().any(|o| name.contains(o)) || name == "materialidtex" {
-        return Some(false);
-    }
-    // Of terrain's four layers, the first is taken for the colour.
-    if ["layer1", "layer2", "layer3"].iter().any(|l| name.ends_with(l)) {
-        return None;
-    }
-    let first_layer = name == "texturesampler" || name == "texturesampler_layer0";
-    (name.contains("diffuse") || first_layer || name == "platebgsampler").then_some(true)
+    over || OTHER.iter().any(|o| name.contains(o)) || name == "materialidtex"
 }
 
 /// How much of each of RDR2 terrain's four layers shows where its mask

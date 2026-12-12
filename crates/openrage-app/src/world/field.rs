@@ -588,84 +588,143 @@ fn sight(
         .iter()
         .flat_map(|(p, read)| read.0.iter().filter(|e| !e.high_detail).map(move |e| ((map_name(p), e.index), e)))
         .collect();
-    let linked = levels == Levels::Auto;
-    let mut out = Sight { linked, ..Sight::default() };
-    let mut others: HashMap<Place, usize> = HashMap::new();
-    // The finer objects not drawn because their stand-in has not handed over yet.
-    let mut finer: HashMap<Place, Vec<usize>> = HashMap::new();
-    // The far objects with their own places, for their finer ones.
-    let mut far: Vec<(usize, Place)> = Vec::new();
-    let mut other = |out: &mut Sight, key: Place, name: &str, at: Mat4| {
-        *others.entry(key).or_insert_with(|| {
-            out.others.push((name.to_owned(), at));
-            out.others.len() - 1
-        })
+    let mut sighting = Sighting {
+        stand_ins,
+        levels,
+        linked: levels == Levels::Auto,
+        centre,
+        radius,
+        out: Sight { linked: levels == Levels::Auto, ..Sight::default() },
+        others: HashMap::new(),
+        finer: HashMap::new(),
+        far: Vec::new(),
     };
     for &(path, seen_here, inside) in files {
         let Some(file) = read.get(path) else { continue };
-        let (entities, links) = (&file.0, &file.1);
-        let own_name = map_name(path);
-        let parent_file = links.parent.as_ref().and_then(|n| by_name.get(n).copied());
-        let parent_key = |link: &LodLink| {
-            let (in_parent, at) = links.parent_place(link, parent_file)?;
-            let file = if in_parent { links.parent.clone()? } else { own_name.clone() };
-            Some((file, at))
+        let links = &file.1;
+        let in_file = InFile {
+            entities: &file.0,
+            links,
+            name: map_name(path),
+            parent: links.parent.as_ref().and_then(|n| by_name.get(n).copied()),
         };
-        for e in entities.iter().filter(|e| e.high_detail && (inside || !e.in_interior)) {
-            if levels == Levels::StandIns {
-                break;
-            }
-            let link = links.entities.get(e.index);
-            let stand_in = link.and_then(|l| links.parent_of(l, parent_file)).filter(|_| linked);
-            let key = link.and_then(parent_key).filter(|k| linked && stand_ins.contains_key(k));
+        if levels != Levels::StandIns {
+            sighting.near(&in_file, inside);
+        }
+        if seen_here && levels != Levels::Detail {
+            sighting.far(&in_file);
+        }
+    }
+    sighting.finish()
+}
+
+/// A map file read, as [`sight`] goes through it.
+struct InFile<'a> {
+    entities: &'a [MapEntity],
+    links: &'a LodLinks,
+    /// Its name, as others name it as their parent.
+    name: String,
+    /// The parent file's links, when read.
+    parent: Option<&'a LodLinks>,
+}
+
+impl InFile<'_> {
+    /// The place of the coarser stand-in of `link`.
+    fn parent_key(&self, link: &LodLink) -> Option<Place> {
+        let (in_parent, at) = self.links.parent_place(link, self.parent)?;
+        let file = if in_parent { self.links.parent.clone()? } else { self.name.clone() };
+        Some((file, at))
+    }
+}
+
+/// What [`sight`] has found so far.
+struct Sighting<'a> {
+    stand_ins: HashMap<Place, &'a MapEntity>,
+    levels: Levels,
+    linked: bool,
+    centre: [f32; 3],
+    radius: f32,
+    out: Sight,
+    /// The objects in [`Sight::others`], by their places.
+    others: HashMap<Place, usize>,
+    /// The finer objects not drawn because their stand-in has not handed over yet.
+    finer: HashMap<Place, Vec<usize>>,
+    /// The far objects with their own places, for their finer ones.
+    far: Vec<(usize, Place)>,
+}
+
+impl Sighting<'_> {
+    /// The index in [`Sight::others`] of the object at `key`, added when not there yet.
+    fn other(&mut self, key: Place, name: &str, at: Mat4) -> usize {
+        let out = &mut self.out;
+        *self.others.entry(key).or_insert_with(|| {
+            out.others.push((name.to_owned(), at));
+            out.others.len() - 1
+        })
+    }
+
+    /// The stand-in at `key`, as one of the others.
+    fn stand_in(&mut self, key: Place) -> usize {
+        let s = self.stand_ins[&key];
+        let (name, at) = (s.placed.archetype.clone(), s.placed.transform);
+        self.other(key, &name, at)
+    }
+
+    /// The detailed objects of a file: those seen, and those waiting for their stand-in.
+    fn near(&mut self, file: &InFile, inside: bool) {
+        let (centre, radius) = (self.centre, self.radius);
+        for e in file.entities.iter().filter(|e| e.high_detail && (inside || !e.in_interior)) {
+            let link = file.links.entities.get(e.index);
+            let stand_in = link.and_then(|l| file.links.parent_of(l, file.parent)).filter(|_| self.linked);
+            let key = link.and_then(|l| file.parent_key(l)).filter(|k| self.linked && self.stand_ins.contains_key(k));
             let (name, at) = (&e.placed.archetype, e.placed.transform);
             if seen_near(e, stand_in, centre, radius) {
-                let after = key.map(|k| {
-                    let s = stand_ins[&k];
-                    other(&mut out, k, &s.placed.archetype, s.placed.transform)
-                });
-                out.objects.push(Seen { after, ..Seen::alone(name.clone(), at, None) });
+                let after = key.map(|k| self.stand_in(k));
+                self.out.objects.push(Seen { after, ..Seen::alone(name.clone(), at, None) });
             } else if let Some(k) = key
                 && (0..2).all(|i| (at[12 + i] - centre[i]).abs() <= radius * 2.0)
             {
                 // Each its own: the objects of an interior share the place of its instance.
-                out.others.push((name.clone(), at));
-                finer.entry(k).or_default().push(out.others.len() - 1);
+                self.out.others.push((name.clone(), at));
+                self.finer.entry(k).or_default().push(self.out.others.len() - 1);
             }
         }
-        if !seen_here || levels == Levels::Detail {
-            continue;
-        }
-        for e in entities.iter().filter(|e| !e.high_detail) {
-            let Some(own) = links.entities.get(e.index) else { continue };
-            let parent = links.parent_of(own, parent_file);
+    }
+
+    /// The stand-ins of a file seen from here: those shown, and those waiting for their coarser one.
+    fn far(&mut self, file: &InFile) {
+        let (centre, radius) = (self.centre, self.radius);
+        for e in file.entities.iter().filter(|e| !e.high_detail) {
+            let Some(own) = file.links.entities.get(e.index) else { continue };
+            let parent = file.links.parent_of(own, file.parent);
             let shown = seen_from_afar(e, own, parent, centre, radius)
-                || levels == Levels::StandIns && finest_up_close(e, own, parent, centre, radius);
-            let key = parent_key(own).filter(|k| linked && stand_ins.contains_key(k));
+                || self.levels == Levels::StandIns && finest_up_close(e, own, parent, centre, radius);
+            let key = file.parent_key(own).filter(|k| self.linked && self.stand_ins.contains_key(k));
             let (name, at) = (&e.placed.archetype, e.placed.transform);
             if !shown {
                 // Waits for its coarser one, which has not handed over to it.
                 if let Some(k) = key.filter(|_| parent.is_some_and(|p| !handed_over(p, centre, radius))) {
-                    let index = other(&mut out, (own_name.clone(), e.index), name, at);
-                    finer.entry(k).or_default().push(index);
+                    let index = self.other((file.name.clone(), e.index), name, at);
+                    self.finer.entry(k).or_default().push(index);
                 }
                 continue;
             }
-            let after = key.filter(|_| parent.is_some()).map(|k| {
-                let s = stand_ins[&k];
-                other(&mut out, k, &s.placed.archetype, s.placed.transform)
-            });
+            let after = key.filter(|_| parent.is_some()).map(|k| self.stand_in(k));
             let takes_over = Some(e.child_lod_dist.max(radius));
-            far.push((out.objects.len(), (own_name.clone(), e.index)));
-            out.objects.push(Seen { after, ..Seen::alone(name.clone(), at, takes_over) });
+            self.far.push((self.out.objects.len(), (file.name.clone(), e.index)));
+            self.out.objects.push(Seen { after, ..Seen::alone(name.clone(), at, takes_over) });
         }
     }
-    for (object, key) in far {
-        if let Some(list) = finer.remove(&key) {
-            out.objects[object].finer = list;
+
+    /// What was found, each stand-in with the finer objects waiting for it.
+    fn finish(mut self) -> Sight {
+        for (object, key) in std::mem::take(&mut self.far) {
+            if let Some(list) = self.finer.remove(&key) {
+                self.out.objects[object].finer = list;
+            }
         }
+        self.out
     }
-    out
 }
 
 #[cfg(test)]
