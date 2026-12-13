@@ -85,11 +85,19 @@ fn debug_set_state(ui: &AppWindow) {
     if std::env::var("OPENRAGE_EDIT").is_ok() {
         ui.set_edit_mode(true);
     }
-    // `OPENRAGE_TOUR=files:3` shows that tour at that step (counted from 0).
+    // `OPENRAGE_TOUR=files:3` shows that tour at that step (counted from 0); `viewer:…` in the newest viewer.
     if let Ok(tour) = std::env::var("OPENRAGE_TOUR") {
         let (id, step) = tour.split_once(':').unwrap_or((tour.as_str(), "0"));
-        ui.set_tour_index(step.parse().unwrap_or(0));
-        ui.set_tour(id.into());
+        let step = step.parse().unwrap_or(0);
+        if id == crate::tour::VIEWER {
+            if let Some(v) = viewer::newest() {
+                v.invoke_start_tour();
+                v.set_tour_index(step);
+            }
+        } else {
+            ui.set_tour_index(step);
+            ui.set_tour(id.into());
+        }
     }
     if let Ok(i) = std::env::var("OPENRAGE_PICK_GAME") {
         ui.set_game_chooser_visible(false);

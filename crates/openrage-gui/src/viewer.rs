@@ -248,6 +248,7 @@ pub fn open_posed(
     wire_animation(&win, &state);
     wire_options(&win, &state);
     wire_window_close(&win, id);
+    crate::tour::wire_viewer(ui, &win);
 
     start_initial_animation(&win, &state, animation, has_skeleton);
     if win.show().is_ok() {
@@ -1231,6 +1232,11 @@ pub fn set_theme(mode: i32) {
 #[cfg(debug_assertions)]
 pub fn newest() -> Option<ViewerWindow> {
     OPEN.with(|o| o.borrow().last().map(|(_, w)| w.clone_strong()))
+}
+
+/// Whether an open viewer shows its guided tour.
+pub(crate) fn touring() -> bool {
+    OPEN.with(|o| o.borrow().iter().any(|(_, w)| !w.get_tour().is_empty()))
 }
 
 /// Applies a changed accent color to every open window of this kind.

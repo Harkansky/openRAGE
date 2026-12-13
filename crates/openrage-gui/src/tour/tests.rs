@@ -125,3 +125,52 @@ fn the_settings_list_starts_and_resets_a_single_tour() {
     assert!(!row(&ui).seen);
     assert!(with_app(|a| due(&a.cfg, FILES)));
 }
+
+/// A viewer window on the testing backend, wired to the main window's tours.
+fn viewer(ui: &AppWindow, model: bool) -> ViewerWindow {
+    let win = ViewerWindow::new().expect("the viewer builds");
+    win.set_model_mode(model);
+    wire_viewer(ui, &win);
+    win.show().expect("the testing backend shows the viewer");
+    mock_elapsed_time(Duration::from_millis(900));
+    win
+}
+
+#[test]
+fn the_viewer_tour_starts_once_for_a_model_with_its_panel_shown() {
+    let ui = main_window();
+    wire(&ui);
+    let image = viewer(&ui, false);
+    assert_eq!(image.get_tour(), "", "an image has no tour");
+    let win = viewer(&ui, true);
+    win.set_show_info(false);
+    assert_eq!(win.get_tour(), VIEWER);
+    win.invoke_start_tour();
+    assert!(win.get_show_info(), "the tour points at the details panel");
+    for _ in 0..5 {
+        press_in(&win, "Next");
+    }
+    press_in(&win, "Done");
+    assert_eq!(win.get_tour(), "");
+    assert!(with_app(|a| !due(&a.cfg, VIEWER) && due(&a.cfg, FILES)));
+    assert_eq!(viewer(&ui, true).get_tour(), "", "a seen tour does not start again on its own");
+}
+
+#[test]
+fn show_no_more_tours_in_the_viewer_reaches_the_settings() {
+    let ui = main_window();
+    wire(&ui);
+    let win = viewer(&ui, true);
+    press_in(&win, "Show no more tours");
+    assert_eq!(win.get_tour(), "");
+    assert!(!ui.get_tours_auto());
+    assert!(with_app(|a| a.cfg.tours_off == Some(true)));
+}
+
+fn press_in(win: &ViewerWindow, label: &str) {
+    ElementHandle::find_by_accessible_label(win, label)
+        .next()
+        .unwrap_or_else(|| panic!("no element labelled {label:?}"))
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+}

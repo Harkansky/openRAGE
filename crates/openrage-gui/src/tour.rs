@@ -8,6 +8,10 @@ use crate::*;
 
 /// The tour of the File Explorer.
 pub(crate) const FILES: &str = "files";
+/// The tour of the 3D viewer.
+pub(crate) const VIEWER: &str = "viewer";
+/// How long a view has to lay itself out before its tour points at its elements.
+const SETTLE: Duration = Duration::from_millis(800);
 
 /// A tour as Settings → Behaviour → Tours lists it: whether it can start from there (some need something open
 /// first, such as a model) or only starts again by itself once reset.
@@ -18,7 +22,8 @@ pub(crate) struct Tour {
 
 /// Every tour, in the order of the settings' list. A new tour adds itself here, its name to `TourNames` in
 /// `tour.slint` and, if it can start from the settings, its start to [`start`].
-pub(crate) const TOURS: &[Tour] = &[Tour { id: FILES, can_start: true }];
+pub(crate) const TOURS: &[Tour] =
+    &[Tour { id: FILES, can_start: true }, Tour { id: VIEWER, can_start: false }];
 
 /// Whether the tour `id` is to start on its own.
 pub(crate) fn due(cfg: &Config, id: &str) -> bool {
@@ -69,17 +74,25 @@ fn start(ui: &AppWindow, id: &str) {
     }
 }
 
+/// A tour was read to its end or skipped (in any window).
+fn done(ui: &AppWindow, id: &str) {
+    with_app(|a| mark_seen(&mut a.cfg, id));
+    show_rows(ui);
+    save_settings(ui);
+}
+
+/// "Show no more tours" (in any window); the settings show it too.
+fn all_off(ui: &AppWindow) {
+    with_app(|a| a.cfg.tours_off = Some(true));
+    ui.set_tours_auto(false);
+    save_settings(ui);
+}
+
 pub(crate) fn wire(ui: &AppWindow) {
     ui.set_tours_auto(with_app(|a| !a.cfg.tours_off.unwrap_or(false)));
     show_rows(ui);
     let w = ui.as_weak();
-    ui.on_tour_done(move |id| {
-        with_app(|a| mark_seen(&mut a.cfg, &id));
-        with_ui(&w, |ui| {
-            show_rows(ui);
-            save_settings(ui);
-        });
-    });
+    ui.on_tour_done(move |id| with_ui(&w, |ui| done(ui, &id)));
     let w = ui.as_weak();
     ui.on_tour_start(move |id| with_ui(&w, |ui| start(ui, &id)));
     let w = ui.as_weak();
@@ -91,13 +104,7 @@ pub(crate) fn wire(ui: &AppWindow) {
         });
     });
     let w = ui.as_weak();
-    ui.on_tour_all_off(move || {
-        with_app(|a| a.cfg.tours_off = Some(true));
-        with_ui(&w, |ui| {
-            ui.set_tours_auto(false);
-            save_settings(ui);
-        });
-    });
+    ui.on_tour_all_off(move || with_ui(&w, all_off));
     let w = ui.as_weak();
     ui.on_tours_auto_changed(move |on| {
         with_app(|a| a.cfg.tours_off = (!on).then_some(true));
@@ -121,13 +128,35 @@ pub(crate) fn offer_files(ui: &AppWindow) {
         return;
     }
     let w = ui.as_weak();
-    slint::Timer::single_shot(Duration::from_millis(800), move || {
+    slint::Timer::single_shot(SETTLE, move || {
         with_ui(&w, |ui| {
             if ui.get_tour().is_empty() && ui.get_section() == 0 && with_app(|a| due(&a.cfg, FILES)) {
                 ui.set_tour_index(0);
                 ui.set_tour(FILES.into());
             }
         })
+    });
+}
+
+/// Hands a viewer's tour to the main window's settings, and starts it if it is due and the viewer shows a model.
+pub(crate) fn wire_viewer(ui: &AppWindow, win: &ViewerWindow) {
+    let w = ui.as_weak();
+    win.on_tour_done(move |id| with_ui(&w, |ui| done(ui, &id)));
+    let w = ui.as_weak();
+    win.on_tour_all_off(move || with_ui(&w, all_off));
+    if !win.get_model_mode() || !with_app(|a| due(&a.cfg, VIEWER)) {
+        return;
+    }
+    let v = win.as_weak();
+    slint::Timer::single_shot(SETTLE, move || {
+        // Another viewer opened at the same time may have shown it already.
+        if let Some(win) = v.upgrade()
+            && win.get_tour().is_empty()
+            && with_app(|a| due(&a.cfg, VIEWER))
+            && !crate::viewer::touring()
+        {
+            win.invoke_start_tour();
+        }
     });
 }
 
