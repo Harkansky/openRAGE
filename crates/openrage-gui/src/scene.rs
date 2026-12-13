@@ -1345,6 +1345,7 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     wire(&win, &state);
     wire_picture(&win, ui.as_weak());
     wire_map(&win, &state, ui.as_weak(), name);
+    crate::tour::map::wire(ui, &win);
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
         // Loading the map around the camera stops with the window.
@@ -1381,7 +1382,10 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
             };
             win.set_loading(false);
             match result {
-                Ok(loaded) => start_map(&win, &state, loaded),
+                Ok(loaded) => {
+                    start_map(&win, &state, loaded);
+                    crate::tour::map::offer(&win);
+                }
                 Err(e) => {
                     log::error!("Cannot show the map: {e:#}");
                     win.set_status(format!("Cannot show the map: {e:#}").into());
@@ -2232,6 +2236,11 @@ pub fn debug_pose(time: f32, free: bool) {
         win.set_cut_camera(st.cut_camera);
     }
     render_frame(&win, &state);
+}
+
+/// Whether an open scene window shows its guided tour.
+pub(crate) fn touring() -> bool {
+    OPEN.with(|o| o.borrow().iter().any(|(_, w, _)| !w.get_tour().is_empty()))
 }
 
 /// The most recently opened scene window (for debug snapshots).

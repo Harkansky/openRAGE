@@ -6,12 +6,14 @@ use std::time::Duration;
 
 use crate::*;
 
+pub(crate) mod map;
+
 /// The tour of the File Explorer.
 pub(crate) const FILES: &str = "files";
 /// The tour of the 3D viewer.
 pub(crate) const VIEWER: &str = "viewer";
 /// How long a view has to lay itself out before its tour points at its elements.
-const SETTLE: Duration = Duration::from_millis(800);
+pub(super) const SETTLE: Duration = Duration::from_millis(800);
 
 /// A tour as Settings → Behaviour → Tours lists it: whether it can start from there (some need something open
 /// first, such as a model) or only starts again by itself once reset.
@@ -22,7 +24,11 @@ pub(crate) struct Tour {
 
 /// Every tour, in the order of the settings' list. A new tour adds itself here, its name to `TourNames` in
 /// `tour.slint` and, if it can start from the settings, its start to [`start`].
-pub(crate) const TOURS: &[Tour] = &[Tour { id: FILES, can_start: true }, Tour { id: VIEWER, can_start: false }];
+pub(crate) const TOURS: &[Tour] = &[
+    Tour { id: FILES, can_start: true },
+    Tour { id: VIEWER, can_start: false },
+    Tour { id: map::MAP, can_start: true },
+];
 
 /// Whether the tour `id` is to start on its own.
 pub(crate) fn due(cfg: &Config, id: &str) -> bool {
@@ -70,18 +76,20 @@ fn start(ui: &AppWindow, id: &str) {
         ui.set_section(0);
         ui.set_tour_index(0);
         ui.set_tour(FILES.into());
+    } else if id == map::MAP {
+        map::start(ui);
     }
 }
 
 /// A tour was read to its end or skipped (in any window).
-fn done(ui: &AppWindow, id: &str) {
+pub(super) fn done(ui: &AppWindow, id: &str) {
     with_app(|a| mark_seen(&mut a.cfg, id));
     show_rows(ui);
     save_settings(ui);
 }
 
 /// "Show no more tours" (in any window); the settings show it too.
-fn all_off(ui: &AppWindow) {
+pub(super) fn all_off(ui: &AppWindow) {
     with_app(|a| a.cfg.tours_off = Some(true));
     ui.set_tours_auto(false);
     save_settings(ui);

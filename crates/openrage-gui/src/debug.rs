@@ -94,7 +94,8 @@ fn debug_set_state(ui: &AppWindow) {
                 v.invoke_start_tour();
                 v.set_tour_index(step);
             }
-        } else {
+        } else if id != crate::tour::map::MAP {
+            // `map:…` starts once the map has loaded (debug/maps.rs).
             ui.set_tour_index(step);
             ui.set_tour(id.into());
         }
