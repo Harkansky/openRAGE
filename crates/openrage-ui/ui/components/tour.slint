@@ -80,39 +80,46 @@ component KeyCap inherits Rectangle {
     }
 }
 
-// A tour step's line: its key caps and bold word, then what it does.
+// A tour step's line: its key caps and bold word, then what it does. The caps, the "+" between them and the
+// bold word share one line as tall as a cap, centred on it; the text beside them starts on that line.
 component PointRow inherits HorizontalLayout {
     in property <TourPoint> point;
     spacing: Theme.space-s;
-    HorizontalLayout {
+    VerticalLayout {
         horizontal-stretch: 0;
-        spacing: 3px;
         alignment: start;
-        for k[i] in root.point.keys: HorizontalLayout {
+        HorizontalLayout {
+            height: 22px;
             spacing: 3px;
-            if i > 0: Text {
-                text: "+";
-                vertical-alignment: center;
-                color: Theme.text-muted;
+            for k[i] in root.point.keys: HorizontalLayout {
+                spacing: 3px;
+                if i > 0: Text {
+                    text: "+";
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+                KeyCap {
+                    key: k;
+                }
             }
-            KeyCap {
-                y: 0;
-                key: k;
+            if root.point.label != "": Text {
+                text: root.point.label;
+                font-weight: 700;
+                vertical-alignment: center;
+                color: Theme.text;
             }
         }
-        if root.point.label != "": Text {
-            text: root.point.label;
-            font-weight: 700;
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        Text {
+            min-height: 22px;
+            text: root.point.text;
+            wrap: word-wrap;
             vertical-alignment: center;
             color: Theme.text;
         }
-    }
-    Text {
-        horizontal-stretch: 1;
-        text: root.point.text;
-        wrap: word-wrap;
-        vertical-alignment: center;
-        color: Theme.text;
     }
 }
 
