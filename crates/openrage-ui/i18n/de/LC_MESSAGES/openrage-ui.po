@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-13 19:36+0000\n"
+"POT-Creation-Date: 2026-12-13 19:53+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -614,31 +614,31 @@ msgstr "Paket speichern…"
 msgid "Create"
 msgstr "Erstellen"
 
-#: crates/openrage-ui/ui/windows/editor.slint:117
+#: crates/openrage-ui/ui/windows/editor.slint:136
 msgid "Hide tabs"
 msgstr "Tabs ausblenden"
 
-#: crates/openrage-ui/ui/windows/editor.slint:117
+#: crates/openrage-ui/ui/windows/editor.slint:136
 msgid "Show tabs"
 msgstr "Tabs anzeigen"
 
-#: crates/openrage-ui/ui/windows/editor.slint:121
+#: crates/openrage-ui/ui/windows/editor.slint:140
 msgid "No wrap"
 msgstr "Kein Zeilenumbruch"
 
-#: crates/openrage-ui/ui/windows/editor.slint:121
+#: crates/openrage-ui/ui/windows/editor.slint:140
 msgid "Wrap lines"
 msgstr "Zeilen umbrechen"
 
-#: crates/openrage-ui/ui/windows/editor.slint:125
+#: crates/openrage-ui/ui/windows/editor.slint:148
 msgid "Reload"
 msgstr "Neu laden"
 
-#: crates/openrage-ui/ui/windows/editor.slint:130
+#: crates/openrage-ui/ui/windows/editor.slint:153
 msgid "Save (Ctrl+S)"
 msgstr "Speichern (Strg+S)"
 
-#: crates/openrage-ui/ui/windows/editor.slint:167
+#: crates/openrage-ui/ui/windows/editor.slint:193
 msgid ""
 "Read-only. Unlock editing to change this file; saving writes it into the {} "
 "folder and can be undone."
@@ -647,39 +647,177 @@ msgstr ""
 "Speichern wird sie in den Ordner {} geschrieben und die Änderung kann "
 "rückgängig gemacht werden."
 
-#: crates/openrage-ui/ui/windows/editor.slint:170
+#: crates/openrage-ui/ui/windows/editor.slint:196
 msgid "Unlock editing…"
 msgstr "Bearbeitung freischalten…"
 
-#: crates/openrage-ui/ui/windows/editor.slint:202
+#: crates/openrage-ui/ui/windows/editor.slint:230
 msgid "Cut"
 msgstr "Ausschneiden"
 
-#: crates/openrage-ui/ui/windows/editor.slint:207
+#: crates/openrage-ui/ui/windows/editor.slint:235
 msgid "Copy"
 msgstr "Kopieren"
 
-#: crates/openrage-ui/ui/windows/editor.slint:212
+#: crates/openrage-ui/ui/windows/editor.slint:240
 msgid "Paste"
 msgstr "Einfügen"
 
-#: crates/openrage-ui/ui/windows/editor.slint:217
+#: crates/openrage-ui/ui/windows/editor.slint:245
 msgid "Select all"
 msgstr "Alles auswählen"
 
-#: crates/openrage-ui/ui/windows/editor.slint:222
+#: crates/openrage-ui/ui/windows/editor.slint:250
 msgid "Save"
 msgstr "Speichern"
 
-#: crates/openrage-ui/ui/windows/editor.slint:288
+#: crates/openrage-ui/ui/windows/editor.slint:282
+msgid "Tour of this view"
+msgstr "Tour durch diese Ansicht"
+
+#: crates/openrage-ui/ui/windows/editor.slint:314
+msgid "Read-only until you unlock"
+msgstr "Schreibgeschützt, bis du entsperrst"
+
+#: crates/openrage-ui/ui/windows/editor.slint:315
+msgid "Files open read-only, so nothing changes by accident."
+msgstr ""
+"Dateien öffnen sich schreibgeschützt, damit sich nichts aus Versehen ändert."
+
+#: crates/openrage-ui/ui/windows/editor.slint:317
+msgid "edit mode here and in the main window"
+msgstr "Bearbeitungsmodus hier und im Hauptfenster"
+
+#: crates/openrage-ui/ui/windows/editor.slint:318
+msgid "Saving"
+msgstr "Speichern"
+
+#: crates/openrage-ui/ui/windows/editor.slint:319
+msgid "writes into the game's files, keeping the originals"
+msgstr "schreibt in die Dateien des Spiels und behält die Originale"
+
+#: crates/openrage-ui/ui/windows/editor.slint:320
+msgid "writes into the {} folder; the game's files stay as they are"
+msgstr ""
+"schreibt in den Ordner {}; die Dateien des Spiels bleiben, wie sie sind"
+
+#: crates/openrage-ui/ui/windows/editor.slint:321
+msgid "History"
+msgstr "Verlauf"
+
+#: crates/openrage-ui/ui/windows/editor.slint:321
+msgid "undoes any change"
+msgstr "macht jede Änderung rückgängig"
+
+#: crates/openrage-ui/ui/windows/editor.slint:322
+msgid "ends edit mode"
+msgstr "beendet den Bearbeitungsmodus"
+
+#: crates/openrage-ui/ui/windows/editor.slint:331
+msgid "Save, reload or discard"
+msgstr "Speichern, neu laden oder verwerfen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:332
+msgid "A • in the title means there are unsaved changes."
+msgstr "Ein • im Titel heißt, dass es ungespeicherte Änderungen gibt."
+
+#: crates/openrage-ui/ui/windows/editor.slint:334
+msgid "Ctrl"
+msgstr "Strg"
+
+#: crates/openrage-ui/ui/windows/editor.slint:334
+msgid "saves your changes"
+msgstr "speichert deine Änderungen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:335
+msgid "reads the file again and drops them"
+msgstr "liest die Datei neu und verwirft sie"
+
+#: crates/openrage-ui/ui/windows/editor.slint:336
+msgid "Closing"
+msgstr "Schließen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:336
+msgid "asks whether to save or discard them"
+msgstr "fragt, ob du sie speichern oder verwerfen willst"
+
+#: crates/openrage-ui/ui/windows/editor.slint:342
+msgid "Wrap lines and show tabs"
+msgstr "Zeilen umbrechen und Tabs anzeigen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:343
+msgid "How the text is laid out; the file stays the same."
+msgstr "Wie der Text dargestellt wird; die Datei bleibt dieselbe."
+
+#: crates/openrage-ui/ui/windows/editor.slint:345
+msgid "long lines break at the window's edge"
+msgstr "lange Zeilen brechen am Fensterrand um"
+
+#: crates/openrage-ui/ui/windows/editor.slint:346
+msgid "marks each tab with an arrow (files with tabs)"
+msgstr "markiert jeden Tab mit einem Pfeil (Dateien mit Tabs)"
+
+#: crates/openrage-ui/ui/windows/editor.slint:347
+msgid "Views"
+msgstr "Ansichten"
+
+#: crates/openrage-ui/ui/windows/editor.slint:347
+msgid "a list here when a file can be shown in more ways"
+msgstr "eine Liste hier, wenn sich eine Datei auf mehrere Arten zeigen lässt"
+
+#: crates/openrage-ui/ui/windows/editor.slint:353
+msgid "Copy the path"
+msgstr "Den Pfad kopieren"
+
+#: crates/openrage-ui/ui/windows/editor.slint:354
+msgid "This is where the file lies in the game."
+msgstr "Hier liegt die Datei im Spiel."
+
+#: crates/openrage-ui/ui/windows/editor.slint:356
+msgid "Right-click"
+msgstr "Rechtsklick"
+
+#: crates/openrage-ui/ui/windows/editor.slint:356
+msgid "in the text, then Copy path"
+msgstr "in den Text, dann Pfad kopieren"
+
+#: crates/openrage-ui/ui/windows/editor.slint:357
+msgid "Same menu"
+msgstr "Selbes Menü"
+
+#: crates/openrage-ui/ui/windows/editor.slint:357
+msgid "Save, Reload and Wrap lines"
+msgstr "Speichern, Neu laden und Zeilen umbrechen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:364
+msgid "This tour again"
+msgstr "Diese Tour noch einmal"
+
+#: crates/openrage-ui/ui/windows/editor.slint:365
+msgid "You can always come back to this tour."
+msgstr "Du kannst diese Tour jederzeit wieder aufrufen."
+
+#: crates/openrage-ui/ui/windows/editor.slint:367
+msgid "in the text, then Tour of this view"
+msgstr "in den Text, dann Tour durch diese Ansicht"
+
+#: crates/openrage-ui/ui/windows/editor.slint:368
+msgid "Settings"
+msgstr "Einstellungen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:368
+msgid "Behaviour → Tours lists every tour"
+msgstr "Verhalten → Touren listet alle Touren"
+
+#: crates/openrage-ui/ui/windows/editor.slint:398
 msgid "Unsaved changes"
 msgstr "Ungespeicherte Änderungen"
 
-#: crates/openrage-ui/ui/windows/editor.slint:293
+#: crates/openrage-ui/ui/windows/editor.slint:403
 msgid "Save the changes to {} before closing?"
 msgstr "Änderungen an {} vor dem Schließen speichern?"
 
-#: crates/openrage-ui/ui/windows/editor.slint:301
+#: crates/openrage-ui/ui/windows/editor.slint:411
 msgid "Discard"
 msgstr "Verwerfen"
 
@@ -792,10 +930,6 @@ msgstr "Entfernen"
 #: crates/openrage-ui/ui/windows/history.slint:21
 msgid "History — OpenRAGE"
 msgstr "Verlauf — OpenRAGE"
-
-#: crates/openrage-ui/ui/windows/history.slint:58
-msgid "History"
-msgstr "Verlauf"
 
 #: crates/openrage-ui/ui/windows/history.slint:60
 msgid ""
@@ -1344,10 +1478,6 @@ msgstr "Plugins…"
 msgid "Help"
 msgstr "Hilfe"
 
-#: crates/openrage-ui/ui/windows/main.slint:2012
-msgid "Tour of this view"
-msgstr "Tour durch diese Ansicht"
-
 #: crates/openrage-ui/ui/windows/main.slint:2020
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
@@ -1464,10 +1594,6 @@ msgstr "Zum hellen Design wechseln"
 #: crates/openrage-ui/ui/windows/main.slint:2340
 msgid "Switch to dark mode"
 msgstr "Zum dunklen Design wechseln"
-
-#: crates/openrage-ui/ui/windows/main.slint:2346
-msgid "Settings"
-msgstr "Einstellungen"
 
 #: crates/openrage-ui/ui/windows/main.slint:2366
 msgid "Mods folder loader"
@@ -2033,10 +2159,6 @@ msgstr "Letzte Änderung rückgängig machen"
 msgid "Extract · install .oiv package"
 msgstr ".oiv-Paket entpacken · installieren"
 
-#: crates/openrage-ui/ui/windows/main.slint:4167
-msgid "Right-click"
-msgstr "Rechtsklick"
-
 #: crates/openrage-ui/ui/windows/main.slint:4168
 msgid "Actions for a file"
 msgstr "Aktionen für eine Datei"
@@ -2300,10 +2422,6 @@ msgid "go back there"
 msgstr "dorthin zurück"
 
 #: crates/openrage-ui/ui/windows/main.slint:4738
-msgid "Ctrl"
-msgstr "Strg"
-
-#: crates/openrage-ui/ui/windows/main.slint:4738
 msgid "type a path"
 msgstr "Pfad eintippen"
 
@@ -2386,10 +2504,6 @@ msgstr "Hinzufügen, ersetzen, umbenennen"
 #: crates/openrage-ui/ui/windows/main.slint:4775
 msgid "once editing is unlocked"
 msgstr "sobald das Bearbeiten entsperrt ist"
-
-#: crates/openrage-ui/ui/windows/main.slint:4782
-msgid "Read-only until you unlock"
-msgstr "Schreibgeschützt, bis du entsperrst"
 
 #: crates/openrage-ui/ui/windows/main.slint:4783
 msgid "Nothing in the game changes until you unlock editing here."
@@ -3878,14 +3992,6 @@ msgstr "ein Bild der Ansicht"
 #: crates/openrage-ui/ui/windows/viewer.slint:1495
 msgid "help with all keys"
 msgstr "Hilfe mit allen Tasten"
-
-#: crates/openrage-ui/ui/windows/viewer.slint:1501
-msgid "This tour again"
-msgstr "Diese Tour noch einmal"
-
-#: crates/openrage-ui/ui/windows/viewer.slint:1502
-msgid "You can always come back to this tour."
-msgstr "Du kannst diese Tour jederzeit wieder aufrufen."
 
 #: crates/openrage-ui/ui/windows/viewer.slint:1504
 msgid "the help page has Tour of this view"

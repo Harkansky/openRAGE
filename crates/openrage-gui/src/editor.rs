@@ -298,6 +298,7 @@ pub fn open(ui: &AppWindow, doc: Document) {
     wire_views(&win, &doc);
     wire_reload(&win, ui, &doc);
     wire_close(&win, id);
+    crate::tour::editor::wire(ui, &win);
 
     if win.show().is_ok() {
         reset_view_soon(&win);
@@ -551,6 +552,11 @@ pub fn set_write_in_game(on: bool) {
 
 pub fn set_theme(mode: i32) {
     OPEN.with(|o| o.borrow().iter().for_each(|(_, w)| w.set_theme_mode(mode)));
+}
+
+/// Whether an open editor shows its guided tour.
+pub(crate) fn touring() -> bool {
+    OPEN.with(|o| o.borrow().iter().any(|(_, w)| !w.get_tour().is_empty()))
 }
 
 /// The newest editor window (for debug snapshots).

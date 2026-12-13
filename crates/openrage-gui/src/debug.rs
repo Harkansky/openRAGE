@@ -94,7 +94,7 @@ fn debug_set_state(ui: &AppWindow) {
                 v.invoke_start_tour();
                 v.set_tour_index(step);
             }
-        } else {
+        } else if id != crate::tour::editor::EDITOR {
             ui.set_tour_index(step);
             ui.set_tour(id.into());
         }
@@ -343,6 +343,13 @@ fn debug_open_windows(ui: &AppWindow) {
     }
     if std::env::var("OPENRAGE_UNLOCK").is_ok() {
         ui.set_unlock_visible(true);
+    }
+    // `OPENRAGE_TOUR=editor:<step>`: that step in the newest editor.
+    if let Some(step) = std::env::var("OPENRAGE_TOUR").ok().and_then(|t| t.strip_prefix("editor:")?.parse().ok())
+        && let Some(e) = editor::newest()
+    {
+        e.invoke_start_tour();
+        e.set_tour_index(step);
     }
 }
 
