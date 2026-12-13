@@ -180,6 +180,7 @@ fn section_chosen(ui: &AppWindow, section: i32) {
         ui.set_asset_state(STATE_UNAVAILABLE);
         return;
     };
+    crate::tour::assets::offer(ui);
     let (fresh, reading) = with_shelf(|s| (s.game.as_deref() == Some(dir.as_path()), s.reading));
     check_mods(ui, dir.clone());
     if fresh {

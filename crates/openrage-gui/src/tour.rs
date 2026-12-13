@@ -22,7 +22,11 @@ pub(crate) struct Tour {
 
 /// Every tour, in the order of the settings' list. A new tour adds itself here, its name to `TourNames` in
 /// `tour.slint` and, if it can start from the settings, its start to [`start`].
-pub(crate) const TOURS: &[Tour] = &[Tour { id: FILES, can_start: true }, Tour { id: VIEWER, can_start: false }];
+pub(crate) const TOURS: &[Tour] = &[
+    Tour { id: FILES, can_start: true },
+    Tour { id: assets::ASSETS, can_start: true },
+    Tour { id: VIEWER, can_start: false },
+];
 
 /// Whether the tour `id` is to start on its own.
 pub(crate) fn due(cfg: &Config, id: &str) -> bool {
@@ -70,6 +74,8 @@ fn start(ui: &AppWindow, id: &str) {
         ui.set_section(0);
         ui.set_tour_index(0);
         ui.set_tour(FILES.into());
+    } else if id == assets::ASSETS {
+        assets::start(ui);
     }
 }
 
@@ -158,6 +164,8 @@ pub(crate) fn wire_viewer(ui: &AppWindow, win: &ViewerWindow) {
         }
     });
 }
+
+pub(crate) mod assets;
 
 #[cfg(test)]
 mod tests;

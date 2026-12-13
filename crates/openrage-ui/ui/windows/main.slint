@@ -2010,10 +2010,10 @@ export component AppWindow inherits Window {
             title: @tr("Help");
             MenuItem {
                 title: @tr("Tour of this view");
-                enabled: root.section == Sections.files;
+                enabled: root.section == Sections.files || root.section >= Sections.vehicles;
                 activated => {
                     root.tour-index = 0;
-                    root.tour = "files";
+                    root.tour = root.section == Sections.files ? "files" : "assets";
                 }
             }
             MenuItem {
@@ -3703,6 +3703,10 @@ export component AppWindow inherits Window {
                 dlcs: root.asset-dlcs;
                 dlc-selected: root.asset-dlc;
                 search <=> root.asset-search;
+                tour <=> root.tour;
+                tour-index <=> root.tour-index;
+                tour-done(id) => { root.tour-done(id); }
+                tour-all-off => { root.tour-all-off(); }
                 status: root.asset-state == 1 ? (root.section == Sections.weapons ? @tr("Reading the weapons of the game…")
                         : root.section == Sections.peds ? @tr("Reading the peds of the game…")
                         : root.section == Sections.props ? @tr("Reading the props of the game…") : @tr("Reading the vehicles of the game…"))
@@ -4710,6 +4714,16 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    // While the asset lists show their tour (it lies over the page only), the navigation takes no clicks.
+    if root.tour == "assets": Rectangle {
+        x: tour-nav.x;
+        y: tour-nav.y;
+        width: tour-nav.width;
+        height: tour-nav.height;
+        background: Theme.scrim;
+        TouchArea { }
     }
 
     // The guided tour of the File Explorer (Help → Tour of this view; once on its own at the first start).

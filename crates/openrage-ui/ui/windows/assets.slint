@@ -5,6 +5,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AccentButton, Arrow, Button, Chip, CopyLabel, CopyText, IconButton, LineEdit, Notice, Pill, Reveal, Spinner } from "../widgets.slint";
+import { TourOverlay } from "../components/tour.slint";
 
 export struct AssetCard {
     name: string,
@@ -456,6 +457,12 @@ export component AssetExplorer inherits Reveal {
     in property <int> changed-pictures;
     callback render-again();
     callback render-changed();
+    // The guided tour of the asset lists (`assets` while it runs, "" otherwise) and its step; it was read to
+    // its end or skipped; no tour is to start on its own any more.
+    in-out property <string> tour;
+    in-out property <int> tour-index;
+    callback tour-done(string);
+    callback tour-all-off();
     // The chip row's scroll position (0 or less).
     property <length> chips-offset;
     // The detail card: whether it has its room beside the grid and whether it is slid in.
@@ -582,7 +589,7 @@ export component AssetExplorer inherits Reveal {
                 VerticalLayout {
                     alignment: center;
                     // Gives way first when the detail column takes room.
-                    LineEdit {
+                    tour-search := LineEdit {
                         min-width: 160px;
                         preferred-width: 340px;
                         max-width: 340px;
@@ -872,6 +879,64 @@ export component AssetExplorer inherits Reveal {
                     }
                 }
             }
+        }
+    }
+
+    // The guided tour (Help → Tour of this view; once on its own the first time an asset list opens).
+    if root.tour == "assets": TourOverlay {
+        index <=> root.tour-index;
+        steps: [
+            {
+                icon: @image-url("../icons/search.svg"),
+                title: @tr("Find an asset"),
+                body: @tr("Narrow the list; the count beside the title shows how many match."),
+                points: [
+                    { label: @tr("Name or hash"), text: @tr("type it into the search") },
+                    { label: @tr("DLC"), text: @tr("the list beside it picks the base game or one pack") },
+                ],
+                x: tour-search.absolute-position.x, y: tour-search.absolute-position.y,
+                width: tour-search.width, height: tour-search.height,
+            },
+            {
+                icon: @image-url("../icons/filter.svg"),
+                title: @tr("Classes"),
+                body: @tr("The chips filter by class or type, with how many each holds."),
+                points: [
+                    { label: @tr("Mouse wheel"), text: @tr("scrolls a long row sideways") },
+                ],
+                x: chips-strip.absolute-position.x, y: chips-strip.absolute-position.y,
+                width: chips-strip.width, height: chips-strip.height,
+            },
+            {
+                icon: @image-url("../icons/view-large.svg"),
+                title: @tr("Cards"),
+                body: @tr("One card per asset; assets a mod changes are marked."),
+                points: [
+                    { label: @tr("Click"), text: @tr("its details") },
+                    { label: @tr("Double-click"), text: @tr("its model in the 3D viewer") },
+                    { label: @tr("Missing pictures"), text: @tr("the button at the top makes them") },
+                ],
+                x: grid.absolute-position.x, y: grid.absolute-position.y, width: grid.width, height: grid.height,
+            },
+            {
+                icon: @image-url("../icons/data.svg"),
+                title: @tr("The details"),
+                body: @tr("Numbers, where it is defined, handling or components."),
+                points: [
+                    { label: @tr("Open in 3D view"), text: @tr("look at the model") },
+                    { label: @tr("Show in File Explorer"), text: @tr("go to its files") },
+                    { label: @tr("Help → Tour of this view"), text: @tr("this tour again") },
+                ],
+                x: 0, y: 0, width: 0, height: 0,
+            },
+        ];
+        done => {
+            root.tour = "";
+            root.tour-done("assets");
+        }
+        all-off => {
+            root.tour = "";
+            root.tour-all-off();
         }
     }
 }
