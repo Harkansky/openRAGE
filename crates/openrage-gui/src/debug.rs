@@ -85,7 +85,8 @@ fn debug_set_state(ui: &AppWindow) {
     if std::env::var("OPENRAGE_EDIT").is_ok() {
         ui.set_edit_mode(true);
     }
-    // `OPENRAGE_TOUR=files:3` shows that tour at that step (counted from 0); `viewer:…` in the newest viewer.
+    // `OPENRAGE_TOUR=files:3` shows that tour at that step (counted from 0); `viewer:…` in the newest viewer,
+    // `settings:…` in the settings window.
     if let Ok(tour) = std::env::var("OPENRAGE_TOUR") {
         let (id, step) = tour.split_once(':').unwrap_or((tour.as_str(), "0"));
         let step = step.parse().unwrap_or(0);
@@ -93,6 +94,12 @@ fn debug_set_state(ui: &AppWindow) {
             if let Some(v) = viewer::newest() {
                 v.invoke_start_tour();
                 v.set_tour_index(step);
+            }
+        } else if id == crate::tour::settings::ID {
+            settings_ui::open(ui, 0);
+            if let Some(s) = settings_ui::window() {
+                s.invoke_start_tour();
+                s.set_tour_index(step);
             }
         } else {
             ui.set_tour_index(step);
