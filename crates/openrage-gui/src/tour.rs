@@ -9,6 +9,17 @@ use crate::*;
 /// The tour of the File Explorer.
 pub(crate) const FILES: &str = "files";
 
+/// A tour as Settings → Behaviour → Tours lists it: whether it can start from there (some need something open
+/// first, such as a model) or only starts again by itself once reset.
+pub(crate) struct Tour {
+    pub(crate) id: &'static str,
+    pub(crate) can_start: bool,
+}
+
+/// Every tour, in the order of the settings' list. A new tour adds itself here, its name to `TourNames` in
+/// `tour.slint` and, if it can start from the settings, its start to [`start`].
+pub(crate) const TOURS: &[Tour] = &[Tour { id: FILES, can_start: true }];
+
 /// Whether the tour `id` is to start on its own.
 pub(crate) fn due(cfg: &Config, id: &str) -> bool {
     !cfg.tours_off.unwrap_or(false) && !cfg.tours_seen.iter().any(|seen| seen == id)
@@ -27,12 +38,57 @@ fn reset(cfg: &mut Config) {
     cfg.tours_off = None;
 }
 
+/// Forgets that the tour `id` was seen, so it starts by itself the next time its view opens.
+fn reset_one(cfg: &mut Config, id: &str) {
+    cfg.tours_seen.retain(|seen| seen != id);
+}
+
+/// The settings' list of tours.
+fn rows(cfg: &Config) -> Vec<TourRow> {
+    TOURS
+        .iter()
+        .map(|t| TourRow {
+            id: t.id.into(),
+            seen: cfg.tours_seen.iter().any(|seen| seen == t.id),
+            can_start: t.can_start,
+        })
+        .collect()
+}
+
+fn show_rows(ui: &AppWindow) {
+    let rows = with_app(|a| rows(&a.cfg));
+    ui.set_tour_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
+/// Starts the tour `id` from the settings: shows its view and the tour from its first step.
+fn start(ui: &AppWindow, id: &str) {
+    if id == FILES {
+        ui.set_section(0);
+        ui.set_tour_index(0);
+        ui.set_tour(FILES.into());
+    }
+}
+
 pub(crate) fn wire(ui: &AppWindow) {
     ui.set_tours_auto(with_app(|a| !a.cfg.tours_off.unwrap_or(false)));
+    show_rows(ui);
     let w = ui.as_weak();
     ui.on_tour_done(move |id| {
         with_app(|a| mark_seen(&mut a.cfg, &id));
-        with_ui(&w, save_settings);
+        with_ui(&w, |ui| {
+            show_rows(ui);
+            save_settings(ui);
+        });
+    });
+    let w = ui.as_weak();
+    ui.on_tour_start(move |id| with_ui(&w, |ui| start(ui, &id)));
+    let w = ui.as_weak();
+    ui.on_tour_reset(move |id| {
+        with_app(|a| reset_one(&mut a.cfg, &id));
+        with_ui(&w, |ui| {
+            show_rows(ui);
+            save_settings(ui);
+        });
     });
     let w = ui.as_weak();
     ui.on_tour_all_off(move || {
@@ -52,6 +108,7 @@ pub(crate) fn wire(ui: &AppWindow) {
         with_app(|a| reset(&mut a.cfg));
         with_ui(&w, |ui| {
             ui.set_tours_auto(true);
+            show_rows(ui);
             save_settings(ui);
         });
     });

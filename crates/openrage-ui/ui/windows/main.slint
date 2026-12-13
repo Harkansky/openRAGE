@@ -6,7 +6,7 @@ import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetFile, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
-import { TourOverlay } from "../components/tour.slint";
+import { TourOverlay, TourRow } from "../components/tour.slint";
 import { SideNav, Sections } from "nav.slint";
 import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
@@ -1284,6 +1284,10 @@ export component AppWindow inherits Window {
     in-out property <bool> tours-auto: true;
     callback tours-auto-changed(bool);
     callback tours-reset();
+    // Every tour, to start or to show again by itself (Settings → Behaviour → Tours).
+    in property <[TourRow]> tour-rows;
+    callback tour-start(string);
+    callback tour-reset(string);
     in-out property <bool> update-prereleases;
     in property <string> update-version;
     in property <string> update-status;
@@ -4713,44 +4717,87 @@ export component AppWindow inherits Window {
         index <=> root.tour-index;
         steps: [
             {
+                icon: @image-url("../icons/sidebar.svg"),
                 title: @tr("Areas"),
-                body: @tr("On the left you switch between the File Explorer, the ModHub, the lists of vehicles, weapons, peds and props, and the map of the game. History and favourites are here too."),
+                body: @tr("On the left you switch between the parts of OpenRAGE."),
+                points: [
+                    { label: @tr("File Explorer"), text: @tr("the game's files and archives") },
+                    { label: @tr("ModHub"), text: @tr("install and create mods") },
+                    { label: @tr("Assets"), text: @tr("vehicles, weapons, peds and props") },
+                    { label: @tr("World map"), text: @tr("the game's world in 3D") },
+                ],
                 x: tour-nav.absolute-position.x, y: tour-nav.absolute-position.y,
                 width: tour-nav.width, height: tour-nav.height,
             },
             {
+                icon: @image-url("../icons/path.svg"),
                 title: @tr("Where you are"),
-                body: @tr("The path shows where you are, inside archives too. Click a part to go back there, or the free space (Ctrl+L) to type a path. Alt+Left and Alt+Right go back and forward."),
+                body: @tr("The path shows where you are, inside archives too."),
+                points: [
+                    { label: @tr("Click a part"), text: @tr("go back there") },
+                    { keys: [@tr("Ctrl"), "L"], text: @tr("type a path") },
+                    { keys: ["Alt", "←"], text: @tr("back") },
+                    { keys: ["Alt", "→"], text: @tr("forward") },
+                ],
                 x: tour-address.absolute-position.x, y: tour-address.absolute-position.y,
                 width: tour-address.width, height: tour-address.height,
             },
             {
+                icon: @image-url("../icons/search.svg"),
                 title: @tr("Search"),
-                body: @tr("Ctrl+F searches the whole game: names, hashes and the text in files. Ctrl+Shift+F only filters the list shown."),
+                body: @tr("Find anything in the game."),
+                points: [
+                    { keys: [@tr("Ctrl"), "F"], text: @tr("names, hashes and the text in files") },
+                    { keys: [@tr("Ctrl"), @tr("Shift"), "F"], text: @tr("filter the list shown") },
+                ],
                 x: tour-search.absolute-position.x, y: tour-search.absolute-position.y,
                 width: tour-search.width, height: tour-search.height,
             },
             {
+                icon: @image-url("../icons/archive.svg"),
                 title: @tr("Files and archives"),
-                body: @tr("Double-click or Enter opens folders, archives and texture dictionaries. Ctrl+Enter shows a model or image in the viewer. Right-click a file for everything you can do with it."),
+                body: @tr("Folders, archives and what they hold."),
+                points: [
+                    { label: @tr("Double-click"), text: @tr("opens folders, archives and texture dictionaries") },
+                    { keys: [@tr("Ctrl"), @tr("Enter")], text: @tr("shows a model or image in the viewer") },
+                    { label: @tr("Right-click"), text: @tr("everything you can do with a file") },
+                ],
                 x: list-scope.absolute-position.x, y: list-scope.absolute-position.y,
                 width: list-scope.width, height: list-scope.height,
             },
             {
+                icon: @image-url("../icons/extract.svg"),
                 title: @tr("Actions"),
-                body: @tr("Extract copies files out of the game; Open in viewer shows models in 3D. Adding, replacing, renaming and deleting work once editing is unlocked."),
+                body: @tr("What you can do with the selection."),
+                points: [
+                    { label: @tr("Extract"), text: @tr("copies files out of the game") },
+                    { label: @tr("Open in viewer"), text: @tr("shows models in 3D") },
+                    { label: @tr("Add, replace, rename"), text: @tr("once editing is unlocked") },
+                ],
                 x: tour-actions.absolute-position.x, y: tour-actions.absolute-position.y,
                 width: tour-actions.width, height: tour-actions.height,
             },
             {
+                icon: @image-url("../icons/lock.svg"),
                 title: @tr("Read-only until you unlock"),
-                body: @tr("Nothing in the game changes until you unlock editing here. Undo (Ctrl+Z) takes back the newest change, and History lists them all."),
+                body: @tr("Nothing in the game changes until you unlock editing here."),
+                points: [
+                    { keys: [@tr("Ctrl"), "Z"], text: @tr("undoes the newest change") },
+                    { label: @tr("History"), text: @tr("lists every change") },
+                ],
                 x: tour-edit.absolute-position.x, y: tour-edit.absolute-position.y,
                 width: tour-edit.width, height: tour-edit.height,
             },
             {
+                icon: @image-url("../icons/help.svg"),
                 title: @tr("Help at hand"),
-                body: @tr("F1 lists the keyboard shortcuts and Help → Legend explains the marks and icons. Help → Tour of this view shows this tour again; Settings → Behaviour turns the tours on or off."),
+                body: @tr("Help is always one key or click away."),
+                points: [
+                    { keys: ["F1"], text: @tr("keyboard shortcuts") },
+                    { label: @tr("Help → Legend"), text: @tr("marks and icons explained") },
+                    { label: @tr("Help → Tour of this view"), text: @tr("this tour again") },
+                    { label: @tr("Settings → Behaviour"), text: @tr("start, reset or turn off tours") },
+                ],
                 x: 0, y: 0, width: 0, height: 0,
             },
         ];

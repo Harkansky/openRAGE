@@ -5,13 +5,115 @@
 import { Theme } from "../theme.slint";
 import { Button, AccentButton, IconButton } from "buttons.slint";
 
+// One point of a step: keys drawn as key caps (`["Ctrl", "F"]`) and/or a word in bold ("Double-click"), then
+// what it does.
+export struct TourPoint {
+    keys: [string],
+    label: string,
+    text: string,
+}
+
 export struct TourStep {
+    // A symbol beside the title (an icon of `ui/icons`).
+    icon: image,
     title: string,
+    // One short sentence; the details go into `points`.
     body: string,
+    points: [TourPoint],
     x: length,
     y: length,
     width: length,
     height: length,
+}
+
+// A tour in Settings → Behaviour → Tours: its id (`files`, `viewer`, …), whether it was seen or skipped, and
+// whether it can start from there (some need something open first, such as a model).
+export struct TourRow {
+    id: string,
+    seen: bool,
+    can-start: bool,
+}
+
+// The names of the tours, for the settings' list.
+export global TourNames {
+    // The name of a tour.
+    public pure function title(id: string) -> string {
+        if id == "files" { return @tr("File Explorer"); }
+        if id == "viewer" { return @tr("3D viewer"); }
+        if id == "assets" { return @tr("Vehicles, weapons, peds and props"); }
+        if id == "map" { return @tr("Map of the game"); }
+        if id == "editor" { return @tr("Text editor"); }
+        if id == "settings" { return @tr("Settings"); }
+        id
+    }
+
+    // Why a tour cannot start from the settings (empty: it can).
+    public pure function note(id: string) -> string {
+        if id == "viewer" { return @tr("Starts with the next model you open"); }
+        if id == "editor" { return @tr("Starts with the next file you edit"); }
+        ""
+    }
+}
+
+// A key as on the keyboard.
+component KeyCap inherits Rectangle {
+    in property <string> key;
+    height: 22px;
+    min-width: 22px;
+    border-radius: 5px;
+    background: Theme.pill;
+    border-width: 1px;
+    border-color: Theme.card-outline;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.shadow;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text {
+            text: root.key;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.text;
+        }
+    }
+}
+
+// A tour step's line: its key caps and bold word, then what it does.
+component PointRow inherits HorizontalLayout {
+    in property <TourPoint> point;
+    spacing: Theme.space-s;
+    HorizontalLayout {
+        horizontal-stretch: 0;
+        spacing: 3px;
+        alignment: start;
+        for k[i] in root.point.keys: HorizontalLayout {
+            spacing: 3px;
+            if i > 0: Text {
+                text: "+";
+                vertical-alignment: center;
+                color: Theme.text-muted;
+            }
+            KeyCap {
+                y: 0;
+                key: k;
+            }
+        }
+        if root.point.label != "": Text {
+            text: root.point.label;
+            font-weight: 700;
+            vertical-alignment: center;
+            color: Theme.text;
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.point.text;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        color: Theme.text;
+    }
 }
 
 // Covers the whole window (put it last, so it lies on top). Keys: Right or Enter next, Left back, Esc skips.
@@ -113,8 +215,14 @@ export component TourOverlay inherits Rectangle {
             reject
         }
 
+        // The arrow from the bubble to its element: on the side of the bubble that faces it.
+        property <bool> below: root.pointed && (root.fits-below || root.fits-above) && root.fits-below;
+        property <bool> above: root.pointed && !root.fits-below && root.fits-above;
+        property <bool> right: root.pointed && !root.fits-below && !root.fits-above && bubble.x >= root.hx + root.hw;
+        property <bool> left: root.pointed && !root.fits-below && !root.fits-above && !self.right;
+        property <length> tip: 10px;
         bubble := Rectangle {
-            width: min(400px, root.width - 2 * root.margin);
+            width: min(420px, root.width - 2 * root.margin);
             height: content.preferred-height;
             // Below the element, else above it, else beside it (tall elements such as the navigation).
             x: !root.pointed ? (root.width - self.width) / 2
@@ -140,7 +248,21 @@ export component TourOverlay inherits Rectangle {
                 padding: Theme.space-l;
                 spacing: Theme.space-m;
                 HorizontalLayout {
-                    spacing: Theme.space-s;
+                    spacing: Theme.space-m;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        y: 0;
+                        border-radius: 20px;
+                        background: Theme.accent-subtle;
+                        Image {
+                            width: 22px;
+                            height: 22px;
+                            source: root.step.icon;
+                            colorize: Theme.accent;
+                            image-rendering: smooth;
+                        }
+                    }
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: Theme.space-xs;
@@ -166,7 +288,13 @@ export component TourOverlay inherits Rectangle {
                 Text {
                     text: root.step.body;
                     wrap: word-wrap;
-                    color: Theme.text;
+                    color: Theme.text-muted;
+                }
+                if root.step.points.length > 0: VerticalLayout {
+                    spacing: Theme.space-s;
+                    for p in root.step.points: PointRow {
+                        point: p;
+                    }
                 }
                 HorizontalLayout {
                     spacing: Theme.space-s;
@@ -187,6 +315,32 @@ export component TourOverlay inherits Rectangle {
                     }
                 }
             }
+        }
+
+        // Drawn after the bubble, so it covers the bubble's border where it joins.
+        if self.below || self.above: Path {
+            x: max(bubble.x + 20px, min(bubble.x + bubble.width - 20px - 2 * parent.tip, root.hx + root.hw / 2 - parent.tip));
+            y: parent.below ? bubble.y - parent.tip + 1px : bubble.y + bubble.height - 1px;
+            width: 2 * parent.tip;
+            height: parent.tip;
+            viewbox-width: 2;
+            viewbox-height: 1;
+            fill: Theme.background;
+            stroke: Theme.card-outline;
+            stroke-width: 1px;
+            commands: parent.below ? "M 0 1 L 1 0 L 2 1" : "M 0 0 L 1 1 L 2 0";
+        }
+        if self.right || self.left: Path {
+            x: parent.right ? bubble.x - parent.tip + 1px : bubble.x + bubble.width - 1px;
+            y: max(bubble.y + 20px, min(bubble.y + bubble.height - 20px - 2 * parent.tip, root.hy + root.hh / 2 - parent.tip));
+            width: parent.tip;
+            height: 2 * parent.tip;
+            viewbox-width: 1;
+            viewbox-height: 2;
+            fill: Theme.background;
+            stroke: Theme.card-outline;
+            stroke-width: 1px;
+            commands: parent.right ? "M 1 0 L 0 1 L 1 2" : "M 0 0 L 1 1 L 0 2";
         }
     }
 }

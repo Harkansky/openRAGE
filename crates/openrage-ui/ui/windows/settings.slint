@@ -5,6 +5,7 @@ import { ComboBox, ScrollView, Palette } from "std-widgets.slint";
 import { AccentButton, Button, CheckBox, LineEdit, PillTabs } from "../widgets.slint";
 import { Theme } from "../theme.slint";
 import { GameRow, PluginRow } from "../types.slint";
+import { TourNames, TourRow } from "../components/tour.slint";
 
 // A group of settings: a card with an icon, a title, optionally one line on
 // what the group is about, and its rows below.
@@ -280,6 +281,10 @@ export component SettingsWindow inherits Window {
     in-out property <bool> tours-auto;
     callback tours-auto-changed(bool);
     callback tours-reset();
+    // Every tour, to start or to show again by itself.
+    in property <[TourRow]> tour-rows;
+    callback tour-start(string);
+    callback tour-reset(string);
     callback update-check-changed(bool);
     callback update-check-now();
     // How much is logged (index into log-levels), and the log file itself.
@@ -766,6 +771,32 @@ export component SettingsWindow inherits Window {
                                 toggled => {
                                     root.tours-auto = self.checked;
                                     root.tours-auto-changed(self.checked);
+                                }
+                            }
+                            for t in root.tour-rows: HorizontalLayout {
+                                spacing: Theme.space-s;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text {
+                                        text: TourNames.title(t.id);
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: t.seen ? @tr("Seen") : !t.can-start ? TourNames.note(t.id) : @tr("Not seen yet");
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Start");
+                                    enabled: t.can-start;
+                                    clicked => { root.tour-start(t.id); }
+                                }
+                                Button {
+                                    text: @tr("Reset");
+                                    enabled: t.seen;
+                                    clicked => { root.tour-reset(t.id); }
                                 }
                             }
                             HorizontalLayout {

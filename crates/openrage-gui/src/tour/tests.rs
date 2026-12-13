@@ -106,3 +106,22 @@ fn the_files_tour_starts_on_its_own_only_while_due() {
     mock_elapsed_time(Duration::from_millis(900));
     assert_eq!(ui.get_tour(), "", "a seen tour does not start again on its own");
 }
+
+#[test]
+fn the_settings_list_starts_and_resets_a_single_tour() {
+    let ui = main_window();
+    wire(&ui);
+    let row = |ui: &AppWindow| {
+        use slint::Model;
+        ui.get_tour_rows().iter().find(|r| r.id == FILES).expect("the File Explorer's row")
+    };
+    assert!(!row(&ui).seen && row(&ui).can_start);
+    ui.invoke_tour_done(FILES.into());
+    assert!(row(&ui).seen);
+    ui.set_section(10);
+    ui.invoke_tour_start(FILES.into());
+    assert_eq!((ui.get_section(), ui.get_tour().as_str()), (0, FILES), "it shows its view and starts");
+    ui.invoke_tour_reset(FILES.into());
+    assert!(!row(&ui).seen);
+    assert!(with_app(|a| due(&a.cfg, FILES)));
+}
