@@ -105,7 +105,7 @@ The website has its own repository, [openRAGE-org/website](https://github.com/op
 
 ## Community
 
-Questions, ideas, or want to show what you made? Join us on **Fluxer**: **[fluxer.gg/qL80rPF3](https://fluxer.gg/qL80rPF3)**
+Questions, ideas, or want to show what you made? Join us on **Fluxer**: **[fluxer.gg/rqEWlEQm](https://fluxer.gg/rqEWlEQm)**
 
 New to Fluxer? Open the link and create a free account.
 
