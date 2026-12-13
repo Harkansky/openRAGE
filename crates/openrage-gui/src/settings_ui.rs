@@ -70,6 +70,7 @@ fn sync(ui: &AppWindow, win: &SettingsWindow) {
     win.set_plugins(ui.get_plugins());
     win.set_settings_game(ui.get_settings_game());
     win.set_settings_game_dir(ui.get_settings_game_dir());
+    win.set_tours_auto(ui.get_tours_auto());
     win.set_update_check(ui.get_update_check());
     win.set_update_prereleases(ui.get_update_prereleases());
     win.set_update_status(ui.get_update_status());
@@ -135,6 +136,8 @@ fn wire(ui: &AppWindow, win: &SettingsWindow) {
     hand_on!(ui, win, on_write_target_changed => invoke_write_target_changed(on));
     hand_on!(ui, win, on_own_windows_changed => invoke_own_windows_changed(on));
     hand_on!(ui, win, on_x11_for_drops_changed => invoke_x11_for_drops_changed(on));
+    hand_on!(ui, win, on_tours_auto_changed => invoke_tours_auto_changed(on));
+    hand_on!(ui, win, on_tours_reset => invoke_tours_reset());
     hand_on!(ui, win, on_update_check_changed => invoke_update_check_changed(on));
     hand_on!(ui, win, on_update_prereleases_changed => invoke_update_prereleases_changed(on));
     hand_on!(ui, win, on_update_check_now => invoke_update_check_now());

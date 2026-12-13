@@ -275,6 +275,11 @@ export component SettingsWindow inherits Window {
     callback text-scale-chosen(float);
     callback uninstall-plugin(string);
     in-out property <bool> update-check;
+    // Tours start on their own the first time their view opens (saved as `tours_off`, inverted);
+    // showing them all again forgets which were seen.
+    in-out property <bool> tours-auto;
+    callback tours-auto-changed(bool);
+    callback tours-reset();
     callback update-check-changed(bool);
     callback update-check-now();
     // How much is logged (index into log-levels), and the log file itself.
@@ -749,6 +754,25 @@ export component SettingsWindow inherits Window {
                                     wrap: word-wrap;
                                     color: Theme.text-muted;
                                     text: root.update-status != "" ? root.update-status : root.update-version;
+                                }
+                            }
+                        }
+                        SettingsGroup {
+                            icon: @image-url("../icons/help.svg");
+                            title: @tr("Tours");
+                            CheckBox {
+                                text: @tr("Start a view's tour on its own the first time the view is opened");
+                                checked: root.tours-auto;
+                                toggled => {
+                                    root.tours-auto = self.checked;
+                                    root.tours-auto-changed(self.checked);
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: @tr("Show all tours again");
+                                    clicked => { root.tours-reset(); }
                                 }
                             }
                         }

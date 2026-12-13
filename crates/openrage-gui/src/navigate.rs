@@ -42,6 +42,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     refresh_tool_menu(ui);
     refresh_undo(ui);
     navigate(ui, "", true);
+    crate::tour::offer_files(ui);
     // Optional start path, e.g. `openrage-gui x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
     if let Some(arg) = std::env::args().nth(1) {
         if arg.to_ascii_lowercase().ends_with(".oiv") && Path::new(&arg).is_file() {

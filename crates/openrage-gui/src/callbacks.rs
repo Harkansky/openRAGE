@@ -14,6 +14,7 @@ pub(crate) fn wire_callbacks(ui: &AppWindow) {
     wire_asi(ui);
     wire_tools(ui);
     wire_settings(ui);
+    crate::tour::wire(ui);
     wire_sound(ui);
     wire_archive(ui);
     wire_mods(ui);

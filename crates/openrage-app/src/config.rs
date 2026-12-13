@@ -84,6 +84,10 @@ pub struct Config {
     /// How much the explorer writes to its log: `off`, `error`, `warn`, `info` (the default),
     /// `debug` or `trace`.
     pub log_level: Option<String>,
+    /// The guided tours (one per view) already shown or skipped, by their id, e.g. `files`.
+    pub tours_seen: Vec<String>,
+    /// No tour starts on its own any more (default: no); Help still starts them.
+    pub tours_off: Option<bool>,
 }
 
 fn dir() -> Option<PathBuf> {
@@ -162,6 +166,10 @@ impl Config {
         opt_line(&mut text, "update_prereleases", self.update_prereleases);
         opt_line(&mut text, "update_skip", self.update_skip.as_deref());
         opt_line(&mut text, "log_level", self.log_level.as_deref());
+        opt_line(&mut text, "tours_off", self.tours_off);
+        for id in &self.tours_seen {
+            text.push_str(&format!("tour_seen={id}\n"));
+        }
         for favourite in &self.favourites {
             text.push_str(&format!("favourite={}\n", favourite.to_value()));
         }
@@ -210,6 +218,8 @@ const KEYS: &[(&str, Setter)] = &[
     ("update_prereleases", |c, v| c.update_prereleases = Some(v == "true")),
     ("update_skip", |c, v| c.update_skip = Some(v.to_owned())),
     ("log_level", |c, v| c.log_level = Some(v.to_owned())),
+    ("tours_off", |c, v| c.tours_off = Some(v == "true")),
+    ("tour_seen", |c, v| c.tours_seen.push(v.to_owned())),
     ("favourite", |c, v| c.favourites.extend(crate::favourites::Favourite::parse(v))),
     ("plugin", |c, v| {
         let (id, grants) = v.split_once(':').unwrap_or((v, ""));
@@ -330,6 +340,15 @@ mod tests {
         let favourites = Config::parse(text).favourites;
         assert_eq!((favourites.len(), favourites[0].name.as_str(), favourites[1].path.as_str()), (2, "Vehicles", ""));
         assert_eq!(Config::default().to_text(), "");
+    }
+
+    #[test]
+    fn the_tours_seen_and_turned_off_are_kept() {
+        let text = "tours_off=true\ntour_seen=files\ntour_seen=viewer\n";
+        let cfg = Config::parse(text);
+        assert_eq!(cfg.tours_off, Some(true));
+        assert_eq!(cfg.tours_seen, ["files", "viewer"]);
+        assert_eq!(cfg.to_text(), text);
     }
 
     #[test]

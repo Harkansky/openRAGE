@@ -66,6 +66,7 @@ mod test_env;
 mod texture_window;
 mod thumb_shadow;
 mod tools_ui;
+mod tour;
 mod trash_ui;
 mod update_ui;
 mod util;
