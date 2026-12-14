@@ -101,15 +101,12 @@ fn a_pack_with_anything_else_is_refused() {
 
 #[test]
 fn pictures_are_read_from_an_opened_pack() {
-    let path = std::env::temp_dir().join(format!("openrage-pack-test-{}.zip", std::process::id()));
-    std::fs::write(&path, zip_of(&[("gta5/vehicles/adder.webp", WEBP), ("gta5/peds/a_m_y_hipster_01.webp", b"RIFF")]))
-        .unwrap();
-    let pack = Pack::open(&path).unwrap();
+    let data = zip_of(&[("gta5/vehicles/adder.webp", WEBP), ("gta5/peds/a_m_y_hipster_01.webp", b"RIFF")]);
+    let pack = Pack::from_reader(Box::new(std::io::Cursor::new(data))).unwrap();
     assert_eq!(pack.len(), 2);
     assert!(pack.contains("gta5/vehicles/adder.webp"));
     assert_eq!(pack.get("gta5/vehicles/adder.webp").as_deref(), Some(WEBP));
     assert_eq!(pack.get("gta5/peds/a_m_y_hipster_01.webp").as_deref(), Some(&b"RIFF"[..]));
     assert_eq!(pack.get("gta5/vehicles/zentorno.webp"), None);
-    drop(pack);
-    std::fs::remove_file(&path).unwrap();
+    assert!(Pack::from_reader(Box::new(std::io::Cursor::new(b"no zip".to_vec()))).is_err());
 }

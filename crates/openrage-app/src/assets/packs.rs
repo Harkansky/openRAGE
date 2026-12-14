@@ -50,24 +50,27 @@ pub struct Offer {
 pub fn offer_from_releases(json: &str, game: &str) -> Result<Option<Offer>> {
     let value: serde_json::Value = serde_json::from_str(json).context("reading GitHub's list of releases")?;
     let list = value.as_array().context("GitHub's answer is not a list of releases")?;
-    let zip = format!("{game}.zip");
-    let prefix = format!("{game}-");
-    Ok(list.iter().find_map(|r| {
-        if r["draft"].as_bool() == Some(true) || r["prerelease"].as_bool() == Some(true) {
-            return None;
-        }
-        let tag = r["tag_name"].as_str().filter(|t| t.starts_with(&prefix))?;
-        let assets = r["assets"].as_array()?;
-        let asset = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name));
-        let pack = asset(&zip)?;
-        let sums = asset(CHECKSUMS)?;
-        Some(Offer {
-            tag: tag.to_owned(),
-            url: pack["browser_download_url"].as_str()?.to_owned(),
-            sums_url: sums["browser_download_url"].as_str()?.to_owned(),
-            size: pack["size"].as_u64().unwrap_or(0),
-        })
-    }))
+    Ok(list.iter().find_map(|r| offer_of(r, game)))
+}
+
+/// The pack of `game` that one release offers, if it is finished and has one.
+fn offer_of(release: &serde_json::Value, game: &str) -> Option<Offer> {
+    let flag = |key: &str| release[key].as_bool() == Some(true);
+    if flag("draft") || flag("prerelease") {
+        return None;
+    }
+    let tag =
+        release["tag_name"].as_str().filter(|t| t.strip_prefix(game).is_some_and(|rest| rest.starts_with('-')))?;
+    let assets = release["assets"].as_array()?;
+    let asset = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name));
+    let pack = asset(&format!("{game}.zip"))?;
+    let sums = asset(CHECKSUMS)?;
+    Some(Offer {
+        tag: tag.to_owned(),
+        url: pack["browser_download_url"].as_str()?.to_owned(),
+        sums_url: sums["browser_download_url"].as_str()?.to_owned(),
+        size: pack["size"].as_u64().unwrap_or(0),
+    })
 }
 
 /// Asks GitHub for the newest pack of `game`; `None` when there is none yet.
@@ -117,6 +120,15 @@ pub fn install(game: &str, offer: &Offer, progress: crate::setup::DownloadProgre
     if offer.size > MAX_PACK_BYTES {
         bail!("the picture pack {} is larger than expected ({} bytes)", offer.tag, offer.size);
     }
+    let expected = published_hash(game, offer)?;
+    let data = crate::setup::download_checked(&offer.url, &expected, MAX_PACK_BYTES, "picture pack", progress)?;
+    let count = check(&data, game)?;
+    save(game, offer, &data)?;
+    Ok(count)
+}
+
+/// The SHA-256 the release's checksum list gives for `<game>.zip`.
+fn published_hash(game: &str, offer: &Offer) -> Result<String> {
     let sums = crate::net::agent(Duration::from_secs(20))?
         .get(&offer.sums_url)
         .call()
@@ -127,21 +139,23 @@ pub fn install(game: &str, offer: &Offer, progress: crate::setup::DownloadProgre
         .read_to_string()
         .with_context(|| format!("reading {CHECKSUMS}"))?;
     let name = format!("{game}.zip");
-    let expected = crate::update::expected_hash(&sums, &name)
-        .with_context(|| format!("{CHECKSUMS} of {} lists no {name}: not using it unchecked", offer.tag))?;
-    let data = crate::setup::download_checked(&offer.url, &expected, MAX_PACK_BYTES, "picture pack", progress)?;
-    let count = check(&data, game)?;
+    crate::update::expected_hash(&sums, &name)
+        .with_context(|| format!("{CHECKSUMS} of {} lists no {name}: not using it unchecked", offer.tag))
+}
+
+/// Puts a checked pack in place of the old one and notes its tag.
+fn save(game: &str, offer: &Offer, data: &[u8]) -> Result<()> {
     let path = pack_path(game).context("no cache folder for the picture pack")?;
     let dir = path.parent().context("no cache folder for the picture pack")?;
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let part = dir.join(format!("{game}.zip.part"));
-    fs::write(&part, &data).with_context(|| format!("writing {}", part.display()))?;
+    fs::write(&part, data).with_context(|| format!("writing {}", part.display()))?;
     forget(game);
     fs::rename(&part, &path).with_context(|| format!("replacing {}", path.display()))?;
     let tag = tag_path(game).context("no cache folder for the picture pack")?;
     fs::write(&tag, format!("{}\n", offer.tag)).with_context(|| format!("writing {}", tag.display()))?;
     forget(game);
-    Ok(count)
+    Ok(())
 }
 
 /// Checks that a pack holds only pictures of `game` at the right places and
@@ -150,28 +164,33 @@ pub fn check(data: &[u8], game: &str) -> Result<usize> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).context("the picture pack is not a zip file")?;
     let mut count = 0;
     for i in 0..zip.len() {
-        let mut file = zip.by_index(i).context("reading the picture pack")?;
-        let name = file.name().context("reading the picture pack")?.into_owned();
-        if file.is_dir() {
-            continue;
+        let file = zip.by_index(i).context("reading the picture pack")?;
+        if !file.is_dir() {
+            check_picture(file, game)?;
+            count += 1;
         }
-        if !is_picture_path(&name, game) {
-            bail!("the picture pack holds {name:?}, which is not a picture of {game}");
-        }
-        if file.size() > MAX_PICTURE_BYTES {
-            bail!("{name} in the picture pack is too large ({} bytes)", file.size());
-        }
-        let mut head = [0u8; 12];
-        file.read_exact(&mut head).with_context(|| format!("reading {name} in the picture pack"))?;
-        if &head[..4] != b"RIFF" || &head[8..12] != b"WEBP" {
-            bail!("{name} in the picture pack is not a WebP picture");
-        }
-        count += 1;
     }
     if count == 0 {
         bail!("the picture pack holds no pictures of {game}");
     }
     Ok(count)
+}
+
+/// Checks one file of a pack: a WebP picture of `game` at its place, not too large.
+fn check_picture(mut file: zip::read::ZipFile<'_, std::io::Cursor<&[u8]>>, game: &str) -> Result<()> {
+    let name = file.name().context("reading the picture pack")?.into_owned();
+    if !is_picture_path(&name, game) {
+        bail!("the picture pack holds {name:?}, which is not a picture of {game}");
+    }
+    if file.size() > MAX_PICTURE_BYTES {
+        bail!("{name} in the picture pack is too large ({} bytes)", file.size());
+    }
+    let mut head = [0u8; 12];
+    file.read_exact(&mut head).with_context(|| format!("reading {name} in the picture pack"))?;
+    if &head[..4] != b"RIFF" || &head[8..12] != b"WEBP" {
+        bail!("{name} in the picture pack is not a WebP picture");
+    }
+    Ok(())
 }
 
 /// Whether `name` is `<game>/<category>/<file>.webp` with a known category and
@@ -189,16 +208,25 @@ pub fn is_picture_path(name: &str, game: &str) -> bool {
         && !file.contains(['\\', ':'])
 }
 
+/// What a pack is read from.
+pub trait ReadSeek: Read + std::io::Seek + Send {}
+impl<T: Read + std::io::Seek + Send> ReadSeek for T {}
+
 /// A pack opened for reading pictures.
 pub struct Pack {
-    zip: Mutex<zip::ZipArchive<fs::File>>,
+    zip: Mutex<zip::ZipArchive<Box<dyn ReadSeek>>>,
     names: HashSet<String>,
 }
 
 impl Pack {
     pub fn open(path: &Path) -> Result<Self> {
         let file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
-        let zip = zip::ZipArchive::new(file).with_context(|| format!("reading {}", path.display()))?;
+        Self::from_reader(Box::new(file)).with_context(|| format!("reading {}", path.display()))
+    }
+
+    /// A pack read from `reader` (a file, or bytes in memory).
+    pub fn from_reader(reader: Box<dyn ReadSeek>) -> Result<Self> {
+        let zip = zip::ZipArchive::new(reader).context("the picture pack is not a zip file")?;
         let names = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
         Ok(Self { zip: Mutex::new(zip), names })
     }
