@@ -1047,7 +1047,7 @@ export component SettingsWindow inherits Window {
             {
                 icon: @image-url("../icons/settings.svg"),
                 title: @tr("Four tabs"),
-                body: @tr("A change applies and is kept at once."),
+                body: @tr("Pick a tab; there is no Save button."),
                 points: [
                     { label: @tr("Appearance"), text: @tr("language, colours and text size") },
                     { label: @tr("Game"), text: @tr("switch or add a game") },
@@ -1084,8 +1084,8 @@ export component SettingsWindow inherits Window {
                 title: @tr("Where changes go"),
                 body: @tr("Changes go into the {} folder, not into the game.", root.overlay-folder),
                 points: [
-                    { label: @tr("Game files"), text: @tr("write into them directly instead") },
-                    { label: @tr("Keep a copy"), text: @tr("of an archive before it changes") },
+                    { label: @tr("Game files"), text: @tr("write into them directly (not for GTA VI)") },
+                    { label: @tr("Keep a copy"), text: @tr("of an archive before it is changed in place") },
                     { label: @tr("Mods overlay"), text: @tr("show the game as it sees itself with mods") },
                 ],
                 x: root.tour-mark.x, y: root.tour-mark.y, width: root.tour-mark.width, height: root.tour-mark.height,
@@ -1107,8 +1107,8 @@ export component SettingsWindow inherits Window {
                 body: @tr("Every tour of OpenRAGE, this one included."),
                 points: [
                     { label: @tr("Start"), text: @tr("show a tour now") },
-                    { label: @tr("Reset"), text: @tr("let it start by itself again") },
-                    { label: @tr("Show all tours again"), text: @tr("for every tour at once") },
+                    { label: @tr("Reset"), text: @tr("forget that a tour was seen") },
+                    { label: @tr("Show all tours again"), text: @tr("forget all, turn tours on") },
                 ],
                 x: root.tour-mark.x, y: root.tour-mark.y, width: root.tour-mark.width, height: root.tour-mark.height,
             },
