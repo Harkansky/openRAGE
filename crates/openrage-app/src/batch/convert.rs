@@ -55,39 +55,42 @@ fn convert_audio(ctx: &Context, path: &Path) -> Result<Vec<String>> {
         _ => crate::audio::parse(data, ctx.source.keys.as_deref())?,
     };
     if awc.stream_format.is_some() {
-        let wav = awc.decode_stream()?.to_wav();
-        let target = free_path(path.with_extension("wav"));
-        fs::write(&target, wav).with_context(|| format!("writing {}", target.display()))?;
-        fs::remove_file(path)?;
-        return Ok(Vec::new());
+        return write_stream(&awc, path).map(|()| Vec::new());
     }
-    if awc.sounds.is_empty() {
-        bail!("the container has no sounds");
-    }
-    let sounds: Vec<_> = (0..awc.sounds.len()).map(|i| (awc.sounds[i].id, awc.decode_sound(i))).collect();
-    if sounds.iter().all(|(_, pcm)| pcm.is_err()) {
-        let (id, first) = &sounds[0];
-        bail!(
-            "no sound could be decoded (0x{id:08X}: {})",
-            first.as_ref().err().map(|e| e.to_string()).unwrap_or_default()
-        );
-    }
+    let sounds = decode_sounds(&awc)?;
     fs::remove_file(path)?;
     let folder = free_path(path.with_extension(""));
     fs::create_dir_all(&folder)?;
-    let mut problems = Vec::new();
-    for (id, pcm) in sounds {
-        let file = format!("0x{id:08X}.wav");
-        match pcm {
-            Ok(pcm) => {
-                if let Err(e) = fs::write(folder.join(&file), pcm.to_wav()) {
-                    problems.push(format!("{file}: {e}"));
-                }
-            }
-            Err(e) => problems.push(format!("{file}: {e}")),
+    Ok(sounds.into_iter().filter_map(|(file, pcm)| write_sound(&folder, &file, pcm).err()).collect())
+}
+
+/// A streamed container (all channels in one) as `name.wav` in place of `path`.
+fn write_stream(awc: &rage_formats::awc::Awc, path: &Path) -> Result<()> {
+    let wav = awc.decode_stream()?.to_wav();
+    let target = free_path(path.with_extension("wav"));
+    fs::write(&target, wav).with_context(|| format!("writing {}", target.display()))?;
+    Ok(fs::remove_file(path)?)
+}
+
+type Decoded = Result<rage_formats::awc::Pcm, rage_formats::awc::AwcError>;
+
+/// Every sound of a container with its file name; an error when there is none or none can be decoded.
+fn decode_sounds(awc: &rage_formats::awc::Awc) -> Result<Vec<(String, Decoded)>> {
+    let sounds: Vec<(String, Decoded)> =
+        awc.sounds.iter().enumerate().map(|(i, s)| (format!("0x{:08X}.wav", s.id), awc.decode_sound(i))).collect();
+    match sounds.first() {
+        None => bail!("the container has no sounds"),
+        Some((file, Err(e))) if sounds.iter().all(|(_, pcm)| pcm.is_err()) => {
+            bail!("no sound could be decoded ({file}: {e})")
         }
+        _ => Ok(sounds),
     }
-    Ok(problems)
+}
+
+/// Writes one decoded sound into `folder`; the error names the file.
+fn write_sound(folder: &Path, file: &str, pcm: Decoded) -> Result<(), String> {
+    let pcm = pcm.map_err(|e| format!("{file}: {e}"))?;
+    fs::write(folder.join(file), pcm.to_wav()).map_err(|e| format!("{file}: {e}"))
 }
 
 /// `name.yft` becomes `name.glb`. The model is loaded from the game, as the viewer loads it: with the
