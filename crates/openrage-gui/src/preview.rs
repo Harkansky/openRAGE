@@ -446,12 +446,8 @@ fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
         let row = a.visible.iter().position(|&v| v == idx)?;
         a.listing.as_mut()?.items.get_mut(idx)?.kind = item.kind;
         let listing = a.listing.as_ref()?;
-        let listed = &listing.items[idx];
-        let (as_textures, as_xml) = marks::offers(listing, listed);
         let marked = a.marks.items(listing).contains(&idx);
-        let as_models = marks::offers_models(listing, listed);
-        let on_disk = trash_ui::on_disk(listing);
-        Some((row, FileRow { marked, as_textures, as_xml, as_models, on_disk, ..file_row(listed) }))
+        Some((row, FileRow { marked, ..navigate::listed_row(listing, &listing.items[idx]) }))
     });
     if let Some((row, data)) = row {
         slint::Model::set_row_data(&ui.get_files(), row, data);

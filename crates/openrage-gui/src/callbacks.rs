@@ -72,6 +72,7 @@ fn wire_navigation(ui: &AppWindow) {
             match action.as_str() {
                 "extract" => navigate_then(ui, &vpath, true, start_extract),
                 "duplicate" => duplicate_ui::duplicate_tree_node(ui, &vpath),
+                "reveal" => reveal_vpath(ui, &vpath, false),
                 a if a == "favourite" || a.starts_with("favourite:") || a == "favourite-pick" => {
                     favourites_ui::add_by_action(ui, openrage_app::favourites::Place::at(&vpath), a)
                 }
@@ -983,12 +984,26 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         row_plugin_action(ui, row, index);
         return;
     }
+    if let Some(export) = exports::Export::of_action(action) {
+        row_export(ui, row, export);
+        return;
+    }
     match action {
         // The right click itself: `focus_row` above has selected the row.
         "focus" => {}
-        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "gltf" | "openformats-import"
-        | "png" => row_view_action(ui, row, action),
-        "swf" | "text-export" | "xml-view" | "xml" | "openformats-export" => row_export_action(ui, row, action),
+        "reveal" => {
+            if let Some(vpath) = row_vpath(row) {
+                reveal_vpath(ui, &vpath, false);
+            }
+        }
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import" | "png" => {
+            row_view_action(ui, row, action)
+        }
+        "xml-view" => {
+            if let Some(vpath) = row_vpath(row) {
+                open_xml_view(ui, vpath);
+            }
+        }
         "replace" | "rename" | "delete" | "trash" | "uninstall" => row_archive_action(ui, action),
         _ => row_other_action(ui, row, action),
     }
@@ -1058,7 +1073,6 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
         "view" => open_viewer(ui),
         "edit" | "system" => row_edit_action(ui, row, action),
         "extract" => ui.invoke_extract_selected(),
-        "gltf" => export_gltf_when_loaded(ui),
         "openformats-import" => openformats_ui::import(ui),
         "png" => ui.invoke_save_png(),
         _ => {}
@@ -1075,23 +1089,51 @@ fn row_edit_action(ui: &AppWindow, row: usize, action: &str) {
     }
 }
 
-fn export_gltf_when_loaded(ui: &AppWindow) {
-    if with_app(|a| a.model.is_some()) {
-        ui.invoke_export_gltf();
-    } else {
-        ui.set_status("The model is still loading.".into());
+/// "Export to …" of the context menu on the file of `row`.
+fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
+    use exports::Export;
+    let Some(vpath) = row_vpath(row) else { return };
+    match export {
+        Export::Gltf => row_export_gltf(ui, row),
+        Export::OpenFormats => openformats_ui::export(ui, vpath),
+        Export::Xml => export_xml(ui, vpath),
+        Export::Text => export_text_table(ui, vpath),
+        Export::Swf => export_swf(ui, vpath),
+        Export::Png | Export::Dds => batch_ui::extract_as(ui, export.batch().unwrap_or_default()),
     }
 }
 
-fn row_export_action(ui: &AppWindow, row: usize, action: &str) {
-    let Some(vpath) = row_vpath(row) else { return };
-    match action {
-        "swf" => export_swf(ui, vpath),
-        "text-export" => export_text_table(ui, vpath),
-        "xml" => export_xml(ui, vpath),
-        "xml-view" => open_xml_view(ui, vpath),
-        "openformats-export" => openformats_ui::export(ui, vpath),
-        _ => {}
+/// A model as glTF: as the viewer shows it (parts, livery) once it has loaded there, otherwise converted the way
+/// "Export to" converts the models of a folder. A ped is only ever put together by the viewer.
+fn row_export_gltf(ui: &AppWindow, row: usize) {
+    let (loaded, ped) = with_app(|a| {
+        let item = a.listing.as_ref().and_then(|l| l.items.get(*a.visible.get(row)?));
+        let loaded = item.is_some_and(|i| a.model.as_ref().is_some_and(|m| m.name.eq_ignore_ascii_case(&i.name)));
+        (loaded, item.is_some_and(|i| i.kind == ItemKind::Ped))
+    });
+    if loaded {
+        ui.invoke_export_gltf();
+    } else if ped {
+        ui.set_status("The model is still loading.".into());
+    } else {
+        batch_ui::extract_as(ui, "glb");
+    }
+}
+
+/// "Show in File Explorer": the file or folder on disk that holds `vpath` (for a file inside an archive, the
+/// archive), selected in the system's file manager. With `open_folder`, a folder on disk opens instead.
+pub(crate) fn reveal_vpath(ui: &AppWindow, vpath: &str, open_folder: bool) {
+    let found = with_app(|a| {
+        let game_dir = a.game_dir.as_deref()?;
+        let mods = if a.overlay { rage_mods::mods_dir(game_dir) } else { None };
+        file_manager::disk_path(game_dir, mods.as_deref(), vpath)
+    });
+    let Some(path) = found else {
+        return ui.set_status("This is not on disk or in an archive on disk.".into());
+    };
+    let shown = if open_folder && path.is_dir() { file_manager::open(&path) } else { file_manager::reveal(&path) };
+    if let Err(e) = shown {
+        show_error(ui, e);
     }
 }
 

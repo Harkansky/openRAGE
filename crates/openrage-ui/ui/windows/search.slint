@@ -306,7 +306,7 @@ export component SearchWindow inherits Window {
                         text: root.shown == "" ? "" : root.selected >= 0 ? @tr("{} results · {}", root.hits.length, root.hits[root.selected].location) : @tr("{} results", root.hits.length);
                     }
                     Button {
-                        text: @tr("Show in folder");
+                        text: @tr("Go to its folder");
                         enabled: root.selected >= 0 && root.selected < root.hits.length;
                         clicked => { root.open-hit(root.selected); }
                     }

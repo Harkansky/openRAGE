@@ -7,6 +7,7 @@ import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, Plug
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetFile, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
+import { ExportNames } from "export_names.slint";
 import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
@@ -149,19 +150,14 @@ export struct FileRow {
     other-way: int,
     // Has a 3D or image view (model, texture).
     can-view: bool,
-    is-model: bool,
-    // A GTA V model or texture dictionary: exportable as OpenIV openFormats text.
-    is-openformats: bool,
-    // … and openFormats files can be imported onto it (not drawable dictionaries).
+    // The "Export to …" entries of its context menu, by action (`exports::of`; titles in `ExportNames`).
+    exports: [string],
+    // A GTA V model or texture dictionary that openFormats files can be imported onto (not drawable dictionaries).
     can-import-openformats: bool,
     // A text file (opens in the text editor).
     can-edit-text: bool,
     // Binary metadata (.ymap, .ytyp, .ymt, …) shown as XML.
     is-meta: bool,
-    // Text table (.gxt2, .nametable) edited as text.
-    is-table: bool,
-    // Scaleform movie (.gfx): exportable as .swf.
-    is-gfx: bool,
     // Context-menu entries added by plugins.
     plugin-actions: [string],
     // A game file not yet in the overlay folder: offers "Duplicate to mods folder".
@@ -170,6 +166,8 @@ export struct FileRow {
     marked: bool,
     // A file or folder on disk (not inside an archive): offers "Move to trash".
     on-disk: bool,
+    // Is on disk or inside an archive on disk: offers "Show in File Explorer".
+    can-reveal: bool,
     // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
     as-textures: bool,
     as-xml: bool,
@@ -253,6 +251,11 @@ component TreeItem inherits Rectangle {
                 title: @tr("Extract…");
                 icon: @image-url("../icons/menu/extract.svg");
                 activated => { root.action("extract"); }
+            }
+            MenuItem {
+                title: @tr("Show in File Explorer");
+                icon: @image-url("../icons/menu/folder.svg");
+                activated => { root.action("reveal"); }
             }
             if item.archive && root.duplicable: MenuItem {
                 title: @tr("Duplicate to {} folder", root.overlay-folder);
@@ -570,21 +573,6 @@ component FileItem inherits Rectangle {
                 icon: @image-url("../icons/menu/text.svg");
                 activated => { root.action("xml-view"); }
             }
-            if item.is-gfx: MenuItem {
-                title: @tr("Export as SWF…");
-                icon: @image-url("../icons/menu/export.svg");
-                activated => { root.action("swf"); }
-            }
-            if item.is-table: MenuItem {
-                title: @tr("Export as text…");
-                icon: @image-url("../icons/menu/export.svg");
-                activated => { root.action("text-export"); }
-            }
-            if item.is-meta: MenuItem {
-                title: @tr("Export XML…");
-                icon: @image-url("../icons/menu/export.svg");
-                activated => { root.action("xml"); }
-            }
             if item.plugin-actions.length > 0: MenuSeparator {}
             for title[i] in item.plugin-actions: MenuItem {
                 title: title;
@@ -601,13 +589,25 @@ component FileItem inherits Rectangle {
                 icon: @image-url("../icons/menu/export.svg");
                 activated => { root.action("system"); }
             }
-            if !root.history-mode: MenuItem {
-                title: root.multi ? @tr("Extract {} selected…", root.marked-count) : @tr("Extract…");
+            if !root.history-mode: MenuSeparator { }
+            if !root.history-mode && root.multi: MenuItem {
+                title: @tr("Extract {} selected…", root.marked-count);
                 icon: @image-url("../icons/menu/extract.svg");
                 activated => { root.action("extract"); }
             }
+            if !root.history-mode && !root.multi: MenuItem {
+                title: @tr("Extract…");
+                icon: @image-url("../icons/menu/extract.svg");
+                activated => { root.action("extract"); }
+            }
+            for export in root.multi ? [] : item.exports: MenuItem {
+                title: ExportNames.title(export);
+                icon: ExportNames.icon(export);
+                activated => { root.action(export); }
+            }
             if !root.history-mode && (root.offer-textures || root.offer-xml || root.offer-models): Menu {
-                title: root.multi ? @tr("Extract {} selected as", root.marked-count) : @tr("Extract as");
+                title: root.multi ? @tr("Export {} selected to", root.marked-count) : @tr("Export to");
+                icon: @image-url("../icons/menu/export.svg");
                 if root.offer-textures: MenuItem {
                     title: @tr("Textures as PNG…");
                     icon: @image-url("../icons/menu/image.svg");
@@ -634,18 +634,8 @@ component FileItem inherits Rectangle {
                     activated => { root.action("extract-as:all"); }
                 }
             }
-            if item.is-model: MenuItem {
-                title: @tr("Export glTF…");
-                icon: @image-url("../icons/menu/export.svg");
-                activated => { root.action("gltf"); }
-            }
-            if item.is-openformats: MenuItem {
-                title: @tr("Export openFormats…");
-                icon: @image-url("../icons/menu/export.svg");
-                activated => { root.action("openformats-export"); }
-            }
             if root.texture-mode: MenuItem {
-                title: @tr("Save PNG…");
+                title: @tr("Export to PNG…");
                 icon: @image-url("../icons/menu/image.svg");
                 activated => { root.action("png"); }
             }
@@ -696,9 +686,14 @@ component FileItem inherits Rectangle {
             }
             MenuSeparator { }
             if root.wide-kind: MenuItem {
-                title: @tr("Show in folder");
+                title: @tr("Go to its folder");
                 icon: @image-url("../icons/menu/folder.svg");
                 activated => { root.action("show-in-folder"); }
+            }
+            if item.can-reveal: MenuItem {
+                title: @tr("Show in File Explorer");
+                icon: @image-url("../icons/menu/folder.svg");
+                activated => { root.action("reveal"); }
             }
             if !root.history-mode: MenuItem {
                 title: @tr("Search for this name");
@@ -1064,6 +1059,8 @@ export component AppWindow inherits Window {
     // file manager for a folder on disk.
     in property <bool> folder-can-refresh;
     in property <bool> folder-on-disk;
+    // … and "Show in File Explorer": the folder on disk, or the archive on disk it is in.
+    in property <bool> folder-can-reveal;
     callback sort-by(int);
     callback filter-edited(string);
     callback search(string);
@@ -1597,7 +1594,7 @@ export component AppWindow inherits Window {
                 activated => { root.extract-selected(); }
             }
             Menu {
-                title: @tr("Extract as");
+                title: @tr("Export to");
                 MenuItem {
                     title: @tr("Textures as PNG…");
                     icon: @image-url("../icons/menu/image.svg");
@@ -1630,13 +1627,13 @@ export component AppWindow inherits Window {
                 }
             }
             MenuItem {
-                title: @tr("Export glTF…");
+                title: @tr("Export to glTF…");
                 icon: @image-url("../icons/menu/export.svg");
                 enabled: root.model-mode && !root.busy;
                 activated => { root.export-gltf(); }
             }
             MenuItem {
-                title: @tr("Save PNG…");
+                title: @tr("Export to PNG…");
                 icon: @image-url("../icons/menu/image.svg");
                 enabled: root.texture-mode && !root.busy;
                 activated => { root.save-png(); }
@@ -2632,7 +2629,7 @@ export component AppWindow inherits Window {
                         title: root.textures-game != "" ? @tr("{} textures", root.textures-game) : @tr("Particle textures");
                         description: root.textures-game != "" ? @tr("View and extract them as DDS or PNG (changing them is not supported yet).") : @tr("The textures inside a particle dictionary: view and extract them (changing them is not supported yet).");
                         Button {
-                            text: @tr("Save PNG…");
+                            text: @tr("Export to PNG…");
                             icon: @image-url("../icons/image.svg");
                             colorize-icon: true;
                             enabled: !root.busy;
@@ -2647,7 +2644,7 @@ export component AppWindow inherits Window {
                             : @tr("Changes are copied to the {} folder; the game file stays untouched.", root.overlay-folder);
                         background: root.edit-mode && !root.in-mods ? Theme.warning.with-alpha(0.14) : Theme.accent-subtle;
                         Button {
-                            text: @tr("Save PNG…");
+                            text: @tr("Export to PNG…");
                             icon: @image-url("../icons/image.svg");
                             colorize-icon: true;
                             enabled: !root.busy;
@@ -2866,9 +2863,9 @@ export component AppWindow inherits Window {
                                                 icon: @image-url("../icons/menu/repeat.svg");
                                                 activated => { root.folder-action("refresh"); }
                                             }
-                                            if root.folder-on-disk: MenuSeparator { }
-                                            if root.folder-on-disk: MenuItem {
-                                                title: @tr("Show in file manager");
+                                            if root.folder-can-reveal: MenuSeparator { }
+                                            if root.folder-can-reveal: MenuItem {
+                                                title: @tr("Show in File Explorer");
                                                 icon: @image-url("../icons/menu/folder.svg");
                                                 activated => { root.folder-action("reveal"); }
                                             }
@@ -3128,14 +3125,14 @@ export component AppWindow inherits Window {
                             clicked => { root.open-model-textures(); }
                         }
                         if root.model-mode: Button {
-                            text: @tr("Export glTF…");
+                            text: @tr("Export to glTF…");
                             icon: @image-url("../icons/export.svg");
                             colorize-icon: true;
                             enabled: !root.busy;
                             clicked => { root.export-gltf(); }
                         }
                         if root.texture-mode: Button {
-                            text: @tr("Save PNG…");
+                            text: @tr("Export to PNG…");
                             icon: @image-url("../icons/image.svg");
                             colorize-icon: true;
                             enabled: !root.busy;

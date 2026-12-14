@@ -169,10 +169,15 @@ fn marked_rows(ui: &AppWindow) -> Vec<String> {
 }
 
 #[test]
-fn rows_say_what_extract_as_offers_for_them() {
+fn folders_offer_the_export_menu_and_files_their_own_exports() {
     let ui = window();
     let offered: Vec<(bool, bool)> = ui.get_files().iter().map(|r| (r.as_textures, r.as_xml)).collect();
-    assert_eq!(offered, [(true, true), (true, true), (true, false), (false, true), (false, false)]);
+    assert_eq!(offered, [(true, true), (true, true), (false, false), (false, false), (false, false)]);
+    let exports: Vec<Vec<String>> =
+        ui.get_files().iter().map(|r| r.exports.iter().map(|e| e.to_string()).collect()).collect();
+    assert_eq!(exports[2], ["export:png", "export:dds", "export:openformats"]);
+    assert_eq!(exports[3], ["export:xml"]);
+    assert!(exports[4].is_empty());
 }
 
 #[test]

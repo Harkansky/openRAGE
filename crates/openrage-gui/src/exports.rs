@@ -1,0 +1,93 @@
+//! The "Export to …" entries of a file's context menu: which formats a file can be turned into, one place for all
+//! file types. The menu shows them in this order, titled by `ExportNames` in `components/export_names.slint`.
+
+use openrage_app::batch::Kind;
+
+use crate::*;
+
+/// A format a file can be exported to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Export {
+    /// The textures of a texture dictionary as PNG pictures.
+    Png,
+    /// … as DDS files, as the game has them.
+    Dds,
+    /// A model as glTF (`.glb`).
+    Gltf,
+    /// OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`, `.otd`).
+    OpenFormats,
+    /// Binary metadata as XML.
+    Xml,
+    /// A text table as text (`.oxt`, `.txt`).
+    Text,
+    /// A Scaleform movie as `.swf`.
+    Swf,
+}
+
+impl Export {
+    /// The action of the context menu (also the key of its title and icon in `ExportNames`).
+    pub(crate) fn action(self) -> &'static str {
+        match self {
+            Self::Png => "export:png",
+            Self::Dds => "export:dds",
+            Self::Gltf => "export:gltf",
+            Self::OpenFormats => "export:openformats",
+            Self::Xml => "export:xml",
+            Self::Text => "export:text",
+            Self::Swf => "export:swf",
+        }
+    }
+
+    /// The export an action of the context menu stands for.
+    pub(crate) fn of_action(action: &str) -> Option<Self> {
+        ALL.into_iter().find(|e| e.action() == action)
+    }
+
+    /// The "Extract as" conversion that does the same for several files at once, if there is one.
+    pub(crate) fn batch(self) -> Option<&'static str> {
+        match self {
+            Self::Png => Some("png"),
+            Self::Dds => Some("dds"),
+            Self::Gltf => Some("glb"),
+            Self::Xml => Some("xml"),
+            Self::OpenFormats | Self::Text | Self::Swf => None,
+        }
+    }
+}
+
+const ALL: [Export; 7] =
+    [Export::Png, Export::Dds, Export::Gltf, Export::OpenFormats, Export::Xml, Export::Text, Export::Swf];
+
+/// What a file of the list can be exported to. Folders and archives have none of their own (their "Export to"
+/// menu converts what they hold); nor have files removed by a mod, the entries of an opened texture dictionary or
+/// audio container (they have their own export), or the history's packages.
+pub(crate) fn of(listing: &Listing, item: &Item) -> Vec<Export> {
+    let not_here = matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History);
+    if not_here || item.mark == Some(Mark::Removed) || item.kind.is_container() {
+        return Vec::new();
+    }
+    let lower = item.name.to_ascii_lowercase();
+    let kind = Kind::of(&item.name);
+    let openformats =
+        item.kind == ItemKind::Resource && openrage_app::openformats::Kind::of_game_file(&item.name).is_some();
+    let model = kind == Some(Kind::Model) || is_model_item(item);
+    ALL.into_iter()
+        .filter(|e| match e {
+            Export::Png | Export::Dds => kind == Some(Kind::Textures),
+            Export::Gltf => model,
+            Export::OpenFormats => openformats,
+            Export::Xml => is_meta_file(item),
+            Export::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
+            Export::Swf => lower.ends_with(".gfx"),
+        })
+        .collect()
+}
+
+/// The actions of [`of`], for the row of the list.
+pub(crate) fn actions(listing: &Listing, item: &Item) -> ModelRc<SharedString> {
+    let actions: Vec<SharedString> = of(listing, item).into_iter().map(|e| e.action().into()).collect();
+    if actions.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(actions)) }
+}
+
+#[cfg(test)]
+mod tests;

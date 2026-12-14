@@ -283,11 +283,19 @@ fn an_unknown_action_does_nothing() {
 }
 
 #[test]
-fn exporting_a_model_that_is_still_loading_says_so() {
+fn exporting_a_ped_that_is_still_loading_says_so() {
+    show("a", disk(), vec![item("player_zero", ItemKind::Ped)]);
+    let ui = headless();
+    act(&ui, 0, "export:gltf");
+    assert_eq!(ui.get_status(), "The model is still loading.");
+}
+
+#[test]
+fn a_model_not_in_the_viewer_is_converted_like_a_batch() {
     show("a", disk(), vec![item("adder.ydr", ItemKind::Resource)]);
     let ui = headless();
-    act(&ui, 0, "gltf");
-    assert_eq!(ui.get_status(), "The model is still loading.");
+    act(&ui, 0, "export:gltf");
+    assert_eq!(ui.get_status(), "Open a game folder first.", "the batch export asks for the game first");
 }
 
 #[test]
