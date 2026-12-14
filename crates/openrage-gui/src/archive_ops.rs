@@ -395,6 +395,12 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(file) = rfd::FileDialog::new().set_title(format!("Replace {name}")).pick_file() else { return };
+        if audio_replace_ui::replaces_sounds(&name, &file) {
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                audio_replace_ui::replace_entry(&ui, &vpath, &name, file);
+            });
+            return;
+        }
         let result = std::fs::read(&file);
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
             Ok(data) => {

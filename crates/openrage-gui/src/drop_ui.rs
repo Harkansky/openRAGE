@@ -74,6 +74,15 @@ pub(crate) struct Pending {
     offer: Offer,
     /// The row to select afterwards: the one dropped file.
     select: Option<String>,
+    /// Instead of the files: new content for the entry `select` (an audio container with new sounds).
+    replace: Option<Vec<u8>>,
+}
+
+impl Pending {
+    /// Writes `data` over the entry `name` of the place instead of copying files.
+    pub(crate) fn replacing(what: String, offer: Offer, name: String, data: Vec<u8>) -> Self {
+        Self { files: Vec::new(), what, offer, select: Some(name), replace: Some(data) }
+    }
 }
 
 const RDR2_LOOSE: &str = "Red Dead Redemption 2 loads only files of its archives from lml/replace.";
@@ -299,7 +308,7 @@ pub(crate) fn names(d: &Dropped) -> String {
     text
 }
 
-fn game_kind(game_dir: &Path) -> GameKind {
+pub(crate) fn game_kind(game_dir: &Path) -> GameKind {
     GameKind { overlay: overlay_name(), rdr2: is_rdr2_dir(game_dir), writes_in_game: writes_in_game() }
 }
 
@@ -317,6 +326,9 @@ pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     if dropped.files.is_empty() {
         return ui.set_status("Nothing to copy: only files and folders (with files in them) can be dropped.".into());
     }
+    if audio_replace_ui::dropped(ui, &dropped.files) {
+        return;
+    }
     let game = game_kind(&game_dir);
     let mut offer = offer(&game, &place, &mods_shown(&game_dir, &place, game.overlay));
     let items = with_app(|a| a.listing.as_ref().map(|l| l.items.clone())).unwrap_or_default();
@@ -332,7 +344,7 @@ pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     ui.set_drop_mods_note(mods_note.into());
     ui.set_drop_mods_ok(offer.mods.target.is_ok());
     let select = (dropped.top.len() == 1 && dropped.folders == 0).then(|| dropped.top[0].clone());
-    let pending = Pending { what: what(&dropped), files: dropped.files, offer, select };
+    let pending = Pending { what: what(&dropped), files: dropped.files, offer, select, replace: None };
     with_app(|a| a.pending_drop = Some(pending));
     ui.set_drop_visible(true);
 }
@@ -349,6 +361,9 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
     if !ui.get_edit_mode() || with_app(|a| a.busy) {
         return ui.set_status("Copying needs edit mode: unlock editing, then drop the files again.".into());
     }
+    if let Some(data) = pending.replace {
+        return replace_entry(ui, target, data, pending.what, pending.select);
+    }
     let description = format!("Copied {} to {}", pending.what, choice.shown);
     match target {
         Target::Archive { vpath, in_game } => {
@@ -360,6 +375,17 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
             copy_into_folder(ui, job, pending.select)
         }
     }
+}
+
+/// Writes new content over the entry `select` of the archive folder (Replace… or a drop that converts files).
+fn replace_entry(ui: &AppWindow, target: Target, data: Vec<u8>, what: String, select: Option<String>) {
+    let (Target::Archive { vpath, in_game }, Some(name)) = (target, select) else {
+        return ui.set_status("Only entries of archives can be replaced this way.".into());
+    };
+    let keep_original = with_app(|a| a.cfg.keep_originals.unwrap_or(true));
+    let dest = if in_game { Dest::Game { keep_original } } else { Dest::Overlay };
+    let ops = vec![(browser::join(&vpath, &name), OpTarget::Op(Op::Set(data)))];
+    run_archive_ops_to(ui, ops, format!("Replaced {what}"), Some(name), Some(dest));
 }
 
 /// Files to write into an archive folder.

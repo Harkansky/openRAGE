@@ -8,6 +8,8 @@ use rage_crypto::GtaVKeys;
 use rage_formats::awc::Awc;
 use rage_rpf::vfs::Node;
 
+pub mod replace;
+
 pub fn is_audio(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".awc")
 }

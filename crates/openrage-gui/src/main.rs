@@ -9,6 +9,7 @@ mod archive_ops;
 mod asi_ui;
 mod assets_ui;
 mod audio;
+mod audio_replace_ui;
 mod audiodata_ui;
 mod backend;
 mod badges;
