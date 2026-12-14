@@ -114,12 +114,25 @@ export component EditorWindow inherits Window {
                             overflow: elide;
                             color: Theme.text;
                         }
-                        tour-path := Text {
-                            text: root.path;
-                            font-family: root.mono-font;
-                            font-size: Theme.font-small;
-                            overflow: elide;
-                            color: Theme.text-muted;
+                        // Right-click copies the path.
+                        ContextMenuArea {
+                            height: tour-path.preferred-height;
+                            Menu {
+                                MenuItem {
+                                    title: @tr("Copy path");
+                                    icon: @image-url("../icons/menu/copy.svg");
+                                    activated => { root.copy-path(); }
+                                }
+                            }
+                            tour-path := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: root.path;
+                                font-family: root.mono-font;
+                                font-size: Theme.font-small;
+                                overflow: elide;
+                                color: Theme.text-muted;
+                            }
                         }
                     }
                     // How the text is shown (pointed at by the tour).
@@ -136,9 +149,11 @@ export component EditorWindow inherits Window {
                             text: root.tabs-shown ? @tr("Hide tabs") : @tr("Show tabs");
                             clicked => { root.toggle-tabs(); }
                         }
+                        // Lit while lines are wrapped (a label that named the action read like the state).
                         Button {
-                            text: root.wrap ? @tr("No wrap") : @tr("Wrap lines");
-                            clicked => { root.wrap = !root.wrap; }
+                            text: @tr("Wrap lines");
+                            checkable: true;
+                            checked <=> root.wrap;
                         }
                     }
                     tour-save := HorizontalLayout {
@@ -265,7 +280,7 @@ export component EditorWindow inherits Window {
                         }
                         MenuSeparator { }
                         MenuItem {
-                            title: root.wrap ? @tr("No wrap") : @tr("Wrap lines");
+                            title: root.wrap ? @tr("Stop wrapping lines") : @tr("Wrap lines");
                             activated => { root.wrap = !root.wrap; }
                         }
                         if root.has-tabs: MenuItem {
@@ -342,7 +357,7 @@ export component EditorWindow inherits Window {
                 title: @tr("Wrap lines and show tabs"),
                 body: @tr("How the text is laid out; the file stays the same."),
                 points: [
-                    { label: @tr("Wrap lines"), text: @tr("long lines break at the window's edge") },
+                    { label: @tr("Wrap lines"), text: @tr("long lines break at the window's edge; click again to undo") },
                     { label: @tr("Show tabs"), text: @tr("marks each tab with an arrow (files with tabs)") },
                     { label: @tr("Views"), text: @tr("a list here when a file can be shown in more ways") },
                 ],
@@ -353,7 +368,7 @@ export component EditorWindow inherits Window {
                 title: @tr("Copy the path"),
                 body: @tr("This is where the file lies in the game."),
                 points: [
-                    { label: @tr("Right-click"), text: @tr("in the text, then Copy path") },
+                    { label: @tr("Right-click"), text: @tr("the path or the text, then Copy path") },
                     { label: @tr("Same menu"), text: @tr("Save, Reload and Wrap lines") },
                 ],
                 x: tour-path.absolute-position.x, y: tour-path.absolute-position.y,

@@ -102,6 +102,47 @@ mod tests {
         assert_eq!(editor(&ui).get_tour(), "", "no tour starts on its own any more");
     }
 
+    /// What the tour promises: Ctrl+S saves (only with something to save), and the window's own actions are there.
+    #[test]
+    fn ctrl_s_saves_as_the_tour_says() {
+        use slint::platform::{Key, WindowEvent};
+        let _ui = main_window();
+        let win = EditorWindow::new().expect("the editor builds");
+        let saves = std::rc::Rc::new(std::cell::Cell::new(0));
+        let s = std::rc::Rc::clone(&saves);
+        win.on_save(move || s.set(s.get() + 1));
+        win.show().expect("the testing backend shows the editor");
+        let ctrl_s = |win: &EditorWindow| {
+            for e in [
+                WindowEvent::KeyPressed { text: Key::Control.into() },
+                WindowEvent::KeyPressed { text: "s".into() },
+                WindowEvent::KeyReleased { text: "s".into() },
+                WindowEvent::KeyReleased { text: Key::Control.into() },
+            ] {
+                win.window().dispatch_event(e);
+            }
+        };
+        ctrl_s(&win);
+        assert_eq!(saves.get(), 0, "nothing changed and not unlocked: nothing to save");
+        win.set_editable(true);
+        win.set_modified(true);
+        ctrl_s(&win);
+        assert_eq!(saves.get(), 1);
+    }
+
+    /// "Wrap lines" turns wrapping on and, clicked again, off.
+    #[test]
+    fn the_wrap_button_turns_wrapping_on_and_off() {
+        let _ui = main_window();
+        let win = EditorWindow::new().expect("the editor builds");
+        win.show().expect("the testing backend shows the editor");
+        assert!(!win.get_wrap());
+        press(&win, "Wrap lines");
+        assert!(win.get_wrap());
+        press(&win, "Wrap lines");
+        assert!(!win.get_wrap());
+    }
+
     #[test]
     fn the_settings_list_the_editor_tour_without_a_start_button() {
         assert!(crate::tour::TOURS.iter().any(|t| t.id == EDITOR && !t.can_start));
