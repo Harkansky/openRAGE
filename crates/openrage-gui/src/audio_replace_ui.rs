@@ -1,6 +1,7 @@
-//! WAV files dropped on a GTA V audio container (`.awc`), or picked with Replace… on one: the container is
-//! written again with the sounds replaced, after the drop dialog has shown what changes (which sounds, their
-//! length and format). As in OpenIV, the WAVs are not copied in themselves.
+//! WAV files or an openFormats `.oac` (OpenIV's export of a container, with its folder of WAVs) dropped on a
+//! GTA V audio container (`.awc`), or picked with Replace… on one: the container is written again with the new
+//! sounds, after the drop dialog has shown what changes (which sounds, their length and format). As in OpenIV,
+//! the files are not copied in themselves.
 
 use openrage_app::audio::replace::{self, Replaced};
 use openrage_app::install::LooseFile;
@@ -8,7 +9,7 @@ use openrage_app::install::LooseFile;
 use crate::drop_ui::{Pending, Place};
 use crate::*;
 
-/// The container dropped WAV files go to.
+/// The container dropped files go to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AwcTarget {
     /// The container's virtual path and name.
@@ -20,42 +21,74 @@ pub(crate) struct AwcTarget {
     pub(crate) sound: Option<u32>,
 }
 
+/// Where the new sounds come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Source {
+    Wavs(Vec<PathBuf>),
+    /// An `.oac`; its WAVs and clips are next to it.
+    Oac(PathBuf),
+}
+
 fn is_awc(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".awc")
 }
 
-/// The container WAV files dropped on `listing` give new audio to: the opened container itself, the selected
-/// `.awc` of an archive folder, or the one `.awc` named like the one dropped WAV. `None`: the files are copied
-/// as usual.
+fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map_or(name, |(s, _)| s)
+}
+
+/// What a drop gives sounds from, and the name a container would have to match: one `.oac` (with anything else,
+/// such as its folder), or WAV files only. `None`: an ordinary drop.
+fn source_of(files: &[LooseFile]) -> Option<(Source, Option<String>)> {
+    let top = |f: &&LooseFile| !f.rel.contains('/');
+    let oacs: Vec<&LooseFile> = files.iter().filter(top).filter(|f| replace::is_oac(&f.rel)).collect();
+    match oacs.as_slice() {
+        [one] => return Some((Source::Oac(one.source.clone()), Some(stem(&one.rel).to_owned()))),
+        [] => {}
+        _ => return None,
+    }
+    if files.is_empty() || !files.iter().all(|f| top(&f) && replace::is_wav(&f.rel)) {
+        return None;
+    }
+    let name = match files {
+        [one] => Some(stem(&one.rel).to_owned()),
+        _ => None,
+    };
+    Some((Source::Wavs(files.iter().map(|f| f.source.clone()).collect()), name))
+}
+
+/// The container files dropped on `listing` give new sounds to, and from what: the opened container itself, the
+/// selected `.awc` of an archive folder, or the `.awc` named like the dropped `.oac` (or the one WAV). `None`: the
+/// files are copied as usual.
 pub(crate) fn target_of(
     listing: &Listing,
     selected: Option<&Item>,
     files: &[LooseFile],
     overlay: &str,
-) -> Option<AwcTarget> {
-    if files.is_empty() || !files.iter().all(|f| !f.rel.contains('/') && replace::is_wav(&f.rel)) {
-        return None;
-    }
+) -> Option<(AwcTarget, Source)> {
+    let (source, name) = source_of(files)?;
     if let Location::Audio { .. } = listing.location {
         // The opened container: its folder is the place, its selected sound the fallback.
         let stripped = drop_ui::strip_overlay(&listing.vpath, overlay);
         let in_overlay = stripped.is_some() || listing.origin != Origin::Base;
         let rel = stripped.unwrap_or_else(|| listing.vpath.clone());
-        let (folder, name) = rel.rsplit_once('/')?;
+        let (folder, awc) = rel.rsplit_once('/')?;
         let sound = selected.and_then(|i| u32::from_str_radix(&i.name, 16).ok());
         let place = Place::Archive { vpath: folder.to_owned(), in_overlay };
-        return Some(AwcTarget { vpath: listing.vpath.clone(), name: name.to_owned(), place, sound });
+        return Some((AwcTarget { vpath: listing.vpath.clone(), name: awc.to_owned(), place, sound }, source));
     }
     let place = drop_ui::place_of(listing, overlay).ok().filter(|p| matches!(p, Place::Archive { .. }))?;
     let listed = |i: &&Item| i.kind != ItemKind::Dir && i.mark != Some(Mark::Removed) && is_awc(&i.name);
     let item = selected.filter(listed).or_else(|| {
-        let [one] = files else { return None };
-        let stem = one.rel.rsplit_once('.').map_or(one.rel.as_str(), |(s, _)| s);
-        listing.items.iter().filter(listed).find(|i| i.name[..i.name.len() - 4].eq_ignore_ascii_case(stem))
+        let name = name.as_deref()?;
+        listing.items.iter().filter(listed).find(|i| stem(&i.name).eq_ignore_ascii_case(name))
     })?;
     let vpath = browser::join(&listing.vpath, &item.name);
-    Some(AwcTarget { vpath, name: item.name.clone(), place, sound: None })
+    Some((AwcTarget { vpath, name: item.name.clone(), place, sound: None }, source))
 }
+
+/// Lines of the preview at most; the rest are counted.
+const PREVIEW_LINES: usize = 12;
 
 /// The dialog's title and the lines under it for a replacement.
 pub(crate) fn describe(target: &AwcTarget, replaced: &Replaced) -> (String, String) {
@@ -63,48 +96,55 @@ pub(crate) fn describe(target: &AwcTarget, replaced: &Replaced) -> (String, Stri
         [one] => format!("Replace a sound of {} with {}", target.name, one.source),
         many => format!("Replace {} sounds of {}", many.len(), target.name),
     };
-    let lines: Vec<String> = replaced.changes.iter().map(|c| c.describe()).collect();
+    let mut lines: Vec<String> = replaced.changes.iter().take(PREVIEW_LINES).map(|c| c.describe()).collect();
+    if replaced.changes.len() > PREVIEW_LINES {
+        lines.push(format!("… and {} more", replaced.changes.len() - PREVIEW_LINES));
+    }
+    lines.extend(replaced.notes.iter().cloned());
     (title, lines.join("\n"))
 }
 
-/// WAV files dropped on the file list: when they go to an audio container, converts them in the background and
-/// asks where to write the container (true); false when the drop is an ordinary copy.
+/// Files dropped on the file list: when they give an audio container new sounds, converts them in the background
+/// and asks where to write the container (true); false when the drop is an ordinary copy.
 pub(crate) fn dropped(ui: &AppWindow, files: &[LooseFile]) -> bool {
     let overlay = overlay_name();
-    let target = with_app(|a| {
+    let found = with_app(|a| {
         let l = a.listing.as_ref()?;
         target_of(l, a.selected.and_then(|i| l.items.get(i)), files, overlay)
     });
-    let Some(target) = target else { return false };
-    offer(ui, target, files.iter().map(|f| f.source.clone()).collect());
+    let Some((target, source)) = found else { return false };
+    offer(ui, target, source);
     true
 }
 
 /// Whether Replace… with `file` on the entry `name` gives an audio container new sounds.
 pub(crate) fn replaces_sounds(name: &str, file: &Path) -> bool {
-    is_awc(name) && replace::is_wav(&file.to_string_lossy())
+    let file = file.to_string_lossy();
+    is_awc(name) && (replace::is_wav(&file) || replace::is_oac(&file))
 }
 
-/// Replace… with a WAV file on an `.awc` entry (`vpath`, `name`) of the archive folder shown.
+/// Replace… with a WAV or `.oac` file on an `.awc` entry (`vpath`, `name`) of the archive folder shown.
 pub(crate) fn replace_entry(ui: &AppWindow, vpath: &str, name: &str, file: PathBuf) {
     let place = with_app(|a| a.listing.as_ref().map(|l| drop_ui::place_of(l, overlay_name())));
     match place {
         Some(Ok(place)) => {
             let target = AwcTarget { vpath: vpath.to_owned(), name: name.to_owned(), place, sound: None };
-            offer(ui, target, vec![file]);
+            let source =
+                if replace::is_oac(&file.to_string_lossy()) { Source::Oac(file) } else { Source::Wavs(vec![file]) };
+            offer(ui, target, source);
         }
         Some(Err(reason)) => ui.set_status(reason.into()),
         None => {}
     }
 }
 
-/// Reads the WAVs and the container, writes the new container, then opens the drop dialog for it.
-fn offer(ui: &AppWindow, target: AwcTarget, wavs: Vec<PathBuf>) {
+/// Reads the new sounds and the container, writes the new container, then opens the drop dialog for it.
+fn offer(ui: &AppWindow, target: AwcTarget, source: Source) {
     let (Some(game_dir), keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone())) else { return };
     ui.set_status(format!("Converting audio for {}…", target.name).into());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let result = convert(&game_dir, keys, &target, &wavs);
+        let result = convert(&game_dir, keys, &target, &source);
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
             Ok(replaced) => show(&ui, &game_dir, target, replaced),
             Err(e) => show_error(&ui, format!("Cannot replace sounds of {}: {e:#}", target.name)),
@@ -112,14 +152,18 @@ fn offer(ui: &AppWindow, target: AwcTarget, wavs: Vec<PathBuf>) {
     });
 }
 
-/// The container as the game sees it (mods included) with the WAVs' audio (on the calling thread).
+/// The container as the game sees it (mods included) with the new sounds (on the calling thread).
 fn convert(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
     target: &AwcTarget,
-    wavs: &[PathBuf],
+    source: &Source,
 ) -> anyhow::Result<Replaced> {
     let awc = openrage_app::audio::load(game_dir, keys, &target.vpath)?;
+    let wavs = match source {
+        Source::Oac(path) => return replace::replace_with_oac(&awc, &target.name, path),
+        Source::Wavs(wavs) => wavs,
+    };
     let mut files = Vec::with_capacity(wavs.len());
     for path in wavs {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

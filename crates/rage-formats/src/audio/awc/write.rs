@@ -1,12 +1,15 @@
 //! Writing GTA V audio containers: a container rebuilt with new audio for
 //! some of its sounds.
 //!
-//! Only containers of single sounds (no multi-channel stream) are written.
+//! Only containers of single sounds (no multi-channel stream) are written;
+//! sounds can also be added.
 //! Every stream keeps its id and its chunks; a replaced sound gets a new
 //! format chunk (sample count, rate, codec; loop point kept when it still
-//! lies inside the sound), new data, and new peak values. Its seek table,
-//! which would point into the old data, is left out. The result is not
-//! encrypted, which the game reads as well.
+//! lies inside the sound, or the fields an `.oac` gives), new data, and new
+//! peak values. Its seek table, which would point into the old data, is left
+//! out; its facial animation (a clip resource) can be kept, removed or set.
+//! The result is not encrypted, which the game reads as well; a chunk index
+//! table (each stream's first chunk) is written when the container had one.
 //!
 //! The layout follows CodeWalker's writer: header, stream words, chunk words,
 //! then format and peak chunks, seek tables, other chunks (4-byte aligned)
@@ -39,7 +42,9 @@ pub enum WriteError {
     Rate { id: u32, rate: u32 },
     #[error("sound {0:08x}: the new audio is empty")]
     Empty(u32),
-    #[error("the container would be too large (at most 256 MiB)")]
+    #[error("sound {0:08x}: only PCM and ADPCM can be written")]
+    Codec(u32),
+    #[error("the container would be too large (at most 256 MiB, 7 chunks per sound)")]
     TooLarge,
 }
 
@@ -105,21 +110,45 @@ fn peak_chunk(samples: &[i16]) -> Vec<u8> {
     (1..=count).flat_map(|n| peak(&samples[n * PEAK_WINDOW..(n + 1) * PEAK_WINDOW]).to_le_bytes()).collect()
 }
 
-/// A sound's format chunk for new audio: `old` with sample count, rate, codec
-/// and peak written over. The loop point stays if it is still inside the
-/// sound; headroom and the play and loop ranges (of the old audio) are cleared.
-fn format_chunk(old: &[u8], samples: &[i16], rate: u16, codec: Codec) -> Vec<u8> {
-    let mut f = old.to_vec();
+/// How a sound plays: the fields of its format chunk besides sample count, rate and codec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Playback {
+    /// How much (in hundredths of a decibel) the sound was made louder; the game turns it down again.
+    pub headroom: i16,
+    /// The sample it loops back to; -1: it does not loop.
+    pub loop_point: i32,
+    pub loop_begin: u16,
+    pub loop_end: u16,
+    pub play_begin: u8,
+    pub play_end: u16,
+}
+
+impl Default for Playback {
+    /// No headroom, no loop, the whole sound.
+    fn default() -> Self {
+        Self { headroom: 0, loop_point: -1, loop_begin: 0, loop_end: 0, play_begin: 0, play_end: 0 }
+    }
+}
+
+/// A sound's format chunk for new audio: `old` (or a new one, `size` bytes) with sample count, rate, codec and
+/// peak written over. `playback`, when given, sets the other fields; else the loop point stays if it is still
+/// inside the sound, and headroom and the play and loop ranges (of the old audio) are cleared.
+fn format_chunk(old: Option<&[u8]>, size: usize, sound: &NewSound, codec: Codec) -> Vec<u8> {
+    let samples = &sound.pcm.samples;
+    let mut f = old.map_or_else(|| vec![0; size], <[u8]>::to_vec);
     f.resize(f.len().max(20), 0);
     let count = samples.len() as u32;
     f[0..4].copy_from_slice(&count.to_le_bytes());
     let loop_point = i32::from_le_bytes([f[4], f[5], f[6], f[7]]);
-    if loop_point < 0 || loop_point as u32 >= count {
-        f[4..8].copy_from_slice(&(-1i32).to_le_bytes());
-    }
-    f[8..10].copy_from_slice(&rate.to_le_bytes());
-    // Headroom, loop begin and end, play end, play begin.
-    f[10..19].fill(0);
+    let kept = if old.is_some() && loop_point >= 0 && (loop_point as u32) < count { loop_point } else { -1 };
+    let p = sound.playback.unwrap_or(Playback { loop_point: kept, ..Playback::default() });
+    f[4..8].copy_from_slice(&p.loop_point.to_le_bytes());
+    f[8..10].copy_from_slice(&(sound.pcm.sample_rate as u16).to_le_bytes());
+    f[10..12].copy_from_slice(&p.headroom.to_le_bytes());
+    f[12..14].copy_from_slice(&p.loop_begin.to_le_bytes());
+    f[14..16].copy_from_slice(&p.loop_end.to_le_bytes());
+    f[16..18].copy_from_slice(&p.play_end.to_le_bytes());
+    f[18] = p.play_begin;
     f[19] = match codec {
         Codec::Pcm16 => 0,
         _ => 4,
@@ -149,16 +178,59 @@ fn chunk_align(kind: u8) -> usize {
 /// A stream to write: its id and its chunks (kind, content).
 type StreamOut = (u32, Vec<(u8, Vec<u8>)>);
 
+/// What happens to a sound's facial animation (chunk [`CHUNK_ANIMATION`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Anim<'a> {
+    /// It stays as it is (or there is none).
+    #[default]
+    Keep,
+    /// The sound has none.
+    Remove,
+    /// This clip resource (the bytes of a `.yclip` file).
+    Set(&'a [u8]),
+}
+
 /// New audio for one sound: mono samples at a sample rate.
 #[derive(Debug, Clone, Copy)]
 pub struct NewSound<'a> {
     pub id: u32,
     pub pcm: &'a Pcm,
+    /// How it is stored; `None`: as before ([`codec_for`]), PCM for a new sound.
+    pub codec: Option<Codec>,
+    /// Its format fields; `None`: see [`format_chunk`].
+    pub playback: Option<Playback>,
+    pub anim: Anim<'a>,
+}
+
+impl<'a> NewSound<'a> {
+    pub fn new(id: u32, pcm: &'a Pcm) -> Self {
+        Self { id, pcm, codec: None, playback: None, anim: Anim::Keep }
+    }
+}
+
+/// The order of the streams in a written container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// As in the container; new sounds after its own.
+    Kept,
+    /// As the new sounds are given; the container's other sounds after them.
+    Given,
+    /// By id.
+    ById,
 }
 
 impl Awc {
     /// The container with new audio for the given sounds (by id), as a file.
     pub fn with_sounds_replaced(&self, new: &[NewSound]) -> Result<Vec<u8>, WriteError> {
+        if let Some(n) = new.iter().find(|n| !self.sounds.iter().any(|s| s.id == n.id)) {
+            return Err(WriteError::NoSound(n.id));
+        }
+        self.with_sounds(new, Order::Kept)
+    }
+
+    /// The container with the given sounds: the ones it has get new audio, others are added. Its sounds that
+    /// are not given stay as they are.
+    pub fn with_sounds(&self, new: &[NewSound], order: Order) -> Result<Vec<u8>, WriteError> {
         if self.stream_format.is_some() {
             return Err(WriteError::Stream);
         }
@@ -166,36 +238,100 @@ impl Awc {
             return Err(WriteError::NotGtaV);
         }
         for n in new {
-            check_new_sound(self, n)?;
+            check_new_sound(n)?;
         }
-        let streams: Vec<StreamOut> = self
+        // A new sound's format chunk is as long as the container's (24 bytes with the first peak, or 20).
+        let format_size = self
             .streams
             .iter()
-            .map(|(id, chunks)| {
-                let replaced = new.iter().find(|n| n.id == *id);
-                let old = self.sounds.iter().find(|s| s.id == *id).map_or(Codec::Pcm16, |s| s.codec);
-                let chunks = chunks
-                    .iter()
-                    .filter_map(|c| {
-                        let bytes = &self.data[c.offset..c.offset + c.size];
-                        match replaced {
-                            Some(n) => new_chunk(c.kind, bytes, n.pcm, codec_for(old)),
-                            None => Some((c.kind, bytes.to_vec())),
-                        }
-                    })
-                    .collect();
-                (*id, chunks)
+            .enumerate()
+            .find_map(|(i, _)| self.chunk(i, CHUNK_FORMAT).map(|c| c.size))
+            .unwrap_or(20);
+        let mut streams: Vec<StreamOut> = self
+            .streams
+            .iter()
+            .map(|(id, chunks)| match new.iter().find(|n| n.id == *id) {
+                Some(n) => {
+                    let old = self.sounds.iter().find(|s| s.id == *id).map_or(Codec::Pcm16, |s| s.codec);
+                    let codec = n.codec.unwrap_or_else(|| codec_for(old));
+                    (*id, self.replaced_chunks(chunks, n, codec))
+                }
+                None => {
+                    (*id, chunks.iter().map(|c| (c.kind, self.data[c.offset..c.offset + c.size].to_vec())).collect())
+                }
             })
             .collect();
-        // Flags: no chunk index table (bit 0) and nothing encrypted (bits 1 and 3).
-        assemble(self.flags & !0b1011, &streams)
+        for n in new.iter().filter(|n| !self.streams.iter().any(|(id, _)| *id == n.id)) {
+            streams.push((n.id, fresh_chunks(n, format_size)));
+        }
+        match order {
+            Order::Kept => {}
+            Order::Given => {
+                let rank = |id: &u32| new.iter().position(|n| n.id == *id).unwrap_or(new.len());
+                streams.sort_by_key(|(id, _)| rank(id));
+            }
+            Order::ById => streams.sort_by_key(|(id, _)| *id),
+        }
+        // Flags: nothing encrypted (bits 1 and 3); the chunk index table (bit 0) as before.
+        assemble(self.flags & !0b1010, &streams)
+    }
+
+    /// The chunks of a sound with new audio: format, data and peaks rebuilt, the seek table left out, the
+    /// animation as `n` says, the rest kept.
+    fn replaced_chunks(&self, chunks: &[Chunk], n: &NewSound, codec: Codec) -> Vec<(u8, Vec<u8>)> {
+        let mut out: Vec<(u8, Vec<u8>)> = chunks
+            .iter()
+            .filter_map(|c| {
+                let old = &self.data[c.offset..c.offset + c.size];
+                let bytes = match c.kind {
+                    CHUNK_FORMAT => format_chunk(Some(old), 20, n, codec),
+                    CHUNK_PEAK => peak_chunk(&n.pcm.samples),
+                    CHUNK_DATA => data_chunk(&n.pcm.samples, codec),
+                    CHUNK_SEEK_TABLE => return None,
+                    CHUNK_ANIMATION => match n.anim {
+                        Anim::Keep => old.to_vec(),
+                        Anim::Remove => return None,
+                        Anim::Set(clip) => clip.to_vec(),
+                    },
+                    _ => old.to_vec(),
+                };
+                Some((c.kind, bytes))
+            })
+            .collect();
+        if let Anim::Set(clip) = n.anim
+            && !out.iter().any(|(k, _)| *k == CHUNK_ANIMATION)
+        {
+            out.push((CHUNK_ANIMATION, clip.to_vec()));
+        }
+        out
     }
 }
 
-fn check_new_sound(awc: &Awc, n: &NewSound) -> Result<(), WriteError> {
-    if !awc.sounds.iter().any(|s| s.id == n.id) {
-        return Err(WriteError::NoSound(n.id));
+/// The chunks of a sound the container did not have.
+fn fresh_chunks(n: &NewSound, format_size: usize) -> Vec<(u8, Vec<u8>)> {
+    let codec = n.codec.unwrap_or(Codec::Pcm16);
+    let mut out = vec![(CHUNK_FORMAT, format_chunk(None, format_size, n, codec))];
+    if format_size >= 24 {
+        out.push((CHUNK_PEAK, peak_chunk(&n.pcm.samples)));
     }
+    if let Anim::Set(clip) = n.anim {
+        out.push((CHUNK_ANIMATION, clip.to_vec()));
+    }
+    out.push((CHUNK_DATA, data_chunk(&n.pcm.samples, codec)));
+    out
+}
+
+/// The samples as stored: 16-bit PCM, or IMA ADPCM padded to whole 32-bit words (as the game's are).
+fn data_chunk(samples: &[i16], codec: Codec) -> Vec<u8> {
+    if codec == Codec::Pcm16 {
+        return samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    }
+    let mut out = encode_adpcm(samples);
+    out.resize(out.len().div_ceil(4) * 4, 0);
+    out
+}
+
+fn check_new_sound(n: &NewSound) -> Result<(), WriteError> {
     if n.pcm.channels != 1 {
         return Err(WriteError::Channels { id: n.id, channels: n.pcm.channels });
     }
@@ -205,27 +341,23 @@ fn check_new_sound(awc: &Awc, n: &NewSound) -> Result<(), WriteError> {
     if n.pcm.samples.is_empty() {
         return Err(WriteError::Empty(n.id));
     }
+    if n.codec.is_some_and(|c| !matches!(c, Codec::Pcm16 | Codec::Adpcm)) {
+        return Err(WriteError::Codec(n.id));
+    }
+    if n.id > 0x1FFF_FFFF {
+        return Err(WriteError::NoSound(n.id));
+    }
     Ok(())
 }
 
-/// A chunk of a replaced sound: rebuilt, kept, or left out (`None`).
-fn new_chunk(kind: u8, old: &[u8], pcm: &Pcm, codec: Codec) -> Option<(u8, Vec<u8>)> {
-    let samples = &pcm.samples;
-    let bytes = match kind {
-        CHUNK_FORMAT => format_chunk(old, samples, pcm.sample_rate as u16, codec),
-        CHUNK_PEAK => peak_chunk(samples),
-        CHUNK_DATA if codec == Codec::Pcm16 => samples.iter().flat_map(|s| s.to_le_bytes()).collect(),
-        CHUNK_DATA => encode_adpcm(samples),
-        CHUNK_SEEK_TABLE => return None,
-        _ => old.to_vec(),
-    };
-    Some((kind, bytes))
-}
-
-/// Lays out a container: header, stream and chunk words, then the chunks.
+/// Lays out a container: header, chunk index table (flag bit 0), stream and chunk words, then the chunks.
 fn assemble(flags: u16, streams: &[StreamOut]) -> Result<Vec<u8>, WriteError> {
+    if streams.iter().any(|(_, c)| c.len() > 7) {
+        return Err(WriteError::TooLarge);
+    }
     let chunk_count: usize = streams.iter().map(|(_, c)| c.len()).sum();
-    let table_end = 16 + streams.len() * 4 + chunk_count * 8;
+    let index_table = if flags & 1 != 0 { streams.len() * 2 } else { 0 };
+    let table_end = 16 + index_table + streams.len() * 4 + chunk_count * 8;
     // Chunks in file order: by rank, then stream, then their order in the stream.
     let mut order: Vec<(u8, usize, usize)> = Vec::with_capacity(chunk_count);
     for (s, (_, chunks)) in streams.iter().enumerate() {
@@ -234,10 +366,7 @@ fn assemble(flags: u16, streams: &[StreamOut]) -> Result<Vec<u8>, WriteError> {
         }
     }
     order.sort();
-    let mut offsets = vec![Vec::new(); streams.len()];
-    for (s, (_, chunks)) in streams.iter().enumerate() {
-        offsets[s] = vec![0usize; chunks.len()];
-    }
+    let mut offsets: Vec<Vec<usize>> = streams.iter().map(|(_, c)| vec![0; c.len()]).collect();
     let mut body = Vec::new();
     for &(_, s, c) in &order {
         let (kind, bytes) = &streams[s].1[c];
@@ -255,6 +384,14 @@ fn assemble(flags: u16, streams: &[StreamOut]) -> Result<Vec<u8>, WriteError> {
     out.extend_from_slice(&flags.to_le_bytes());
     out.extend_from_slice(&(streams.len() as u32).to_le_bytes());
     out.extend_from_slice(&(table_end as u32).to_le_bytes());
+    if index_table > 0 {
+        // Each stream's first chunk, counted over all streams.
+        let mut first = 0usize;
+        for (_, chunks) in streams {
+            out.extend_from_slice(&(first as u16).to_le_bytes());
+            first += chunks.len();
+        }
+    }
     for (id, chunks) in streams {
         out.extend_from_slice(&((id & 0x1FFF_FFFF) | ((chunks.len() as u32) << 29)).to_le_bytes());
     }
