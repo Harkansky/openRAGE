@@ -149,6 +149,9 @@ fn models_are_offered_as_gltf() {
     assert!(offers_models(&l, &item("e.rpf", ItemKind::Archive)));
     assert!(!offers_models(&l, &item("a.ytd", ItemKind::Resource)));
     assert!(!offers_models(&l, &item("a.ybn", ItemKind::Resource)), "collisions are not exported as models");
+    assert!(
+        offers_audio(&l, &item("boar_near.awc", ItemKind::File)) && !offers_audio(&l, &item("a.ytd", ItemKind::File))
+    );
     let removed = Item { mark: Some(Mark::Removed), ..item("adder.yft", ItemKind::Resource) };
     assert!(!offers_models(&l, &removed));
     let history = listing("?history", Location::History, Vec::new());

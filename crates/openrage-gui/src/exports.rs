@@ -22,6 +22,8 @@ pub(crate) enum Export {
     Text,
     /// A Scaleform movie as `.swf`.
     Swf,
+    /// The sounds of an audio container as WAV files.
+    Wav,
 }
 
 impl Export {
@@ -35,6 +37,7 @@ impl Export {
             Self::Xml => "export:xml",
             Self::Text => "export:text",
             Self::Swf => "export:swf",
+            Self::Wav => "export:wav",
         }
     }
 
@@ -50,13 +53,14 @@ impl Export {
             Self::Dds => Some("dds"),
             Self::Gltf => Some("glb"),
             Self::Xml => Some("xml"),
+            Self::Wav => Some("wav"),
             Self::OpenFormats | Self::Text | Self::Swf => None,
         }
     }
 }
 
-const ALL: [Export; 7] =
-    [Export::Png, Export::Dds, Export::Gltf, Export::OpenFormats, Export::Xml, Export::Text, Export::Swf];
+const ALL: [Export; 8] =
+    [Export::Png, Export::Dds, Export::Gltf, Export::OpenFormats, Export::Wav, Export::Xml, Export::Text, Export::Swf];
 
 /// What a file of the list can be exported to. Folders and archives have none of their own (their "Export to"
 /// menu converts what they hold); nor have files removed by a mod, the entries of an opened texture dictionary or
@@ -79,6 +83,7 @@ pub(crate) fn of(listing: &Listing, item: &Item) -> Vec<Export> {
             Export::Xml => is_meta_file(item),
             Export::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
             Export::Swf => lower.ends_with(".gfx"),
+            Export::Wav => kind == Some(Kind::Audio),
         })
         .collect()
 }

@@ -120,12 +120,14 @@ fn conversion_names_are_parsed() {
     assert!(Conversions::parse("xml").expect("xml").meta_xml);
     let glb = Conversions::parse("glb").expect("glb");
     assert!(glb.models_glb && glb.textures.is_none() && !glb.meta_xml);
-    let all = Conversions { textures: Some(TextureFormat::Png), meta_xml: true, models_glb: true };
+    let all = Conversions { textures: Some(TextureFormat::Png), meta_xml: true, models_glb: true, audio_wav: true };
     assert_eq!(Conversions::parse("all"), Some(all));
     assert_eq!(glb.for_file("adder.YFT"), Some(Conversion::Glb));
     assert_eq!(glb.for_file("prop.ydr"), Some(Conversion::Glb));
     assert_eq!(glb.for_file("a.ybn"), None, "collisions are not exported as models");
     assert_eq!(Conversions::parse("png").expect("png").for_file("adder.yft"), None);
+    let wav = Conversions::parse("wav").expect("wav");
+    assert_eq!((wav.for_file("boar_near.AWC"), wav.for_file("a.ytd")), (Some(Conversion::Wav), None));
     assert_eq!(Conversions::parse("jpeg"), None);
     for name in Conversions::NAMES.split(", ") {
         assert!(Conversions::parse(name).is_some(), "{name}");
@@ -143,6 +145,7 @@ fn files_with_a_converter_are_known_by_their_extension() {
     for name in ["a.ydr", "B.YFT", "c.ydd", "d.wdr", "e.#ft"] {
         assert_eq!(Kind::of(name), Some(Kind::Model), "{name}");
     }
+    assert_eq!(Kind::of("boar_near.awc"), Some(Kind::Audio));
     for name in ["a.ybn", "b.txt", "ytd", "c.rpf", ""] {
         assert_eq!(Kind::of(name), None, "{name}");
     }
@@ -285,6 +288,51 @@ fn a_texture_dictionary_becomes_a_folder_of_dds_images() {
     assert_eq!(s.written(), ["skin/alpha.dds", "skin/beta.dds"]);
     assert!(s.read("skin/beta.dds").starts_with(b"DDS "));
     assert_eq!(sum.converted, 1);
+}
+
+/// An audio container (GTA V layout, unencrypted) with one PCM sound per id: 4 samples at 8 kHz each.
+fn awc_bytes(ids: &[u32]) -> Vec<u8> {
+    let mut format = vec![0u8; 24];
+    format[0..4].copy_from_slice(&4u32.to_le_bytes());
+    format[8..10].copy_from_slice(&8000u16.to_le_bytes());
+    let data: Vec<u8> = [1i16, -2, 3, -4].iter().flat_map(|s| s.to_le_bytes()).collect();
+    let head = 16 + ids.len() * (4 + 2 * 8);
+    let word = |kind: u8, size: usize, offset: usize| ((kind as u64) << 56) | ((size as u64) << 28) | offset as u64;
+    let mut out = Vec::new();
+    out.extend(0x5441_4441u32.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(0u16.to_le_bytes());
+    out.extend((ids.len() as u32).to_le_bytes());
+    out.extend((head as u32).to_le_bytes());
+    for id in ids {
+        out.extend((id | 2 << 29).to_le_bytes());
+    }
+    let mut at = head;
+    for _ in ids {
+        out.extend(word(rage_formats::awc::CHUNK_FORMAT, format.len(), at).to_le_bytes());
+        out.extend(word(rage_formats::awc::CHUNK_DATA, data.len(), at + format.len()).to_le_bytes());
+        at += format.len() + data.len();
+    }
+    for _ in ids {
+        out.extend(&format);
+        out.extend(&data);
+    }
+    out
+}
+
+#[test]
+fn an_audio_container_becomes_a_folder_of_wav_files_named_like_openiv_does() {
+    let s = Scratch::new("awc");
+    let mut w = ArchiveWriter::new();
+    w.add_file("sfx/boar_near.awc", awc_bytes(&[0x5164F6, 0x112EE6E])).expect("awc");
+    w.add_file("sfx/broken.awc", b"not audio".to_vec()).expect("file");
+    fs::write(s.game().join("audio.rpf"), w.build().expect("archive")).expect("archive file");
+    let sum = s.run(&["audio.rpf/sfx"], "wav");
+    assert_eq!(s.written(), ["sfx/boar_near/0x005164F6.wav", "sfx/boar_near/0x0112EE6E.wav", "sfx/broken.awc"]);
+    let wav = s.read("sfx/boar_near/0x005164F6.wav");
+    assert!(wav.starts_with(b"RIFF") && wav.ends_with(&[1, 0, 0xFE, 0xFF, 3, 0, 0xFC, 0xFF]), "{wav:?}");
+    assert_eq!((sum.converted, sum.unconverted), (1, 1));
+    assert_eq!(sum.failures.len(), 1, "{:?}", sum.failures);
 }
 
 #[test]

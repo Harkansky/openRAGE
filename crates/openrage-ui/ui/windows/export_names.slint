@@ -23,6 +23,9 @@ export global ExportNames {
         if (action == "export:swf") {
             return @tr("Export to SWF…");
         }
+        if (action == "export:wav") {
+            return @tr("Export to WAV…");
+        }
         return action;
     }
 
@@ -32,6 +35,9 @@ export global ExportNames {
         }
         if (action == "export:gltf") {
             return @image-url("../icons/menu/model.svg");
+        }
+        if (action == "export:wav") {
+            return @image-url("../icons/menu/audio.svg");
         }
         if (action == "export:xml" || action == "export:text") {
             return @image-url("../icons/menu/text.svg");

@@ -33,6 +33,7 @@ pub(crate) fn listed_row(listing: &Listing, item: &Item) -> FileRow {
         as_textures: container && as_textures,
         as_xml: container && as_xml,
         as_models: container && marks::offers_models(listing, item),
+        as_audio: container && marks::offers_audio(listing, item),
         on_disk: trash_ui::on_disk(listing),
         can_reveal: reveal_offered(listing, item),
         exports: exports::actions(listing, item),

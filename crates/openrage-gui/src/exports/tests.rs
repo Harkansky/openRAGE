@@ -33,6 +33,12 @@ fn metadata_text_tables_and_movies_have_their_format() {
 }
 
 #[test]
+fn audio_containers_export_to_wav() {
+    assert_eq!(exports("boar_near.awc", ItemKind::File), [Export::Wav]);
+    assert_eq!(Export::Wav.batch(), Some("wav"));
+}
+
+#[test]
 fn folders_removed_files_and_container_entries_have_none() {
     assert_eq!(exports("levels", ItemKind::Dir), []);
     assert_eq!(exports("dlc.rpf", ItemKind::Archive), []);

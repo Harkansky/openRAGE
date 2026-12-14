@@ -1,6 +1,6 @@
 //! Extracting several files and folders at once, optionally converting on the
-//! way out ("Extract as"): texture dictionaries to PNG or DDS images, metadata
-//! to XML. Shared by CLI and GUI.
+//! way out ("Export to"): texture dictionaries to PNG or DDS images, metadata
+//! to XML, models to glTF, audio containers to WAV. Shared by CLI and GUI.
 //!
 //! Every selected path is extracted with the game's own extractor into a
 //! staging folder inside the target, converted there, and then moved into
@@ -44,6 +44,8 @@ pub struct Conversions {
     pub meta_xml: bool,
     /// Models become glTF files (`.glb`) with their textures inside.
     pub models_glb: bool,
+    /// Audio containers (`.awc`) become WAV files.
+    pub audio_wav: bool,
 }
 
 /// The conversion of one file.
@@ -52,6 +54,7 @@ pub enum Conversion {
     Textures(TextureFormat),
     Xml,
     Glb,
+    Wav,
 }
 
 /// The kinds of files that have a converter.
@@ -60,6 +63,7 @@ pub enum Kind {
     Textures,
     Metadata,
     Model,
+    Audio,
 }
 
 /// Models the glTF export writes: drawables, fragments and drawable dictionaries of every game.
@@ -75,6 +79,8 @@ impl Kind {
             Some(Self::Metadata)
         } else if MODELS.iter().any(|ext| lower.ends_with(ext)) {
             Some(Self::Model)
+        } else if crate::audio::is_audio(&lower) {
+            Some(Self::Audio)
         } else {
             None
         }
@@ -83,20 +89,21 @@ impl Kind {
 
 impl Conversions {
     /// The names `parse` understands, for help texts.
-    pub const NAMES: &'static str = "raw, png, dds, xml, glb, all";
+    pub const NAMES: &'static str = "raw, png, dds, xml, glb, wav, all";
 
-    /// `raw`, `png`, `dds`, `xml`, `glb`, or `all` (PNG, XML and glTF).
+    /// `raw`, `png`, `dds`, `xml`, `glb`, `wav`, or `all` (PNG, XML, glTF and WAV).
     pub fn parse(name: &str) -> Option<Self> {
-        let (textures, meta_xml, models_glb) = match name {
-            "raw" => (None, false, false),
-            "png" => (Some(TextureFormat::Png), false, false),
-            "dds" => (Some(TextureFormat::Dds), false, false),
-            "xml" => (None, true, false),
-            "glb" => (None, false, true),
-            "all" => (Some(TextureFormat::Png), true, true),
+        let none = Self::default();
+        Some(match name {
+            "raw" => none,
+            "png" => Self { textures: Some(TextureFormat::Png), ..none },
+            "dds" => Self { textures: Some(TextureFormat::Dds), ..none },
+            "xml" => Self { meta_xml: true, ..none },
+            "glb" => Self { models_glb: true, ..none },
+            "wav" => Self { audio_wav: true, ..none },
+            "all" => Self { textures: Some(TextureFormat::Png), meta_xml: true, models_glb: true, audio_wav: true },
             _ => return None,
-        };
-        Some(Self { textures, meta_xml, models_glb })
+        })
     }
 
     pub fn is_raw(self) -> bool {
@@ -109,6 +116,7 @@ impl Conversions {
             Kind::Textures => self.textures.map(Conversion::Textures),
             Kind::Metadata => self.meta_xml.then_some(Conversion::Xml),
             Kind::Model => self.models_glb.then_some(Conversion::Glb),
+            Kind::Audio => self.audio_wav.then_some(Conversion::Wav),
         }
     }
 }
