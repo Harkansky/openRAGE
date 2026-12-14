@@ -456,6 +456,15 @@ export component AssetExplorer inherits Reveal {
     in property <int> changed-pictures;
     callback render-again();
     callback render-changed();
+    // The picture pack of the game: 0 nothing to say, 1 offered (asked once),
+    // 2 downloading (`pack-percent`), 3 failed (`pack-error`).
+    in property <int> pack-state;
+    in property <int> pack-percent;
+    in property <string> pack-error;
+    in property <string> pack-source;
+    callback pack-download();
+    callback pack-decline();
+    callback pack-dismiss();
     // The chip row's scroll position (0 or less).
     property <length> chips-offset;
     // The detail card: whether it has its room beside the grid and whether it is slid in.
@@ -591,6 +600,49 @@ export component AssetExplorer inherits Reveal {
                         accessible-label: @tr("Search by name or hash");
                         text <=> root.search;
                         edited(t) => { root.search-edited(t); }
+                    }
+                }
+            }
+            // The game's picture pack: offered once, then its download or what went wrong.
+            if root.pack-state > 0: HorizontalLayout {
+                padding-left: root.margin;
+                padding-right: root.margin;
+                spacing: Theme.space-m;
+                Notice {
+                    horizontal-stretch: 1;
+                    tone: root.pack-state == 3 ? Theme.danger : Theme.accent;
+                    text: root.pack-state == 1
+                        ? @tr("Preview pictures for this game can be downloaded from GitHub ({}). If you agree, OpenRAGE keeps them up to date by itself.", root.pack-source)
+                        : root.pack-state == 2 ? @tr("Downloading the preview pictures… {}%", root.pack-percent)
+                        : @tr("The preview pictures could not be downloaded: {}", root.pack-error);
+                }
+                if root.pack-state == 2: VerticalLayout {
+                    alignment: center;
+                    Spinner {
+                        width: 16px;
+                        height: 16px;
+                        indeterminate: true;
+                    }
+                }
+                if root.pack-state == 1 || root.pack-state == 3: VerticalLayout {
+                    alignment: center;
+                    AccentButton {
+                        text: root.pack-state == 3 ? @tr("Try again") : @tr("Download pictures");
+                        clicked => { root.pack-download(); }
+                    }
+                }
+                if root.pack-state == 1: VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: @tr("No, thanks");
+                        clicked => { root.pack-decline(); }
+                    }
+                }
+                if root.pack-state == 3: VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: @tr("Not now");
+                        clicked => { root.pack-dismiss(); }
                     }
                 }
             }

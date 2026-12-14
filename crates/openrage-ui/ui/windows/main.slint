@@ -1189,6 +1189,14 @@ export component AppWindow inherits Window {
     in property <int> asset-changed-pictures;
     callback asset-render-again();
     callback asset-render-changed();
+    // The game's picture pack (see `pack-state` in assets.slint).
+    in property <int> asset-pack-state;
+    in property <int> asset-pack-percent;
+    in property <string> asset-pack-error;
+    in property <string> asset-pack-source;
+    callback asset-pack-download();
+    callback asset-pack-decline();
+    callback asset-pack-dismiss();
     callback uninstall-group();
     callback prompt-accepted(string);
     callback texture-replace();
@@ -3721,6 +3729,13 @@ export component AppWindow inherits Window {
                 changed-pictures: root.asset-changed-pictures;
                 render-again => { root.asset-render-again(); }
                 render-changed => { root.asset-render-changed(); }
+                pack-state: root.asset-pack-state;
+                pack-percent: root.asset-pack-percent;
+                pack-error: root.asset-pack-error;
+                pack-source: root.asset-pack-source;
+                pack-download => { root.asset-pack-download(); }
+                pack-decline => { root.asset-pack-decline(); }
+                pack-dismiss => { root.asset-pack-dismiss(); }
             }
         }
     }

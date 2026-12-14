@@ -84,6 +84,9 @@ pub struct Config {
     /// How much the explorer writes to its log: `off`, `error`, `warn`, `info` (the default),
     /// `debug` or `trace`.
     pub log_level: Option<String>,
+    /// Whether the asset explorer may download the preview picture pack of a
+    /// game (`gta5`): asked once per game; with yes, newer packs come by themselves.
+    pub thumb_packs: Vec<(String, bool)>,
 }
 
 fn dir() -> Option<PathBuf> {
@@ -91,6 +94,19 @@ fn dir() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// What the user said about downloading the picture pack of `game`, if asked.
+    pub fn thumb_pack(&self, game: &str) -> Option<bool> {
+        self.thumb_packs.iter().find(|(g, _)| g == game).map(|(_, on)| *on)
+    }
+
+    /// Remembers whether the picture pack of `game` may be downloaded.
+    pub fn set_thumb_pack(&mut self, game: &str, on: bool) {
+        match self.thumb_packs.iter_mut().find(|(g, _)| g == game) {
+            Some(entry) => entry.1 = on,
+            None => self.thumb_packs.push((game.to_owned(), on)),
+        }
+    }
+
     pub fn load() -> Self {
         let Some(dir) = dir() else { return Self::default() };
         // `cli.conf` is the pre-GUI name of this file.
@@ -168,6 +184,9 @@ impl Config {
         for (id, grants) in &self.plugins {
             text.push_str(&format!("plugin={id}:{grants}\n"));
         }
+        for (game, on) in &self.thumb_packs {
+            text.push_str(&format!("thumb_pack={game}:{}\n", if *on { "on" } else { "off" }));
+        }
         text
     }
 }
@@ -211,6 +230,10 @@ const KEYS: &[(&str, Setter)] = &[
     ("update_skip", |c, v| c.update_skip = Some(v.to_owned())),
     ("log_level", |c, v| c.log_level = Some(v.to_owned())),
     ("favourite", |c, v| c.favourites.extend(crate::favourites::Favourite::parse(v))),
+    ("thumb_pack", |c, v| {
+        let (game, on) = v.split_once(':').unwrap_or((v, ""));
+        c.set_thumb_pack(game, on == "on");
+    }),
     ("plugin", |c, v| {
         let (id, grants) = v.split_once(':').unwrap_or((v, ""));
         c.plugins.push((id.trim().to_owned(), grants.trim().to_owned()));
@@ -272,7 +295,7 @@ mod tests {
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\nui_language=de\naccent=#ff8800\n\
              history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\nreduce_motion=true\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nviewer_shading=3\nviewer_background=2\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
              update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
-             plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
+             plugin=strings:read-game+write-mods\nplugin=bare\nthumb_pack=gta5:on\nthumb_pack=rdr2:off\nunknown=1\nno equals sign\n",
         );
         assert_eq!(cfg.game_dir.as_deref(), Some(std::path::Path::new("/g/one")));
         assert_eq!(cfg.games, [PathBuf::from("/g/two"), PathBuf::from("/g/one")]);
@@ -306,6 +329,19 @@ mod tests {
             cfg.plugins,
             [("strings".to_owned(), "read-game+write-mods".to_owned()), ("bare".to_owned(), String::new())]
         );
+        assert_eq!(
+            (cfg.thumb_pack("gta5"), cfg.thumb_pack("rdr2"), cfg.thumb_pack("gta4")),
+            (Some(true), Some(false), None)
+        );
+    }
+
+    #[test]
+    fn a_picture_pack_answer_replaces_the_one_before() {
+        let mut cfg = Config::parse("thumb_pack=gta5:off\nthumb_pack=gta5:on\n");
+        assert_eq!(cfg.thumb_packs, [("gta5".to_owned(), true)]);
+        cfg.set_thumb_pack("gta5", false);
+        cfg.set_thumb_pack("rdr2", true);
+        assert_eq!(cfg.to_text(), "thumb_pack=gta5:off\nthumb_pack=rdr2:on\n");
     }
 
     #[test]
@@ -325,7 +361,7 @@ mod tests {
                     file_view=icons\nicon_style=line\nreduce_motion=true\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
                     write_in_game=/g/two\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nupdate_check=false\n\
                     update_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\
-                    plugin=strings:read-game+write-mods\nplugin=bare:\n";
+                    plugin=strings:read-game+write-mods\nplugin=bare:\nthumb_pack=gta5:on\nthumb_pack=rdr2:off\n";
         assert_eq!(Config::parse(text).to_text(), text);
         let favourites = Config::parse(text).favourites;
         assert_eq!((favourites.len(), favourites[0].name.as_str(), favourites[1].path.as_str()), (2, "Vehicles", ""));

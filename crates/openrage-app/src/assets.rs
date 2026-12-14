@@ -9,6 +9,7 @@ use rage_crypto::GtaVKeys;
 
 pub mod dress;
 pub mod modded;
+pub mod packs;
 pub mod paint;
 pub mod peds;
 pub mod props;

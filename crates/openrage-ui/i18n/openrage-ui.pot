@@ -3720,3 +3720,27 @@ msgstr ""
 #: crates/openrage-ui/ui/components/labels.slint:81
 msgid "Copy “{}”"
 msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Preview pictures for this game can be downloaded from GitHub ({}). If you agree, OpenRAGE keeps them up to date by itself."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Downloading the preview pictures… {}%"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "The preview pictures could not be downloaded: {}"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Try again"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Download pictures"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Not now"
+msgstr ""
