@@ -66,26 +66,36 @@ const ALL: [Export; 8] =
 /// menu converts what they hold); nor have files removed by a mod, the entries of an opened texture dictionary or
 /// audio container (they have their own export), or the history's packages.
 pub(crate) fn of(listing: &Listing, item: &Item) -> Vec<Export> {
-    let not_here = matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History);
-    if not_here || item.mark == Some(Mark::Removed) || item.kind.is_container() {
+    if !has_exports(listing, item) {
         return Vec::new();
     }
-    let lower = item.name.to_ascii_lowercase();
-    let kind = Kind::of(&item.name);
-    let openformats =
-        item.kind == ItemKind::Resource && openrage_app::openformats::Kind::of_game_file(&item.name).is_some();
-    let model = kind == Some(Kind::Model) || is_model_item(item);
-    ALL.into_iter()
-        .filter(|e| match e {
-            Export::Png | Export::Dds => kind == Some(Kind::Textures),
-            Export::Gltf => model,
-            Export::OpenFormats => openformats,
-            Export::Xml => is_meta_file(item),
-            Export::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
-            Export::Swf => lower.ends_with(".gfx"),
-            Export::Wav => kind == Some(Kind::Audio),
-        })
-        .collect()
+    ALL.into_iter().filter(|e| e.applies(item)).collect()
+}
+
+/// Whether a row can have exports of its own at all.
+fn has_exports(listing: &Listing, item: &Item) -> bool {
+    let not_here = matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History);
+    !not_here && item.mark != Some(Mark::Removed) && !item.kind.is_container()
+}
+
+impl Export {
+    /// Whether a file (one that can have exports) can be exported to this format.
+    fn applies(self, item: &Item) -> bool {
+        match self {
+            Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
+            Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
+            Self::OpenFormats => has_openformats(item),
+            Self::Xml => is_meta_file(item),
+            Self::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
+            Self::Swf => item.name.to_ascii_lowercase().ends_with(".gfx"),
+            Self::Wav => Kind::of(&item.name) == Some(Kind::Audio),
+        }
+    }
+}
+
+/// A GTA V model or texture dictionary, which OpenIV's openFormats describe.
+fn has_openformats(item: &Item) -> bool {
+    item.kind == ItemKind::Resource && openrage_app::openformats::Kind::of_game_file(&item.name).is_some()
 }
 
 /// The actions of [`of`], for the row of the list.
