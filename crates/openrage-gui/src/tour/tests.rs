@@ -137,7 +137,7 @@ fn viewer(ui: &AppWindow, model: bool) -> ViewerWindow {
 }
 
 #[test]
-fn the_viewer_tour_starts_once_for_a_model_with_its_panel_shown() {
+fn the_viewer_tour_starts_once_for_a_model_and_shows_its_panel_for_its_step() {
     let ui = main_window();
     wire(&ui);
     let image = viewer(&ui, false);
@@ -146,12 +146,21 @@ fn the_viewer_tour_starts_once_for_a_model_with_its_panel_shown() {
     win.set_show_info(false);
     assert_eq!(win.get_tour(), VIEWER);
     win.invoke_start_tour();
-    assert!(win.get_show_info(), "the tour points at the details panel");
-    for _ in 0..5 {
-        press_in(&win, "Next");
-    }
+    let step = |win: &ViewerWindow| {
+        press_in(win, "Next");
+        slint::platform::update_timers_and_animations();
+        win.get_show_info()
+    };
+    assert!(!win.get_show_info(), "the details panel stays hidden until its step");
+    assert_eq!(
+        [step(&win), step(&win), step(&win), step(&win)],
+        [false, false, true, false],
+        "shown for its step only"
+    );
+    press_in(&win, "Next");
     press_in(&win, "Done");
     assert_eq!(win.get_tour(), "");
+    assert!(!win.get_show_info(), "hidden again after the tour");
     assert!(with_app(|a| !due(&a.cfg, VIEWER) && due(&a.cfg, FILES)));
     assert_eq!(viewer(&ui, true).get_tour(), "", "a seen tour does not start again on its own");
 }

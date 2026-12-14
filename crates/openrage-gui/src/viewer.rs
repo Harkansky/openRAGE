@@ -206,6 +206,8 @@ pub fn open_posed(
         }
     }
     win.set_show_grid(crate::with_app(|a| a.cfg.viewer_grid.unwrap_or(true)));
+    win.set_show_info(crate::with_app(|a| a.cfg.viewer_details.unwrap_or(false)));
+    win.on_info_toggled(remember_details);
     let (shading, background) = crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background));
     win.set_shading(shading.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
     win.set_background_index(background.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
@@ -1044,6 +1046,19 @@ fn remember_look(shading: i32, background: i32) {
     if let Err(e) = crate::with_app(|a| {
         a.cfg.viewer_shading = u32::try_from(shading).ok();
         a.cfg.viewer_background = u32::try_from(background).ok();
+        a.cfg.save()
+    }) {
+        log::warn!("Could not save the settings: {e}");
+    }
+}
+
+/// Keeps whether the details panel is shown, for the next viewer (only when it changed).
+fn remember_details(on: bool) {
+    if crate::with_app(|a| a.cfg.viewer_details.unwrap_or(false) == on) {
+        return;
+    }
+    if let Err(e) = crate::with_app(|a| {
+        a.cfg.viewer_details = Some(on);
         a.cfg.save()
     }) {
         log::warn!("Could not save the settings: {e}");

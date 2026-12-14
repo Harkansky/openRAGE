@@ -160,7 +160,21 @@ export component ViewerWindow inherits Window {
     in property <[GizmoAxis]> gizmo;
     in property <[InfoRow]> rows;
     in property <string> mono-font: "monospace";
-    in-out property <bool> show-info: true;
+    // The details panel (F2); remembered through `info-toggled`, hidden at first.
+    in-out property <bool> show-info: false;
+    callback info-toggled(bool);
+    // Whether the panel was shown when the tour started: the tour shows it only for its step about it.
+    property <bool> info-before;
+    changed show-info => {
+        if root.tour == "" {
+            root.info-toggled(self.show-info);
+        }
+    }
+    changed tour-index => {
+        if root.tour == "viewer" {
+            root.show-info = root.info-before || root.tour-index == 3;
+        }
+    }
     // First-person camera (WASD + mouse) instead of orbiting.
     in property <bool> fly-mode;
     // The floor grid (XY plane) and the X, Y and Z axes around the model.
@@ -206,8 +220,10 @@ export component ViewerWindow inherits Window {
         root.texture-rows.length == 0,
         !root.has-skeleton
     ];
-    // The tab shown: Details while the chosen one has nothing to show.
-    out property <int> shown-tab: root.panel-hidden[root.panel-tab] ? 0 : root.panel-tab;
+    // The tab shown: the first with something to show while the chosen one has nothing.
+    out property <int> shown-tab: !root.panel-hidden[root.panel-tab] ? root.panel-tab
+        : !root.panel-hidden[0] ? 0 : !root.panel-hidden[1] ? 1 : !root.panel-hidden[2] ? 2
+        : !root.panel-hidden[3] ? 3 : !root.panel-hidden[4] ? 4 : 0;
     // Render options: the shaded model, the edges of its faces, its vertices, the collision model and the skeleton.
     in-out property <bool> geometry: true;
     in-out property <bool> edges;
@@ -302,9 +318,9 @@ export component ViewerWindow inherits Window {
     public function start-tour() {
         root.help-visible = false;
         root.hud-hidden = false;
-        root.show-info = true;
         root.tour-index = 0;
         root.tour = "viewer";
+        root.info-before = root.show-info;
     }
 
     function apply-theme() {
@@ -387,36 +403,40 @@ export component ViewerWindow inherits Window {
                     tour-tools := HorizontalLayout {
                         horizontal-stretch: 0;
                         spacing: Theme.space-s;
-                        if root.model-mode: HorizontalLayout {
-                            spacing: 2px;
+                        // The buttons are shorter than the row: centred on it, like the buttons beside them.
+                        if root.model-mode: VerticalLayout {
                             alignment: center;
-                            IconButton {
-                                icon: @image-url("../icons/view-grid.svg");
-                                label: root.show-grid ? @tr("Hide grid and axes") : @tr("Show grid and axes");
-                                active: root.show-grid;
-                                tint: root.show-grid ? Theme.accent : Theme.text;
-                                clicked => {
-                                    root.show-grid = !root.show-grid;
-                                    root.grid-toggled(root.show-grid);
-                                    scope.focus();
+                            HorizontalLayout {
+                                spacing: 2px;
+                                alignment: center;
+                                IconButton {
+                                    icon: @image-url("../icons/view-grid.svg");
+                                    label: root.show-grid ? @tr("Hide grid and axes") : @tr("Show grid and axes");
+                                    active: root.show-grid;
+                                    tint: root.show-grid ? Theme.accent : Theme.text;
+                                    clicked => {
+                                        root.show-grid = !root.show-grid;
+                                        root.grid-toggled(root.show-grid);
+                                        scope.focus();
+                                    }
                                 }
-                            }
-                            IconButton {
-                                icon: @image-url("../icons/reset-view.svg");
-                                label: @tr("Reset view");
-                                clicked => {
-                                    root.reset-view();
-                                    scope.focus();
+                                IconButton {
+                                    icon: @image-url("../icons/reset-view.svg");
+                                    label: @tr("Reset view");
+                                    clicked => {
+                                        root.reset-view();
+                                        scope.focus();
+                                    }
                                 }
-                            }
-                            IconButton {
-                                icon: @image-url("../icons/help.svg");
-                                label: @tr("Help (F1)");
-                                active: root.help-visible;
-                                tint: root.help-visible ? Theme.accent : Theme.text;
-                                clicked => {
-                                    root.help-visible = !root.help-visible;
-                                    scope.focus();
+                                IconButton {
+                                    icon: @image-url("../icons/help.svg");
+                                    label: @tr("Help (F1)");
+                                    active: root.help-visible;
+                                    tint: root.help-visible ? Theme.accent : Theme.text;
+                                    clicked => {
+                                        root.help-visible = !root.help-visible;
+                                        scope.focus();
+                                    }
                                 }
                             }
                         }
@@ -1509,11 +1529,13 @@ export component ViewerWindow inherits Window {
             },
         ];
         done => {
+            root.show-info = root.info-before;
             root.tour = "";
             root.tour-done("viewer");
             scope.focus();
         }
         all-off => {
+            root.show-info = root.info-before;
             root.tour = "";
             root.tour-all-off();
             scope.focus();
