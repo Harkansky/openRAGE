@@ -68,14 +68,7 @@ pub(crate) fn target_of(
 ) -> Option<(AwcTarget, Source)> {
     let (source, name) = source_of(files)?;
     if let Location::Audio { .. } = listing.location {
-        // The opened container: its folder is the place, its selected sound the fallback.
-        let stripped = drop_ui::strip_overlay(&listing.vpath, overlay);
-        let in_overlay = stripped.is_some() || listing.origin != Origin::Base;
-        let rel = stripped.unwrap_or_else(|| listing.vpath.clone());
-        let (folder, awc) = rel.rsplit_once('/')?;
-        let sound = selected.and_then(|i| u32::from_str_radix(&i.name, 16).ok());
-        let place = Place::Archive { vpath: folder.to_owned(), in_overlay };
-        return Some((AwcTarget { vpath: listing.vpath.clone(), name: awc.to_owned(), place, sound }, source));
+        return Some((opened(listing, selected, overlay)?, source));
     }
     let place = drop_ui::place_of(listing, overlay).ok().filter(|p| matches!(p, Place::Archive { .. }))?;
     let listed = |i: &&Item| i.kind != ItemKind::Dir && i.mark != Some(Mark::Removed) && is_awc(&i.name);
@@ -85,6 +78,17 @@ pub(crate) fn target_of(
     })?;
     let vpath = browser::join(&listing.vpath, &item.name);
     Some((AwcTarget { vpath, name: item.name.clone(), place, sound: None }, source))
+}
+
+/// The opened container: its folder is the place, its selected sound the fallback.
+fn opened(listing: &Listing, selected: Option<&Item>, overlay: &str) -> Option<AwcTarget> {
+    let stripped = drop_ui::strip_overlay(&listing.vpath, overlay);
+    let in_overlay = stripped.is_some() || listing.origin != Origin::Base;
+    let rel = stripped.unwrap_or_else(|| listing.vpath.clone());
+    let (folder, awc) = rel.rsplit_once('/')?;
+    let sound = selected.and_then(|i| u32::from_str_radix(&i.name, 16).ok());
+    let place = Place::Archive { vpath: folder.to_owned(), in_overlay };
+    Some(AwcTarget { vpath: listing.vpath.clone(), name: awc.to_owned(), place, sound })
 }
 
 /// Lines of the preview at most; the rest are counted.

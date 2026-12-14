@@ -170,17 +170,11 @@ fn track_file(dir: &Path, track: &WaveTrack, rel: &str, what: &str) -> Result<Ve
         .with_context(|| format!("{what} {rel} of track {} (line {}) is missing", track.name, track.line))
 }
 
-/// Gives `awc` the sounds of an `.oac` file (`oac_path`, its WAVs and clips next to it): every track replaces
-/// the sound with its id, or is added. Sounds of the container the `.oac` does not name stay.
-pub fn replace_with_oac(awc: &Awc, awc_name: &str, oac_path: &Path) -> Result<Replaced> {
-    refuse_streams(awc, awc_name)?;
-    let file = oac_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let text = std::fs::read(oac_path).with_context(|| format!("cannot read {file}"))?;
-    let parsed: Oac = oac::read_oac(&String::from_utf8_lossy(&text)).with_context(|| format!("cannot read {file}"))?;
-    if parsed.tracks.is_empty() {
-        bail!("{file} has no tracks");
-    }
-    let dir = oac_path.parent().unwrap_or(Path::new("."));
+/// Each track's audio and clip, and notes on the fields that are not read.
+type Tracks = (Vec<Pcm>, Vec<Option<Vec<u8>>>, Vec<String>);
+
+/// The files of the tracks, read from `dir`.
+fn read_tracks(dir: &Path, parsed: &Oac) -> Result<Tracks> {
     let mut pcms = Vec::with_capacity(parsed.tracks.len());
     let mut clips = Vec::with_capacity(parsed.tracks.len());
     let mut notes = Vec::new();
@@ -192,6 +186,21 @@ pub fn replace_with_oac(awc: &Awc, awc_name: &str, oac_path: &Path) -> Result<Re
             notes.push(format!("{field} of {} (line {line}) is not read; the container's own stay", t.name));
         }
     }
+    Ok((pcms, clips, notes))
+}
+
+/// Gives `awc` the sounds of an `.oac` file (`oac_path`, its WAVs and clips next to it): every track replaces
+/// the sound with its id, or is added. Sounds of the container the `.oac` does not name stay.
+pub fn replace_with_oac(awc: &Awc, awc_name: &str, oac_path: &Path) -> Result<Replaced> {
+    refuse_streams(awc, awc_name)?;
+    let file = oac_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let text = std::fs::read(oac_path).with_context(|| format!("cannot read {file}"))?;
+    let parsed: Oac = oac::read_oac(&String::from_utf8_lossy(&text)).with_context(|| format!("cannot read {file}"))?;
+    if parsed.tracks.is_empty() {
+        bail!("{file} has no tracks");
+    }
+    let dir = oac_path.parent().unwrap_or(Path::new("."));
+    let (pcms, clips, mut notes) = read_tracks(dir, &parsed)?;
     let new: Vec<NewSound> = parsed
         .tracks
         .iter()

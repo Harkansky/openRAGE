@@ -65,11 +65,8 @@ fn sample(tag: u16, bits: u16, b: &[u8]) -> i16 {
     }
 }
 
-/// Reads a WAV file; samples stay interleaved when it has several channels.
-pub fn read_wav(data: &[u8]) -> Result<Pcm, WavError> {
-    if data.get(0..4) != Some(b"RIFF") || data.get(8..12) != Some(b"WAVE") {
-        return Err(WavError::NotWav);
-    }
+/// The format and the sample bytes of a RIFF WAVE file.
+fn riff_chunks(data: &[u8]) -> Result<(Format, &[u8]), WavError> {
     let mut format = None;
     let mut samples = None;
     let mut at = 12;
@@ -87,6 +84,11 @@ pub fn read_wav(data: &[u8]) -> Result<Pcm, WavError> {
     }
     let format = format.ok_or(WavError::Damaged("no format chunk"))?;
     let bytes = samples.ok_or(WavError::Damaged("no data chunk"))?;
+    Ok((format, bytes))
+}
+
+/// An error for a format this reader cannot turn into samples.
+fn check_format(format: &Format) -> Result<(), WavError> {
     let supported = matches!((format.tag, format.bits), (PCM, 8 | 16 | 24 | 32) | (FLOAT, 32));
     if !supported {
         let kind = if format.tag == FLOAT {
@@ -104,6 +106,16 @@ pub fn read_wav(data: &[u8]) -> Result<Pcm, WavError> {
     if format.channels == 0 || format.rate == 0 {
         return Err(WavError::Damaged("no channels or no sample rate"));
     }
+    Ok(())
+}
+
+/// Reads a WAV file; samples stay interleaved when it has several channels.
+pub fn read_wav(data: &[u8]) -> Result<Pcm, WavError> {
+    if data.get(0..4) != Some(b"RIFF") || data.get(8..12) != Some(b"WAVE") {
+        return Err(WavError::NotWav);
+    }
+    let (format, bytes) = riff_chunks(data)?;
+    check_format(&format)?;
     let width = usize::from(format.bits / 8);
     let frame = width * usize::from(format.channels);
     let used = bytes.len() / frame * frame;

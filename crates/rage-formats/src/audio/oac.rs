@@ -219,6 +219,12 @@ pub fn read_oac(text: &str) -> Result<Oac, OacError> {
         return Err(OacError::Stream);
     }
     let entries = child(root, "Entries").ok_or_else(|| syntax(root.line, "no Entries"))?;
+    let tracks = tracks_of(entries)?;
+    Ok(Oac { version: root.value.clone(), in_order: flag(root, "DescriptorsInOrder")?, tracks })
+}
+
+/// The tracks of the `Entries` block; ids must differ.
+fn tracks_of(entries: &Node) -> Result<Vec<WaveTrack>, OacError> {
     let mut tracks = Vec::new();
     for node in &entries.children {
         if !node.key.eq_ignore_ascii_case("WaveTrack") {
@@ -233,7 +239,7 @@ pub fn read_oac(text: &str) -> Result<Oac, OacError> {
         }
         tracks.push(track);
     }
-    Ok(Oac { version: root.value.clone(), in_order: flag(root, "DescriptorsInOrder")?, tracks })
+    Ok(tracks)
 }
 
 #[cfg(test)]

@@ -358,6 +358,19 @@ fn assemble(flags: u16, streams: &[StreamOut]) -> Result<Vec<u8>, WriteError> {
     let chunk_count: usize = streams.iter().map(|(_, c)| c.len()).sum();
     let index_table = if flags & 1 != 0 { streams.len() * 2 } else { 0 };
     let table_end = 16 + index_table + streams.len() * 4 + chunk_count * 8;
+    let (offsets, body) = lay_out(streams, table_end, chunk_count)?;
+    let mut out = Vec::with_capacity(table_end + body.len());
+    write_tables(&mut out, flags, streams, table_end, index_table > 0, &offsets);
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+/// The chunks' bytes after the tables (which end at `table_end`), and each chunk's offset in the file.
+fn lay_out(
+    streams: &[StreamOut],
+    table_end: usize,
+    chunk_count: usize,
+) -> Result<(Vec<Vec<usize>>, Vec<u8>), WriteError> {
     // Chunks in file order: by rank, then stream, then their order in the stream.
     let mut order: Vec<(u8, usize, usize)> = Vec::with_capacity(chunk_count);
     for (s, (_, chunks)) in streams.iter().enumerate() {
@@ -378,13 +391,24 @@ fn assemble(flags: u16, streams: &[StreamOut]) -> Result<Vec<u8>, WriteError> {
             return Err(WriteError::TooLarge);
         }
     }
-    let mut out = Vec::with_capacity(table_end + body.len());
+    Ok((offsets, body))
+}
+
+/// Header, chunk index table, stream and chunk words.
+fn write_tables(
+    out: &mut Vec<u8>,
+    flags: u16,
+    streams: &[StreamOut],
+    table_end: usize,
+    index_table: bool,
+    offsets: &[Vec<usize>],
+) {
     out.extend_from_slice(&MAGIC.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&flags.to_le_bytes());
     out.extend_from_slice(&(streams.len() as u32).to_le_bytes());
     out.extend_from_slice(&(table_end as u32).to_le_bytes());
-    if index_table > 0 {
+    if index_table {
         // Each stream's first chunk, counted over all streams.
         let mut first = 0usize;
         for (_, chunks) in streams {
@@ -401,6 +425,4 @@ fn assemble(flags: u16, streams: &[StreamOut]) -> Result<Vec<u8>, WriteError> {
             out.extend_from_slice(&word.to_le_bytes());
         }
     }
-    out.extend_from_slice(&body);
-    Ok(out)
 }

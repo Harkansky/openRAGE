@@ -99,7 +99,10 @@ struct OacDir(std::path::PathBuf);
 
 impl OacDir {
     fn new(name: &str, text: &str, files: &[(&str, Vec<u8>)]) -> Self {
-        let dir = std::env::temp_dir().join(format!("openrage-oac-{name}-{}", std::process::id()));
+        // Under the build folder, like the other tests' scratch folders.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp/openrage-app-tests")
+            .join(format!("oac-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for (rel, data) in files {
