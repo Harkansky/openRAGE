@@ -114,6 +114,14 @@ pub(crate) fn offers_audio(listing: &Listing, item: &Item) -> bool {
     offers_kind(listing, item, Kind::Audio)
 }
 
+/// Whether "Export to" offers openFormats for an item: GTA V models and texture dictionaries, and folders and
+/// archives that may hold some.
+pub(crate) fn offers_openformats(listing: &Listing, item: &Item) -> bool {
+    convertible(listing, item)
+        && (matches!(item.kind, ItemKind::Dir | ItemKind::Archive)
+            || openrage_app::openformats::Kind::of_game_file(&item.name).is_some())
+}
+
 fn offers_kind(listing: &Listing, item: &Item, kind: Kind) -> bool {
     convertible(listing, item)
         && (matches!(item.kind, ItemKind::Dir | ItemKind::Archive) || Kind::of(&item.name) == Some(kind))
@@ -165,6 +173,7 @@ struct Shown {
     xml: bool,
     models: bool,
     audio: bool,
+    openformats: bool,
 }
 
 fn shown(a: &App) -> Shown {
@@ -178,6 +187,7 @@ fn shown(a: &App) -> Shown {
         xml: offered.iter().any(|o| o.1),
         models: marked.iter().any(|&i| offers_models(listing, &listing.items[i])),
         audio: marked.iter().any(|&i| offers_audio(listing, &listing.items[i])),
+        openformats: marked.iter().any(|&i| offers_openformats(listing, &listing.items[i])),
     }
 }
 
@@ -199,6 +209,7 @@ pub(crate) fn show(ui: &AppWindow, announce: bool) {
     ui.set_marked_xml(shown.xml);
     ui.set_marked_models(shown.models);
     ui.set_marked_audio(shown.audio);
+    ui.set_marked_openformats(shown.openformats);
     if shown.count > 0 {
         ui.set_can_extract(true);
     }

@@ -120,12 +120,25 @@ fn conversion_names_are_parsed() {
     assert!(Conversions::parse("xml").expect("xml").meta_xml);
     let glb = Conversions::parse("glb").expect("glb");
     assert!(glb.models_glb && glb.textures.is_none() && !glb.meta_xml);
-    let all = Conversions { textures: Some(TextureFormat::Png), meta_xml: true, models_glb: true, audio_wav: true };
+    let all = Conversions {
+        textures: Some(TextureFormat::Png),
+        meta_xml: true,
+        models_glb: true,
+        audio_wav: true,
+        openformats: false,
+    };
     assert_eq!(Conversions::parse("all"), Some(all));
     assert_eq!(glb.for_file("adder.YFT"), Some(Conversion::Glb));
     assert_eq!(glb.for_file("prop.ydr"), Some(Conversion::Glb));
     assert_eq!(glb.for_file("a.ybn"), None, "collisions are not exported as models");
     assert_eq!(Conversions::parse("png").expect("png").for_file("adder.yft"), None);
+    let of = Conversions::parse("openformats").expect("openformats");
+    assert_eq!(
+        (of.for_file("adder.yft"), of.for_file("skin.YTD")),
+        (Some(Conversion::OpenFormats), Some(Conversion::OpenFormats))
+    );
+    assert_eq!((of.for_file("car.wdr"), of.for_file("map.ymap")), (None, None), "GTA V's files only");
+    assert_eq!(Conversions::parse("all").expect("all").for_file("adder.yft"), Some(Conversion::Glb));
     let wav = Conversions::parse("wav").expect("wav");
     assert_eq!((wav.for_file("boar_near.AWC"), wav.for_file("a.ytd")), (Some(Conversion::Wav), None));
     assert_eq!(Conversions::parse("jpeg"), None);
@@ -333,6 +346,18 @@ fn an_audio_container_becomes_a_folder_of_wav_files_named_like_openiv_does() {
     assert!(wav.starts_with(b"RIFF") && wav.ends_with(&[1, 0, 0xFE, 0xFF, 3, 0, 0xFC, 0xFF]), "{wav:?}");
     assert_eq!((sum.converted, sum.unconverted), (1, 1));
     assert_eq!(sum.failures.len(), 1, "{:?}", sum.failures);
+}
+
+#[test]
+fn a_texture_dictionary_becomes_openformats_as_openiv_writes_them() {
+    let s = game();
+    let sum = s.run(&["pack.rpf/data/skin.ytd", "pack.rpf/data/broken.ytd"], "openformats");
+    let written = s.written();
+    assert!(written.contains(&"skin.otd".to_owned()), "{written:?}");
+    assert!(!written.contains(&"skin.ytd".to_owned()) && written.contains(&"broken.ytd".to_owned()), "{written:?}");
+    let otd = String::from_utf8(s.read("skin.otd")).expect("text");
+    assert!(otd.contains("alpha") && otd.contains("beta"), "{otd}");
+    assert_eq!((sum.converted, sum.unconverted), (1, 1));
 }
 
 #[test]

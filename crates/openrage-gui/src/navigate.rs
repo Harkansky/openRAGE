@@ -521,6 +521,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         as_xml: false,
         as_models: false,
         as_audio: false,
+        as_openformats: false,
         on_disk: false,
         can_reveal: false,
         plugin_actions: plugin_actions(item),

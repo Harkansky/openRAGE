@@ -46,6 +46,9 @@ pub struct Conversions {
     pub models_glb: bool,
     /// Audio containers (`.awc`) become WAV files.
     pub audio_wav: bool,
+    /// GTA V models and texture dictionaries become OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`,
+    /// `.otd`). Not part of `all`: it is the other form of the same files.
+    pub openformats: bool,
 }
 
 /// The conversion of one file.
@@ -55,6 +58,7 @@ pub enum Conversion {
     Xml,
     Glb,
     Wav,
+    OpenFormats,
 }
 
 /// The kinds of files that have a converter.
@@ -89,9 +93,9 @@ impl Kind {
 
 impl Conversions {
     /// The names `parse` understands, for help texts.
-    pub const NAMES: &'static str = "raw, png, dds, xml, glb, wav, all";
+    pub const NAMES: &'static str = "raw, png, dds, xml, glb, wav, openformats, all";
 
-    /// `raw`, `png`, `dds`, `xml`, `glb`, `wav`, or `all` (PNG, XML, glTF and WAV).
+    /// `raw`, `png`, `dds`, `xml`, `glb`, `wav`, `openformats`, or `all` (PNG, XML, glTF and WAV).
     pub fn parse(name: &str) -> Option<Self> {
         let none = Self::default();
         Some(match name {
@@ -101,7 +105,14 @@ impl Conversions {
             "xml" => Self { meta_xml: true, ..none },
             "glb" => Self { models_glb: true, ..none },
             "wav" => Self { audio_wav: true, ..none },
-            "all" => Self { textures: Some(TextureFormat::Png), meta_xml: true, models_glb: true, audio_wav: true },
+            "openformats" => Self { openformats: true, ..none },
+            "all" => Self {
+                textures: Some(TextureFormat::Png),
+                meta_xml: true,
+                models_glb: true,
+                audio_wav: true,
+                openformats: false,
+            },
             _ => return None,
         })
     }
@@ -112,6 +123,9 @@ impl Conversions {
 
     /// The conversion that applies to the file called `name`.
     pub fn for_file(self, name: &str) -> Option<Conversion> {
+        if self.openformats && crate::openformats::Kind::of_game_file(name).is_some() {
+            return Some(Conversion::OpenFormats);
+        }
         match Kind::of(name)? {
             Kind::Textures => self.textures.map(Conversion::Textures),
             Kind::Metadata => self.meta_xml.then_some(Conversion::Xml),

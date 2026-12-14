@@ -54,7 +54,8 @@ impl Export {
             Self::Gltf => Some("glb"),
             Self::Xml => Some("xml"),
             Self::Wav => Some("wav"),
-            Self::OpenFormats | Self::Text | Self::Swf => None,
+            Self::OpenFormats => Some("openformats"),
+            Self::Text | Self::Swf => None,
         }
     }
 }

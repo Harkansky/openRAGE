@@ -173,6 +173,7 @@ export struct FileRow {
     as-xml: bool,
     as-models: bool,
     as-audio: bool,
+    as-openformats: bool,
 }
 
 // A vertical divider for toolbars: fills the row's height (layouts override
@@ -361,11 +362,13 @@ component FileItem inherits Rectangle {
     in property <bool> marked-xml;
     in property <bool> marked-models;
     in property <bool> marked-audio;
+    in property <bool> marked-openformats;
     property <bool> multi: item.marked && root.marked-count > 1;
     property <bool> offer-textures: root.multi ? root.marked-textures : item.as-textures;
     property <bool> offer-xml: root.multi ? root.marked-xml : item.as-xml;
     property <bool> offer-models: root.multi ? root.marked-models : item.as-models;
     property <bool> offer-audio: root.multi ? root.marked-audio : item.as-audio;
+    property <bool> offer-openformats: root.multi ? root.marked-openformats : item.as-openformats;
     // How the click in progress started: 0 plain, 1 with Ctrl (adds the row), 2 with Shift (a range).
     property <int> click-mode;
     callback select();
@@ -608,7 +611,7 @@ component FileItem inherits Rectangle {
                 icon: ExportNames.icon(export);
                 activated => { root.action(export); }
             }
-            if !root.history-mode && (root.offer-textures || root.offer-xml || root.offer-models || root.offer-audio): Menu {
+            if !root.history-mode && (root.offer-textures || root.offer-xml || root.offer-models || root.offer-audio || root.offer-openformats): Menu {
                 title: root.multi ? @tr("Export {} selected to", root.marked-count) : @tr("Export to");
                 icon: @image-url("../icons/menu/export.svg");
                 if root.offer-textures: MenuItem {
@@ -635,6 +638,11 @@ component FileItem inherits Rectangle {
                     title: @tr("Audio as WAV…");
                     icon: @image-url("../icons/menu/audio.svg");
                     activated => { root.action("extract-as:wav"); }
+                }
+                if root.offer-openformats: MenuItem {
+                    title: @tr("Models and textures as openFormats…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    activated => { root.action("extract-as:openformats"); }
                 }
                 if root.offer-textures && root.offer-xml: MenuItem {
                     title: @tr("Everything that can be converted…");
@@ -1057,6 +1065,7 @@ export component AppWindow inherits Window {
     in property <bool> marked-xml;
     in property <bool> marked-models;
     in property <bool> marked-audio;
+    in property <bool> marked-openformats;
     // "Export to": `png`, `dds`, `xml`, `glb`, `wav` or `all`.
     callback extract-as(string);
     callback file-open(int);
@@ -1633,6 +1642,12 @@ export component AppWindow inherits Window {
                     icon: @image-url("../icons/menu/audio.svg");
                     enabled: root.can-extract && !root.busy;
                     activated => { root.extract-as("wav"); }
+                }
+                MenuItem {
+                    title: @tr("Models and textures as openFormats…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("openformats"); }
                 }
                 MenuItem {
                     title: @tr("Everything that can be converted…");
@@ -2911,6 +2926,7 @@ export component AppWindow inherits Window {
                                             marked-xml: root.marked-xml;
                                             marked-models: root.marked-models;
                                             marked-audio: root.marked-audio;
+                                            marked-openformats: root.marked-openformats;
                                             focused: list-scope.has-focus;
                                             archive-mode: root.archive-mode;
                                             texture-mode: root.texture-mode;
@@ -2964,6 +2980,7 @@ export component AppWindow inherits Window {
                                                     marked-xml: root.marked-xml;
                                             marked-models: root.marked-models;
                                             marked-audio: root.marked-audio;
+                                            marked-openformats: root.marked-openformats;
                                                     focused: list-scope.has-focus;
                                                     archive-mode: root.archive-mode;
                                                     texture-mode: root.texture-mode;
