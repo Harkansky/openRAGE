@@ -377,23 +377,27 @@ impl Run<'_> {
             return Ok(());
         };
         let (doc, enc) = decode(&bytes);
-        let Some(doc) = self.apply_xml(&vpath, doc, commands) else { return Ok(()) };
+        let Some(doc) = self.apply_xml(&vpath, &doc, commands) else { return Ok(()) };
         self.step("Edit", &vpath, format!("{} XML command(s)", commands.len()));
         self.write_edited(scope, path, encode(&doc, enc))
     }
 
-    /// Applies the commands in order; the first that fails becomes a blocker.
-    fn apply_xml(&mut self, vpath: &str, mut doc: String, commands: &[XmlCmd]) -> Option<String> {
-        for c in commands {
-            match xml::apply(&doc, c) {
-                Ok(d) => doc = d,
-                Err(e) => {
-                    self.report.blockers.push(format!("{vpath}: {e:#}"));
-                    return None;
-                }
+    /// Applies the commands in order; one that fails becomes a blocker, skipped ones are warned about.
+    fn apply_xml(&mut self, vpath: &str, doc: &str, commands: &[XmlCmd]) -> Option<String> {
+        match xml::apply_all(doc, commands) {
+            Ok((doc, notes)) => {
+                self.warn(vpath, notes);
+                Some(doc)
+            }
+            Err(e) => {
+                self.report.blockers.push(format!("{vpath}: {e:#}"));
+                None
             }
         }
-        Some(doc)
+    }
+
+    fn warn(&mut self, vpath: &str, notes: Vec<String>) {
+        self.report.warnings.extend(notes.into_iter().map(|n| format!("{vpath}: {n}")));
     }
 
     fn edit_pso(&mut self, scope: &Scope, path: &str, commands: &[XmlCmd]) -> Result<()> {
@@ -403,7 +407,8 @@ impl Run<'_> {
             return Ok(());
         };
         match edit_pso(&bytes, commands) {
-            Ok((data, detail)) => {
+            Ok((data, detail, notes)) => {
+                self.warn(&vpath, notes);
                 self.step("Edit", &vpath, detail);
                 self.write_edited(scope, path, data)?;
             }
@@ -415,8 +420,8 @@ impl Run<'_> {
 
 /// Applies XML edits to a PSO file: converts it to XML, edits that, and
 /// writes it back with the file's own schema. Returns the new file and a
-/// summary of the change for the preview.
-fn edit_pso(bytes: &[u8], commands: &[XmlCmd]) -> Result<(Vec<u8>, String)> {
+/// summary of the change for the preview, with notes on skipped commands.
+fn edit_pso(bytes: &[u8], commands: &[XmlCmd]) -> Result<(Vec<u8>, String, Vec<String>)> {
     use rage_formats::pso;
     if !pso::is_pso(bytes) {
         bail!("not a PSO file (only PSO metadata can be edited with <pso>; resource metadata cannot yet)");
@@ -435,14 +440,11 @@ fn edit_pso(bytes: &[u8], commands: &[XmlCmd]) -> Result<(Vec<u8>, String)> {
     if let Some(p) = problems.first() {
         bail!("parts of the file cannot be read ({p}), so it cannot be written back safely");
     }
-    let mut doc = before.clone();
-    for c in commands {
-        doc = xml::apply(&doc, c)?;
-    }
+    let (doc, notes) = xml::apply_all(&before, commands)?;
     let data = file.from_xml(&doc).context("the edited XML does not fit the file's structure")?;
     let (added, removed) = changed_lines(&before, &doc);
     let detail = format!("{} XML command(s) on the PSO data: {added} line(s) added, {removed} removed", commands.len());
-    Ok((data, detail))
+    Ok((data, detail, notes))
 }
 
 /// The quoted literals of an XPath (`'…'` or `"…"`).
