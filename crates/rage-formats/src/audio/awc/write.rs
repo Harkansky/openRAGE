@@ -130,6 +130,22 @@ impl Default for Playback {
     }
 }
 
+impl Awc {
+    /// How the sound of a stream plays, from its format chunk; `None` without one (or in another game's layout).
+    pub fn playback(&self, stream: usize) -> Option<Playback> {
+        let c = self.chunk(stream, CHUNK_FORMAT)?;
+        let f = self.data.get(c.offset..c.offset + c.size)?;
+        Some(Playback {
+            headroom: f.u16_at(10)?.cast_signed(),
+            loop_point: f.u32_at(4)?.cast_signed(),
+            loop_begin: f.u16_at(12)?,
+            loop_end: f.u16_at(14)?,
+            play_begin: *f.get(18)?,
+            play_end: f.u16_at(16)?,
+        })
+    }
+}
+
 /// A sound's format chunk for new audio: `old` (or a new one, `size` bytes) with sample count, rate, codec and
 /// peak written over. `playback`, when given, sets the other fields; else the loop point stays if it is still
 /// inside the sound, and headroom and the play and loop ranges (of the old audio) are cleared.

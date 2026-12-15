@@ -28,10 +28,16 @@
 //!
 //! A track is named by its id (`0x…`) or by its name, whose hash is the id.
 //! Paths are relative to the `.oac`, with backslashes; `null` means none.
+//!
+//! `DescriptorsInOrder` is inferred from two of OpenIV's exports: it is `True`
+//! where the container keeps its sounds' data in the order of the sounds.
+
+use std::fmt::Write as _;
 
 use rage_core::hash::joaat;
 
-use crate::awc::{Codec, Playback};
+use crate::awc::{Awc, CHUNK_ANIMATION, CHUNK_DATA, Codec, Playback};
+use crate::openformats::ExportedFile;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[non_exhaustive]
@@ -42,6 +48,16 @@ pub enum OacError {
     Syntax { line: usize, message: String },
     #[error("streamed audio (IsStream True) cannot be imported yet")]
     Stream,
+    #[error("streamed audio (music, radio, cutscenes) has no openFormats export yet; export it to WAV")]
+    StreamExport,
+    #[error("only GTA V audio containers have an openFormats counterpart")]
+    NotGtaV,
+    #[error("the container has no sounds")]
+    Empty,
+    #[error("{0} has no openFormats counterpart (only PCM and ADPCM)")]
+    Codec(String),
+    #[error("sound 0x{id:08X}: {message}")]
+    Sound { id: u32, message: String },
 }
 
 /// One sound of an `.oac`.
@@ -240,6 +256,107 @@ fn tracks_of(entries: &Node) -> Result<Vec<WaveTrack>, OacError> {
         tracks.push(track);
     }
     Ok(tracks)
+}
+
+/// The version OpenIV writes.
+const VERSION: &str = "1 11";
+
+/// Fields OpenIV writes after `AnimClip`; what it puts there is unknown, so they are `null`.
+const UNREAD: [&str; 4] = ["Events", "UNKNOWN_23097A2B", "UNKNOWN_E787895A", "UNKNOWN_252C20D9"];
+
+fn compression(codec: Codec) -> Result<&'static str, OacError> {
+    match codec {
+        Codec::Pcm16 => Ok("PCM"),
+        Codec::Adpcm => Ok("ADPCM"),
+        other => Err(OacError::Codec(other.name())),
+    }
+}
+
+fn write_track(out: &mut String, t: &WaveTrack) -> Result<(), OacError> {
+    let path = |p: &Option<String>| p.as_deref().map_or_else(|| "null".to_owned(), |p| p.replace('/', "\\"));
+    let p = &t.playback;
+    let mut fields = vec![
+        ("Compression", compression(t.codec)?.to_owned()),
+        ("Headroom", p.headroom.to_string()),
+        ("LoopPoint", p.loop_point.to_string()),
+        ("LoopBegin", p.loop_begin.to_string()),
+        ("LoopEnd", p.loop_end.to_string()),
+        ("PlayBegin", p.play_begin.to_string()),
+        ("PlayEnd", p.play_end.to_string()),
+        ("Wave", path(&t.wave)),
+        ("AnimClip", path(&t.anim_clip)),
+    ];
+    fields.extend(UNREAD.map(|key| (key, "null".to_owned())));
+    let _ = write!(out, "\t\tWaveTrack {}\r\n\t\t{{\r\n", t.name);
+    for (key, value) in fields {
+        let _ = write!(out, "\t\t\t{key} {value}\r\n");
+    }
+    out.push_str("\t\t}\r\n");
+    Ok(())
+}
+
+/// Writes an `.oac` as OpenIV does: tabs, CRLF line ends, backslashes in paths.
+pub fn write_oac(oac: &Oac) -> Result<String, OacError> {
+    let in_order = if oac.in_order { "True" } else { "False" };
+    let mut out = format!(
+        "Version {}\r\n{{\r\n\tIsStream False\r\n\tDescriptorsInOrder {in_order}\r\n\tEntries\r\n\t{{\r\n",
+        oac.version
+    );
+    for t in &oac.tracks {
+        write_track(&mut out, t)?;
+    }
+    out.push_str("\t}\r\n}\r\n");
+    Ok(out)
+}
+
+/// Whether the sounds' data is stored in the order of the sounds.
+fn stored_in_order(awc: &Awc) -> bool {
+    (0..awc.streams.len()).filter_map(|i| awc.chunk(i, CHUNK_DATA)).map(|c| c.offset).is_sorted()
+}
+
+/// The sound at `index` as a track, with its WAV and its clip (if it has one) in the folder `stem`.
+fn export_sound(awc: &Awc, index: usize, stem: &str, files: &mut Vec<ExportedFile>) -> Result<WaveTrack, OacError> {
+    let sound = &awc.sounds[index];
+    compression(sound.codec)?;
+    let stream = awc.streams.iter().position(|(id, _)| *id == sound.id).ok_or(OacError::NotGtaV)?;
+    let playback = awc.playback(stream).ok_or(OacError::NotGtaV)?;
+    let name = format!("0x{:08X}", sound.id);
+    let pcm = awc.decode_sound(index).map_err(|e| OacError::Sound { id: sound.id, message: e.to_string() })?;
+    let wave = format!("{stem}/{name}.wav");
+    files.push(ExportedFile { path: wave.clone(), data: pcm.to_wav() });
+    let anim_clip = awc.chunk(stream, CHUNK_ANIMATION).map(|c| {
+        let path = format!("{stem}/{name}.yclip");
+        files.push(ExportedFile { path: path.clone(), data: awc.data[c.offset..c.offset + c.size].to_vec() });
+        path
+    });
+    Ok(WaveTrack {
+        name,
+        id: sound.id,
+        codec: sound.codec,
+        playback,
+        wave: Some(wave),
+        anim_clip,
+        ignored: Vec::new(),
+        line: 0,
+    })
+}
+
+/// The openFormats files of a GTA V container: a mono 16-bit WAV per sound at its own rate (and a `.yclip` for
+/// its facial animation) in the folder `stem`, and last `stem.oac`. Sounds are named by their id: the container
+/// does not hold their names. Markers are not written; importing the `.oac` leaves the container's in place.
+pub fn export_awc(awc: &Awc, stem: &str) -> Result<Vec<ExportedFile>, OacError> {
+    if awc.stream_format.is_some() {
+        return Err(OacError::StreamExport);
+    }
+    if awc.sounds.is_empty() {
+        return Err(OacError::Empty);
+    }
+    let mut files = Vec::new();
+    let tracks =
+        (0..awc.sounds.len()).map(|i| export_sound(awc, i, stem, &mut files)).collect::<Result<Vec<_>, _>>()?;
+    let text = write_oac(&Oac { version: VERSION.to_owned(), in_order: stored_in_order(awc), tracks })?;
+    files.push(ExportedFile { path: format!("{stem}.oac"), data: text.into_bytes() });
+    Ok(files)
 }
 
 #[cfg(test)]

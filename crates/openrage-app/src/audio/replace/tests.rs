@@ -213,3 +213,22 @@ fn a_missing_wav_a_stereo_wav_and_a_path_outside_are_refused() {
     let err = replace_with_oac(&awc, "x.awc", &outside.oac()).unwrap_err();
     assert_eq!(err.to_string(), "../secret.wav is not a path next to the .oac");
 }
+
+#[test]
+fn an_exported_container_imports_onto_itself_unchanged() {
+    let awc = container(&[(0x10, &[1, 2, 3], 8000), (siren(), &[4, 5], 22050)]);
+    let dir = OacDir::new("roundtrip", "", &[]);
+    let files = crate::audio::export_oac(&awc, "bank.awc").unwrap();
+    let main = crate::openformats::write_files(&dir.0, &files).unwrap();
+    assert_eq!(main, dir.oac());
+    let out = replace_with_oac(&awc, "bank.awc", &main).unwrap();
+    let back = Awc::parse(out.data, None).unwrap();
+    for i in 0..2 {
+        let id = awc.sounds[i].id;
+        let at = back.sounds.iter().position(|s| s.id == id).unwrap();
+        assert_eq!(back.decode_sound(at).unwrap().samples, awc.decode_sound(i).unwrap().samples);
+        assert_eq!((back.sounds[at].sample_rate, back.sounds[at].codec), (awc.sounds[i].sample_rate, Codec::Pcm16));
+        assert_eq!(back.playback(at), awc.playback(i));
+    }
+    assert!(out.notes.is_empty());
+}
