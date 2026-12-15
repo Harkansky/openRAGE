@@ -1,0 +1,234 @@
+use super::*;
+use rage_formats::awc::{CHUNK_DATA, CHUNK_FORMAT};
+
+/// A GTA V container of PCM sounds (id, samples, rate).
+fn container(sounds: &[(u32, &[i16], u16)]) -> Awc {
+    let head = 16 + sounds.len() * 4 + sounds.len() * 2 * 8;
+    let mut table = Vec::new();
+    let mut body = Vec::new();
+    let mut words = Vec::new();
+    for (id, samples, rate) in sounds {
+        words.extend_from_slice(&(id | 2 << 29).to_le_bytes());
+        let mut format = vec![0u8; 20];
+        format[0..4].copy_from_slice(&(samples.len() as u32).to_le_bytes());
+        format[8..10].copy_from_slice(&rate.to_le_bytes());
+        let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        for (kind, bytes) in [(CHUNK_FORMAT, format), (CHUNK_DATA, data)] {
+            let at = head + body.len();
+            table.extend_from_slice(&(((kind as u64) << 56) | ((bytes.len() as u64) << 28) | at as u64).to_le_bytes());
+            body.extend_from_slice(&bytes);
+        }
+    }
+    let mut out = b"ADAT".to_vec();
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&0xFF00u16.to_le_bytes());
+    out.extend_from_slice(&(sounds.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(head as u32).to_le_bytes());
+    out.extend(words);
+    out.extend(table);
+    out.extend(body);
+    Awc::parse(out, None).unwrap()
+}
+
+fn wav(name: &str, channels: u16, rate: u32, samples: &[i16]) -> (String, Vec<u8>) {
+    (name.to_owned(), Pcm { sample_rate: rate, channels, samples: samples.to_vec() }.to_wav())
+}
+
+fn siren() -> u32 {
+    rage_core::hash::joaat("siren_loop") & 0x1FFF_FFFF
+}
+
+#[test]
+fn a_single_sound_takes_any_wav_and_reads_back() {
+    let awc = container(&[(0x1234, &[1, 2, 3], 22050)]);
+    let out = replace_with_wavs(&awc, "x.awc", &[wav("my new sound.wav", 1, 44100, &[7, 8, 9, 10])], None).unwrap();
+    let back = Awc::parse(out.data, None).unwrap();
+    assert_eq!(back.decode_sound(0).unwrap().samples, [7, 8, 9, 10]);
+    assert_eq!(back.sounds[0].sample_rate, 44100);
+    assert_eq!(out.changes[0].describe(), "00001234 ← my new sound.wav: 0.0 s → 0.0 s, 22050 Hz → 44100 Hz, PCM");
+}
+
+#[test]
+fn wavs_go_to_the_sounds_they_are_named_after() {
+    let awc = container(&[(0x0abc_def0, &[1], 8000), (siren(), &[2], 8000), (0x77, &[3], 8000)]);
+    let wavs = [
+        wav("SIREN_LOOP.wav", 1, 8000, &[20]),
+        wav("vehicles_0abcdef0.wav", 1, 8000, &[10]),
+        wav("0x00000077.wav", 1, 8000, &[30]),
+    ];
+    let out = replace_with_wavs(&awc, "x.awc", &wavs, None).unwrap();
+    let back = Awc::parse(out.data, None).unwrap();
+    let decoded: Vec<i16> = (0..3).map(|i| back.decode_sound(i).unwrap().samples[0]).collect();
+    assert_eq!(decoded, [10, 20, 30]);
+    assert_eq!(out.changes.iter().map(|c| c.id).collect::<Vec<_>>(), [siren(), 0x0abc_def0, 0x77]);
+}
+
+#[test]
+fn an_unnamed_wav_goes_to_the_selected_sound() {
+    let awc = container(&[(0x10, &[1], 8000), (0x20, &[2], 8000)]);
+    let out = replace_with_wavs(&awc, "x.awc", &[wav("new.wav", 1, 8000, &[5])], Some(0x20)).unwrap();
+    assert_eq!(out.changes[0].id, 0x20);
+    let err = replace_with_wavs(&awc, "x.awc", &[wav("new.wav", 1, 8000, &[5])], None).unwrap_err();
+    assert!(err.to_string().contains("new.wav is not named after a sound of x.awc"), "{err}");
+}
+
+#[test]
+fn stereo_wavs_are_refused() {
+    let awc = container(&[(0x10, &[1], 8000)]);
+    let err = replace_with_wavs(&awc, "x.awc", &[wav("a.wav", 2, 8000, &[1, 2])], None).unwrap_err();
+    assert_eq!(err.to_string(), "a.wav has 2 channels; GTA V's sounds are mono: save it as mono (1 channel)");
+}
+
+#[test]
+fn two_wavs_for_one_sound_are_refused() {
+    let awc = container(&[(0x10, &[1], 8000), (0x20, &[2], 8000)]);
+    let wavs = [wav("00000010.wav", 1, 8000, &[1]), wav("x_00000010.wav", 1, 8000, &[2])];
+    let err = replace_with_wavs(&awc, "x.awc", &wavs, None).unwrap_err();
+    assert_eq!(err.to_string(), "00000010.wav and x_00000010.wav would both replace sound 00000010");
+}
+
+#[test]
+fn a_file_that_is_no_wav_is_named_in_the_error() {
+    let awc = container(&[(0x10, &[1], 8000)]);
+    let err = replace_with_wavs(&awc, "x.awc", &[("a.wav".into(), b"nope".to_vec())], None).unwrap_err();
+    assert_eq!(format!("{err:#}"), "cannot read a.wav: not a WAV file");
+}
+
+/// A folder with an `.oac` (`text`) and the files (relative path, content) next to it; removed when dropped.
+struct OacDir(std::path::PathBuf);
+
+impl OacDir {
+    fn new(name: &str, text: &str, files: &[(&str, Vec<u8>)]) -> Self {
+        // Under the build folder, like the other tests' scratch folders.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp/openrage-app-tests")
+            .join(format!("oac-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (rel, data) in files {
+            let path = dir.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        }
+        std::fs::write(dir.join("bank.oac"), text).unwrap();
+        Self(dir)
+    }
+
+    fn oac(&self) -> std::path::PathBuf {
+        self.0.join("bank.oac")
+    }
+}
+
+impl Drop for OacDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An `.oac` in OpenIV's layout with the given tracks (name, compression, headroom, wave, clip).
+fn oac_text(in_order: bool, tracks: &[(&str, &str, i16, &str, &str)]) -> String {
+    let mut t = format!(
+        "Version 1 11\r\n{{\r\n\tIsStream False\r\n\tDescriptorsInOrder {}\r\n\tEntries\r\n\t{{\r\n",
+        if in_order { "True" } else { "False" }
+    );
+    for (name, codec, headroom, wave, clip) in tracks {
+        t += &format!(
+            "\t\tWaveTrack {name}\r\n\t\t{{\r\n\t\t\tCompression {codec}\r\n\t\t\tHeadroom {headroom}\r\n\t\t\tLoopPoint -1\r\n\
+             \t\t\tLoopBegin 0\r\n\t\t\tLoopEnd 0\r\n\t\t\tPlayBegin 0\r\n\t\t\tPlayEnd 0\r\n\t\t\tWave {wave}\r\n\
+             \t\t\tAnimClip {clip}\r\n\t\t\tEvents null\r\n\t\t}}\r\n"
+        );
+    }
+    t + "\t}\r\n}\r\n"
+}
+
+fn wav_bytes(rate: u32, samples: &[i16]) -> Vec<u8> {
+    Pcm { sample_rate: rate, channels: 1, samples: samples.to_vec() }.to_wav()
+}
+
+#[test]
+fn an_oac_replaces_its_tracks_with_their_fields_and_adds_new_ones() {
+    let awc = container(&[(0x10, &[1], 8000), (siren(), &[2], 8000), (0x77, &[3], 8000)]);
+    let text = oac_text(
+        false,
+        &[
+            ("0x00000010", "PCM", 69, "bank\\0x00000010.wav", "null"),
+            ("SIREN_LOOP", "ADPCM", -101, "bank\\SIREN_LOOP.wav", "bank\\SIREN_LOOP.yclip"),
+            ("0x00000005", "PCM", 0, "bank\\new.wav", "null"),
+        ],
+    );
+    let dir = OacDir::new(
+        "replace",
+        &text,
+        &[
+            ("bank/0x00000010.wav", wav_bytes(48000, &[10, 11, 12])),
+            ("bank/SIREN_LOOP.wav", wav_bytes(24000, &[500; 300])),
+            ("bank/SIREN_LOOP.yclip", b"RSC7 clip".to_vec()),
+            ("bank/new.wav", wav_bytes(22050, &[9])),
+        ],
+    );
+    let out = replace_with_oac(&awc, "x.awc", &dir.oac()).unwrap();
+    let back = Awc::parse(out.data, None).unwrap();
+    // DescriptorsInOrder False: by id.
+    let ids: Vec<u32> = back.streams.iter().map(|(id, _)| *id).collect();
+    let mut sorted = vec![0x05, 0x10, 0x77, siren()];
+    sorted.sort();
+    assert_eq!(ids, sorted);
+    let at = |id: u32| back.sounds.iter().position(|s| s.id == id).unwrap();
+    assert_eq!(back.decode_sound(at(0x10)).unwrap().samples, [10, 11, 12]);
+    assert_eq!(back.decode_sound(at(0x77)).unwrap().samples, [3], "not in the .oac: stays");
+    assert_eq!(back.sounds[at(siren())].codec, Codec::Adpcm);
+    let stream = back.streams.iter().position(|(id, _)| *id == siren()).unwrap();
+    let format = back.chunk(stream, rage_formats::awc::CHUNK_FORMAT).unwrap();
+    assert_eq!(&back.data[format.offset + 10..format.offset + 12], &(-101i16).to_le_bytes());
+    let clip = back.chunk(stream, rage_formats::awc::CHUNK_ANIMATION).unwrap();
+    assert_eq!(&back.data[clip.offset..clip.offset + clip.size], b"RSC7 clip");
+    assert_eq!(out.changes.len(), 3);
+    assert_eq!(out.changes[2].describe(), "00000005 ← bank/new.wav: new, 0.0 s, 22050 Hz, PCM");
+    assert_eq!(out.notes, ["1 sounds of x.awc are not in bank.oac and stay as they are"]);
+}
+
+#[test]
+fn descriptors_in_order_keep_the_oac_order() {
+    let awc = container(&[(0x10, &[1], 8000), (0x20, &[2], 8000)]);
+    let text = oac_text(true, &[("0x20", "PCM", 0, "b.wav", "null"), ("0x10", "PCM", 0, "a.wav", "null")]);
+    let dir = OacDir::new("order", &text, &[("a.wav", wav_bytes(8000, &[1])), ("b.wav", wav_bytes(8000, &[2]))]);
+    let back = Awc::parse(replace_with_oac(&awc, "x.awc", &dir.oac()).unwrap().data, None).unwrap();
+    assert_eq!(back.streams.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [0x20, 0x10]);
+}
+
+#[test]
+fn a_missing_wav_a_stereo_wav_and_a_path_outside_are_refused() {
+    let awc = container(&[(0x10, &[1], 8000)]);
+    let missing = OacDir::new("missing", &oac_text(false, &[("0x10", "PCM", 0, "bank\\gone.wav", "null")]), &[]);
+    let err = replace_with_oac(&awc, "x.awc", &missing.oac()).unwrap_err();
+    assert_eq!(err.to_string(), "the WAV bank/gone.wav of track 0x10 (line 7) is missing");
+    let stereo = OacDir::new(
+        "stereo",
+        &oac_text(false, &[("0x10", "PCM", 0, "s.wav", "null")]),
+        &[("s.wav", Pcm { sample_rate: 8000, channels: 2, samples: vec![0; 4] }.to_wav())],
+    );
+    let err = replace_with_oac(&awc, "x.awc", &stereo.oac()).unwrap_err();
+    assert_eq!(err.to_string(), "s.wav has 2 channels; GTA V's sounds are mono: save it as mono (1 channel)");
+    let outside = OacDir::new("outside", &oac_text(false, &[("0x10", "PCM", 0, "..\\secret.wav", "null")]), &[]);
+    let err = replace_with_oac(&awc, "x.awc", &outside.oac()).unwrap_err();
+    assert_eq!(err.to_string(), "../secret.wav is not a path next to the .oac");
+}
+
+#[test]
+fn an_exported_container_imports_onto_itself_unchanged() {
+    let awc = container(&[(0x10, &[1, 2, 3], 8000), (siren(), &[4, 5], 22050)]);
+    let dir = OacDir::new("roundtrip", "", &[]);
+    let files = crate::audio::export_oac(&awc, "bank.awc").unwrap();
+    let main = crate::openformats::write_files(&dir.0, &files).unwrap();
+    assert_eq!(main, dir.oac());
+    let out = replace_with_oac(&awc, "bank.awc", &main).unwrap();
+    let back = Awc::parse(out.data, None).unwrap();
+    for i in 0..2 {
+        let id = awc.sounds[i].id;
+        let at = back.sounds.iter().position(|s| s.id == id).unwrap();
+        assert_eq!(back.decode_sound(at).unwrap().samples, awc.decode_sound(i).unwrap().samples);
+        assert_eq!((back.sounds[at].sample_rate, back.sounds[at].codec), (awc.sounds[i].sample_rate, Codec::Pcm16));
+        assert_eq!(back.playback(at), awc.playback(i));
+    }
+    assert!(out.notes.is_empty());
+}

@@ -31,8 +31,11 @@ pub(crate) fn cmd_export_openformats(
     out: &Path,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let (res, _) = read_game_file(game_dir, vpath, keys)?;
-    let files = ofs::export(&res, file_name(vpath))?;
+    let files = if openrage_app::audio::is_audio(vpath) {
+        openrage_app::audio::export_oac(&openrage_app::audio::load(game_dir, keys, vpath)?, file_name(vpath))?
+    } else {
+        ofs::export(&read_game_file(game_dir, vpath, keys)?.0, file_name(vpath))?
+    };
     let main = ofs::write_files(out, &files)?;
     let bytes: usize = files.iter().map(|f| f.data.len()).sum();
     outln!("Exported {} files ({}) to {}", files.len(), human(bytes as u64), out.display());

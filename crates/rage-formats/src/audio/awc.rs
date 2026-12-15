@@ -39,6 +39,9 @@ pub type Decrypt<'a> = &'a dyn Fn(&mut [u8]);
 type StreamBlocks<'a> = Vec<Vec<(&'a [u8], usize, usize)>>;
 
 mod stream;
+mod write;
+
+pub use write::{ADPCM_BLOCK_SAMPLES, Anim, NewSound, Order, Playback, WriteError, codec_for, encode_adpcm};
 
 pub const CHUNK_DATA: u8 = 0x55;
 pub const CHUNK_FORMAT: u8 = 0xFA;
@@ -46,6 +49,8 @@ pub const CHUNK_STREAM_FORMAT: u8 = 0x48;
 pub const CHUNK_SEEK_TABLE: u8 = 0xA3;
 pub const CHUNK_MARKERS: u8 = 0xBD;
 pub const CHUNK_PEAK: u8 = 0x36;
+/// A sound's facial animation: a clip resource, as in a `.yclip` file.
+pub const CHUNK_ANIMATION: u8 = 0x5C;
 /// RDR2: a sound's format, with the Vorbis headers.
 pub const CHUNK_FORMAT_RDR2: u8 = 0x76;
 /// RDR2: a stream channel's Vorbis headers.

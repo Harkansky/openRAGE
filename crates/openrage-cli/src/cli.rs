@@ -365,9 +365,10 @@ pub(crate) enum Command {
         #[arg(long, value_name = "OBJ")]
         collision: Option<PathBuf>,
     },
-    /// Export a model or texture dictionary as OpenIV openFormats text files: .ydr → .odr,
-    /// .yft → .oft, .ydd → .odd, .ytd → .otd, with meshes (.mesh), skeletons (.skel) and
-    /// textures (.otx + .dds) in a folder named after the file.
+    /// Export a model, texture dictionary or GTA V audio container as OpenIV openFormats text
+    /// files: .ydr → .odr, .yft → .oft, .ydd → .odd, .ytd → .otd, .awc → .oac, with meshes
+    /// (.mesh), skeletons (.skel), textures (.otx + .dds) or sounds (.wav, .yclip) in a folder
+    /// named after the file.
     ExportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,
