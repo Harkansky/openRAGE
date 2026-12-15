@@ -112,22 +112,32 @@ fn check_template(template: &Resource) -> Result<(), ResourceError> {
     Ok(())
 }
 
+/// The geometries of the model at `model`, with their shaders.
+fn model_geometries(template: &Resource, model: u64, out: &mut Vec<TemplateGeometry>) -> Result<(), ResourceError> {
+    let (geometries, mapping) = (template.u64(model + 0x08)?, template.u64(model + 0x20)?);
+    for g in 0..u64::from(template.u16(model + 0x10)?) {
+        let shader = if mapping != 0 { template.u16(mapping + g * 2)? } else { 0 };
+        out.push(TemplateGeometry { model, geometry: template.u64(geometries + g * 8)?, shader });
+    }
+    Ok(())
+}
+
+/// The geometries of the models in the list at `list`.
+fn list_geometries(template: &Resource, list: u64, out: &mut Vec<TemplateGeometry>) -> Result<(), ResourceError> {
+    let models = template.u64(list)?;
+    for m in 0..u64::from(template.u16(list + 8)?) {
+        model_geometries(template, template.u64(models + m * 8)?, out)?;
+    }
+    Ok(())
+}
+
 /// Every geometry of the template's detail levels, the most detailed first.
 fn template_geometries(template: &Resource) -> Result<Vec<TemplateGeometry>, ResourceError> {
     let mut out = Vec::new();
     for lod in 0..4 {
         let list = template.u64(SYS + 0x50 + lod * 8)?;
-        if list == 0 {
-            continue;
-        }
-        let models = template.u64(list)?;
-        for m in 0..u64::from(template.u16(list + 8)?) {
-            let model = template.u64(models + m * 8)?;
-            let (geometries, mapping) = (template.u64(model + 0x08)?, template.u64(model + 0x20)?);
-            for g in 0..u64::from(template.u16(model + 0x10)?) {
-                let shader = if mapping != 0 { template.u16(mapping + g * 2)? } else { 0 };
-                out.push(TemplateGeometry { model, geometry: template.u64(geometries + g * 8)?, shader });
-            }
+        if list != 0 {
+            list_geometries(template, list, &mut out)?;
         }
     }
     if out.is_empty() {
@@ -163,30 +173,48 @@ fn read_slots(template: &Resource, vb: u64) -> Result<Vec<Slot>, ResourceError> 
     Ok(slots)
 }
 
+/// `mesh` must be triangles of its vertices.
+fn check_shape(what: &str, m: &NewMesh) -> Result<(), ResourceError> {
+    let n = m.positions.len();
+    if n == 0 || m.indices.is_empty() {
+        return Err(bad(format!("{what} has no triangles")));
+    }
+    if n > super::MAX_VERTICES {
+        return Err(bad(format!("{what} has {n} vertices, at most {} fit one geometry", super::MAX_VERTICES)));
+    }
+    if !m.indices.len().is_multiple_of(3) || m.indices.iter().any(|&k| k as usize >= n) {
+        return Err(bad(format!("{what} has indices that are not triangles of its vertices")));
+    }
+    Ok(())
+}
+
+/// Normals, UVs and colours are there for every vertex or not at all.
+fn check_attributes(what: &str, m: &NewMesh) -> Result<(), ResourceError> {
+    let n = m.positions.len();
+    for (name, len) in [("normals", m.normals.len()), ("uvs", m.uvs.len()), ("colours", m.colors.len())] {
+        if len != 0 && len != n {
+            return Err(bad(format!("{what} has {len} {name} for {n} vertices")));
+        }
+    }
+    Ok(())
+}
+
+fn check_mesh(i: usize, m: &NewMesh, usable: &[u16]) -> Result<(), ResourceError> {
+    let what = format!("mesh {i}");
+    check_shape(&what, m)?;
+    check_attributes(&what, m)?;
+    if !usable.contains(&m.shader) {
+        return Err(bad(format!("{what} uses shader {}; the template's geometries use {usable:?}", m.shader)));
+    }
+    Ok(())
+}
+
 fn check_meshes(meshes: &[NewMesh], usable: &[u16]) -> Result<(), ResourceError> {
     if meshes.is_empty() {
         return Err(bad("no meshes to write"));
     }
     for (i, m) in meshes.iter().enumerate() {
-        let n = m.positions.len();
-        let what = format!("mesh {i}");
-        if n == 0 || m.indices.is_empty() {
-            return Err(bad(format!("{what} has no triangles")));
-        }
-        if n > super::MAX_VERTICES {
-            return Err(bad(format!("{what} has {n} vertices, at most {} fit one geometry", super::MAX_VERTICES)));
-        }
-        if !m.indices.len().is_multiple_of(3) || m.indices.iter().any(|&k| k as usize >= n) {
-            return Err(bad(format!("{what} has indices that are not triangles of its vertices")));
-        }
-        for (name, len) in [("normals", m.normals.len()), ("uvs", m.uvs.len()), ("colours", m.colors.len())] {
-            if len != 0 && len != n {
-                return Err(bad(format!("{what} has {len} {name} for {n} vertices")));
-            }
-        }
-        if !usable.contains(&m.shader) {
-            return Err(bad(format!("{what} uses shader {}; the template's geometries use {usable:?}", m.shader)));
-        }
+        check_mesh(i, m, usable)?;
     }
     Ok(())
 }
@@ -273,6 +301,61 @@ fn add_copy(out: &mut Appender, template: &Resource, at: u64, len: usize) -> Res
     if at == 0 { Ok(0) } else { Ok(out.add(&copy(template, at, len)?)) }
 }
 
+/// The size of one vertex of the template's buffer at `vb`, which `slots` must add up to.
+fn vertex_stride(template: &Resource, vb: u64, slots: &[Slot]) -> Result<usize, ResourceError> {
+    let stride: usize = slots.iter().map(|s| s.size).sum();
+    if stride == 0 || stride != template.u32(vb + 0x0C)? as usize {
+        return Err(bad("the template's vertex buffer does not match its declaration"));
+    }
+    Ok(stride)
+}
+
+/// The declaration of the template's buffer at `vb`, with the offsets of the new streams.
+fn write_declaration(
+    out: &mut Appender,
+    template: &Resource,
+    vb: u64,
+    offsets: &[u32; SLOTS],
+    (vertices, stride): (usize, usize),
+) -> Result<u64, ResourceError> {
+    let mut declaration = copy(template, template.u64(vb + 0x38)?, DECLARATION_SIZE)?;
+    for (slot, offset) in offsets.iter().enumerate() {
+        put_u32(&mut declaration, slot * 4, *offset);
+    }
+    put_u64(&mut declaration, SUMMARY_AT, ((vertices as u64 * 4) << 8) | ((stride as u64 / 4) << 4) | 1);
+    Ok(out.add(&declaration))
+}
+
+/// The bytes of the vertex buffer for `n` vertices at `data` (in the appended data), after the template's at `vb`.
+fn write_vertex_buffer(
+    out: &mut Appender,
+    template: &Resource,
+    vb: u64,
+    (n, data, declaration): (usize, u64, u64),
+) -> Result<Vec<u8>, ResourceError> {
+    let mut buffer = copy(template, vb, BUFFER_SIZE)?;
+    put_u32(&mut buffer, 0x08, n as u32);
+    put_u64(&mut buffer, 0x18, data);
+    put_u64(&mut buffer, 0x30, add_copy(out, template, template.u64(vb + 0x30)?, BUFFER_OBJECT_SIZE)?);
+    put_u64(&mut buffer, 0x38, declaration);
+    Ok(buffer)
+}
+
+/// The bytes of the index buffer for `count` indices at `data` (in the appended data), after the template's at `ib`.
+fn write_index_buffer(
+    out: &mut Appender,
+    template: &Resource,
+    ib: u64,
+    (count, data): (usize, u64),
+) -> Result<Vec<u8>, ResourceError> {
+    let mut buffer = copy(template, ib, BUFFER_SIZE)?;
+    put_u32(&mut buffer, 0x08, count as u32);
+    put_u32(&mut buffer, 0x0C, 2);
+    put_u64(&mut buffer, 0x18, data);
+    put_u64(&mut buffer, 0x30, add_copy(out, template, template.u64(ib + 0x30)?, BUFFER_OBJECT_SIZE)?);
+    Ok(buffer)
+}
+
 /// The geometry for `mesh`, made from the template's `source`.
 fn write_geometry(
     out: &mut Appender,
@@ -280,37 +363,18 @@ fn write_geometry(
     source: &TemplateGeometry,
     mesh: &NewMesh,
 ) -> Result<Written, ResourceError> {
-    let n = mesh.positions.len();
     let vb = template.u64(source.geometry + 0x08)?;
     let ib = template.u64(source.geometry + 0x10)?;
     let slots = read_slots(template, vb)?;
-    let stride: usize = slots.iter().map(|s| s.size).sum();
-    if stride == 0 || stride != template.u32(vb + 0x0C)? as usize {
-        return Err(bad("the template's vertex buffer does not match its declaration"));
-    }
+    let stride = vertex_stride(template, vb, &slots)?;
     let (data, offsets) = vertex_streams(mesh, &slots);
-    let vertices = out.add(&data);
+    let n = mesh.positions.len();
+    let data = out.add(&data);
     let index_data: Vec<u8> = mesh.indices.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect();
-    let indices = out.add(&index_data);
-
-    let mut declaration = copy(template, template.u64(vb + 0x38)?, DECLARATION_SIZE)?;
-    for (slot, offset) in offsets.iter().enumerate() {
-        put_u32(&mut declaration, slot * 4, *offset);
-    }
-    put_u64(&mut declaration, SUMMARY_AT, ((n as u64 * 4) << 8) | ((stride as u64 / 4) << 4) | 1);
-    let declaration = out.add(&declaration);
-
-    let mut vertex_buffer = copy(template, vb, BUFFER_SIZE)?;
-    put_u32(&mut vertex_buffer, 0x08, n as u32);
-    put_u64(&mut vertex_buffer, 0x18, vertices);
-    put_u64(&mut vertex_buffer, 0x30, add_copy(out, template, template.u64(vb + 0x30)?, BUFFER_OBJECT_SIZE)?);
-    put_u64(&mut vertex_buffer, 0x38, declaration);
-    let mut index_buffer = copy(template, ib, BUFFER_SIZE)?;
-    put_u32(&mut index_buffer, 0x08, mesh.indices.len() as u32);
-    put_u32(&mut index_buffer, 0x0C, 2);
-    put_u64(&mut index_buffer, 0x18, indices);
-    put_u64(&mut index_buffer, 0x30, add_copy(out, template, template.u64(ib + 0x30)?, BUFFER_OBJECT_SIZE)?);
-
+    let index_data = out.add(&index_data);
+    let declaration = write_declaration(out, template, vb, &offsets, (n, stride))?;
+    let vertex_buffer = write_vertex_buffer(out, template, vb, (n, data, declaration))?;
+    let index_buffer = write_index_buffer(out, template, ib, (mesh.indices.len(), index_data))?;
     let mut geometry = copy(template, source.geometry, GEOMETRY_SIZE)?;
     put_u64(&mut geometry, 0x08, out.add(&vertex_buffer));
     put_u64(&mut geometry, 0x10, out.add(&index_buffer));
@@ -392,6 +456,25 @@ fn set_root(system: &mut [u8], list: u64, meshes: &[NewMesh]) {
     system[0x84..0x90].fill(0);
 }
 
+/// The template geometry that uses `shader`.
+fn source_for(geometries: &[TemplateGeometry], shader: u16) -> Result<&TemplateGeometry, ResourceError> {
+    geometries.iter().find(|g| g.shader == shader).ok_or_else(|| bad("shader not in the template"))
+}
+
+/// One geometry per mesh, each from a template geometry with the same shader.
+fn write_geometries(
+    out: &mut Appender,
+    template: &Resource,
+    geometries: &[TemplateGeometry],
+    meshes: &[NewMesh],
+) -> Result<Vec<Written>, ResourceError> {
+    let mut written = Vec::new();
+    for mesh in meshes {
+        written.push(write_geometry(out, template, source_for(geometries, mesh.shader)?, mesh)?);
+    }
+    Ok(written)
+}
+
 /// A drawable with `meshes` as its geometry, built on `template` (a Red Dead
 /// Redemption 2 `.ydr`, read with [`Resource`]). Every mesh uses one of the
 /// template's shaders ([`usable_shaders_rdr2`]) and takes its vertex layout;
@@ -399,25 +482,16 @@ fn set_root(system: &mut [u8], list: u64, meshes: &[NewMesh]) {
 /// mesh has no data for repeat the template's first vertex (a skinned
 /// template binds every vertex the way its first one is).
 pub fn replace_meshes_rdr2(template: &Resource, meshes: &[NewMesh]) -> Result<Resource, ResourceError> {
-    check_template(template)?;
-    let geometries = template_geometries(template)?;
     let usable = usable_shaders_rdr2(template)?;
+    let geometries = template_geometries(template)?;
     check_meshes(meshes, &usable)?;
     let mut out = Appender { system: template.system.clone() };
-    let mut written = Vec::new();
-    for mesh in meshes {
-        let source =
-            geometries.iter().find(|g| g.shader == mesh.shader).ok_or_else(|| bad("shader not in the template"))?;
-        written.push(write_geometry(&mut out, template, source, mesh)?);
-    }
-    let first =
-        geometries.iter().find(|g| g.shader == meshes[0].shader).ok_or_else(|| bad("shader not in the template"))?;
+    let written = write_geometries(&mut out, template, &geometries, meshes)?;
+    let first = source_for(&geometries, meshes[0].shader)?;
     let list = write_model(&mut out, template, first.model, meshes, &written)?;
     set_root(&mut out.system, list, meshes);
     let mut system = out.system;
-    while !system.len().is_multiple_of(16) {
-        system.push(0);
-    }
+    system.resize(system.len().next_multiple_of(16), 0);
     Ok(Resource { version: template.version, system, graphics: template.graphics.clone() })
 }
 
