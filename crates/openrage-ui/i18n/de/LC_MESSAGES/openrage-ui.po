@@ -1069,8 +1069,8 @@ msgid "Audio as WAV…"
 msgstr "Audio als WAV…"
 
 #: crates/openrage-ui/ui/windows/main.slint:643
-msgid "Models and textures as openFormats…"
-msgstr "Modelle und Texturen als openFormats…"
+msgid "Models, textures and audio as openFormats…"
+msgstr "Modelle, Texturen und Audio als openFormats…"
 
 #: crates/openrage-ui/ui/windows/main.slint:648
 msgid "Everything that can be converted…"

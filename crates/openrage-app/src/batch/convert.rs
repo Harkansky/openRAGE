@@ -32,14 +32,18 @@ pub(super) fn convert(ctx: &Context, conversion: Conversion, path: &Path, vpath:
 }
 
 /// `name.ydr` becomes `name.odr` and a folder `name` with its meshes and textures, as OpenIV exports it (the
-/// same for `.yft`, `.ydd` and `.ytd`). Only GTA V's files have an openFormats form here.
+/// same for `.yft`, `.ydd` and `.ytd`); `name.awc` becomes `name.oac` and a folder with its sounds. Only GTA V's files have an openFormats form here.
 fn convert_openformats(ctx: &Context, path: &Path) -> Result<()> {
     if ctx.game != Game::Gta5 {
         bail!("openFormats are written for GTA V files only");
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let res = Resource::from_rsc7(&fs::read(path)?)?;
-    let files = crate::openformats::export(&res, &name)?;
+    let data = fs::read(path)?;
+    let files = if crate::audio::is_audio(&name) {
+        crate::audio::export_oac(&crate::audio::parse(data, ctx.source.keys.as_deref())?, &name)?
+    } else {
+        crate::openformats::export(&Resource::from_rsc7(&data)?, &name)?
+    };
     fs::remove_file(path)?;
     crate::openformats::write_files(path.parent().unwrap_or(Path::new(".")), &files)?;
     Ok(())

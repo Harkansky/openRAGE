@@ -114,12 +114,13 @@ pub(crate) fn offers_audio(listing: &Listing, item: &Item) -> bool {
     offers_kind(listing, item, Kind::Audio)
 }
 
-/// Whether "Export to" offers openFormats for an item: GTA V models and texture dictionaries, and folders and
-/// archives that may hold some.
+/// Whether "Export to" offers openFormats for an item: GTA V models, texture dictionaries and audio containers,
+/// and folders and archives that may hold some.
 pub(crate) fn offers_openformats(listing: &Listing, item: &Item) -> bool {
     convertible(listing, item)
         && (matches!(item.kind, ItemKind::Dir | ItemKind::Archive)
-            || openrage_app::openformats::Kind::of_game_file(&item.name).is_some())
+            || openrage_app::openformats::Kind::of_game_file(&item.name).is_some()
+            || exports::is_gta5_audio(listing, item))
 }
 
 fn offers_kind(listing: &Listing, item: &Item, kind: Kind) -> bool {

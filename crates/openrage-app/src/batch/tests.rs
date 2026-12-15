@@ -137,6 +137,7 @@ fn conversion_names_are_parsed() {
         (of.for_file("adder.yft"), of.for_file("skin.YTD")),
         (Some(Conversion::OpenFormats), Some(Conversion::OpenFormats))
     );
+    assert_eq!(of.for_file("boar_near.awc"), Some(Conversion::OpenFormats));
     assert_eq!((of.for_file("car.wdr"), of.for_file("map.ymap")), (None, None), "GTA V's files only");
     assert_eq!(Conversions::parse("all").expect("all").for_file("adder.yft"), Some(Conversion::Glb));
     let wav = Conversions::parse("wav").expect("wav");
@@ -346,6 +347,20 @@ fn an_audio_container_becomes_a_folder_of_wav_files_named_like_openiv_does() {
     assert!(wav.starts_with(b"RIFF") && wav.ends_with(&[1, 0, 0xFE, 0xFF, 3, 0, 0xFC, 0xFF]), "{wav:?}");
     assert_eq!((sum.converted, sum.unconverted), (1, 1));
     assert_eq!(sum.failures.len(), 1, "{:?}", sum.failures);
+}
+
+#[test]
+fn an_audio_container_becomes_an_oac_with_its_folder_of_wav_files() {
+    let s = Scratch::new("oac");
+    let mut w = ArchiveWriter::new();
+    w.add_file("sfx/boar_near.awc", awc_bytes(&[0x5164F6])).expect("awc");
+    w.add_file("sfx/broken.awc", b"not audio".to_vec()).expect("file");
+    fs::write(s.game().join("audio.rpf"), w.build().expect("archive")).expect("archive file");
+    let sum = s.run(&["audio.rpf/sfx"], "openformats");
+    assert_eq!(s.written(), ["sfx/boar_near/0x005164F6.wav", "sfx/boar_near.oac", "sfx/broken.awc"]);
+    let oac = rage_formats::oac::read_oac(&String::from_utf8(s.read("sfx/boar_near.oac")).expect("text")).expect("oac");
+    assert_eq!(oac.tracks[0].wave.as_deref(), Some("boar_near/0x005164F6.wav"));
+    assert_eq!((sum.converted, sum.unconverted), (1, 1));
 }
 
 #[test]

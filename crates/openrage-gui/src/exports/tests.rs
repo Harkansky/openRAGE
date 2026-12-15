@@ -33,8 +33,8 @@ fn metadata_text_tables_and_movies_have_their_format() {
 }
 
 #[test]
-fn audio_containers_export_to_wav() {
-    assert_eq!(exports("boar_near.awc", ItemKind::File), [Export::Wav]);
+fn audio_containers_export_to_openformats_and_wav() {
+    assert_eq!(exports("boar_near.awc", ItemKind::File), [Export::OpenFormats, Export::Wav]);
     assert_eq!(Export::Wav.batch(), Some("wav"));
 }
 

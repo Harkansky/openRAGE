@@ -1156,7 +1156,7 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:643
 #: crates/openrage-ui/ui/windows/main.slint:643
-msgid "Models and textures as openFormats…"
+msgid "Models, textures and audio as openFormats…"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:648

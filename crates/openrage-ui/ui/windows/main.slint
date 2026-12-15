@@ -640,7 +640,7 @@ component FileItem inherits Rectangle {
                     activated => { root.action("extract-as:wav"); }
                 }
                 if root.offer-openformats: MenuItem {
-                    title: @tr("Models and textures as openFormats…");
+                    title: @tr("Models, textures and audio as openFormats…");
                     icon: @image-url("../icons/menu/export.svg");
                     activated => { root.action("extract-as:openformats"); }
                 }
@@ -1644,7 +1644,7 @@ export component AppWindow inherits Window {
                     activated => { root.extract-as("wav"); }
                 }
                 MenuItem {
-                    title: @tr("Models and textures as openFormats…");
+                    title: @tr("Models, textures and audio as openFormats…");
                     icon: @image-url("../icons/menu/export.svg");
                     enabled: root.can-extract && !root.busy;
                     activated => { root.extract-as("openformats"); }

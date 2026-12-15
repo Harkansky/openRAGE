@@ -91,6 +91,12 @@ impl Kind {
     }
 }
 
+/// Whether a GTA V file has an openFormats counterpart, by its name: models, texture dictionaries and audio
+/// containers.
+pub fn has_openformats(name: &str) -> bool {
+    crate::openformats::Kind::of_game_file(name).is_some() || crate::audio::is_audio(name)
+}
+
 impl Conversions {
     /// The names `parse` understands, for help texts.
     pub const NAMES: &'static str = "raw, png, dds, xml, glb, wav, openformats, all";
@@ -123,7 +129,7 @@ impl Conversions {
 
     /// The conversion that applies to the file called `name`.
     pub fn for_file(self, name: &str) -> Option<Conversion> {
-        if self.openformats && crate::openformats::Kind::of_game_file(name).is_some() {
+        if self.openformats && has_openformats(name) {
             return Some(Conversion::OpenFormats);
         }
         match Kind::of(name)? {

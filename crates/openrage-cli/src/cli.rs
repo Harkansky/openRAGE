@@ -60,7 +60,7 @@ pub(crate) enum Command {
         expand_archives: bool,
         /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
         /// images), `xml` (metadata), `glb` (models as glTF with their textures), `wav` (audio
-        /// containers as WAV files), `openformats` (GTA V models and texture dictionaries as OpenIV's text
+        /// containers as WAV files), `openformats` (GTA V models, texture dictionaries and audio as OpenIV's text
         /// files), `all` (png, xml, glb and wav). Other files are written as they are.
         #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
         format: String,

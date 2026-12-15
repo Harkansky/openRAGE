@@ -153,6 +153,7 @@ fn models_are_offered_as_gltf() {
         offers_audio(&l, &item("boar_near.awc", ItemKind::File)) && !offers_audio(&l, &item("a.ytd", ItemKind::File))
     );
     assert!(offers_openformats(&l, &item("adder.yft", ItemKind::Resource)));
+    assert!(offers_openformats(&l, &item("boar_near.awc", ItemKind::File)));
     assert!(!offers_openformats(&l, &item("car.wdr", ItemKind::Resource)), "GTA IV models have no openFormats here");
     let removed = Item { mark: Some(Mark::Removed), ..item("adder.yft", ItemKind::Resource) };
     assert!(!offers_models(&l, &removed));

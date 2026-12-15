@@ -70,7 +70,7 @@ pub(crate) fn of(listing: &Listing, item: &Item) -> Vec<Export> {
     if !has_exports(listing, item) {
         return Vec::new();
     }
-    ALL.into_iter().filter(|e| e.applies(item)).collect()
+    ALL.into_iter().filter(|e| e.applies(listing, item)).collect()
 }
 
 /// Whether a row can have exports of its own at all.
@@ -81,11 +81,11 @@ fn has_exports(listing: &Listing, item: &Item) -> bool {
 
 impl Export {
     /// Whether a file (one that can have exports) can be exported to this format.
-    fn applies(self, item: &Item) -> bool {
+    fn applies(self, listing: &Listing, item: &Item) -> bool {
         match self {
             Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
-            Self::OpenFormats => has_openformats(item),
+            Self::OpenFormats => has_openformats(listing, item),
             Self::Xml => is_meta_file(item),
             Self::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
             Self::Swf => item.name.to_ascii_lowercase().ends_with(".gfx"),
@@ -94,9 +94,16 @@ impl Export {
     }
 }
 
-/// A GTA V model or texture dictionary, which OpenIV's openFormats describe.
-fn has_openformats(item: &Item) -> bool {
-    item.kind == ItemKind::Resource && openrage_app::openformats::Kind::of_game_file(&item.name).is_some()
+/// A GTA V model, texture dictionary or audio container, which OpenIV's openFormats describe.
+fn has_openformats(listing: &Listing, item: &Item) -> bool {
+    (item.kind == ItemKind::Resource && openrage_app::openformats::Kind::of_game_file(&item.name).is_some())
+        || is_gta5_audio(listing, item)
+}
+
+/// An audio container of GTA V: RDR2's and GTA VI's have the same extension, but no openFormats form.
+pub(crate) fn is_gta5_audio(listing: &Listing, item: &Item) -> bool {
+    let other_game = matches!(listing.location, Location::Rpf8(..) | Location::Rpf9(..));
+    !other_game && Kind::of(&item.name) == Some(Kind::Audio)
 }
 
 /// The actions of [`of`], for the row of the list.
