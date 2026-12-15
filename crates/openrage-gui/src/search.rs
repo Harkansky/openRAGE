@@ -203,8 +203,10 @@ pub(crate) fn search_then(
         return false;
     };
     let generation = counter.fetch_add(1, Ordering::SeqCst) + 1;
+    let loading = loading::work(ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
+        let _loading = loading;
         let started = Instant::now();
         let found = index_path(&game_dir)
             .ok_or_else(|| "no cache directory".to_owned())

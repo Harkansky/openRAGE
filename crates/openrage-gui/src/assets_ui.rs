@@ -441,9 +441,11 @@ fn open_3d(ui: &AppWindow) {
     let Some(v) = selected_asset().filter(|v| v.model_path.is_some()) else { return };
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     ui.set_status(format!("Opening {} …", v.name).into());
+    let loading = crate::loading::work(ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = load(&game_dir, keys, &v);
+        drop(loading);
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
             Ok(preview) => show_in_3d(&ui, &v, preview),
             Err(e) => crate::show_error(&ui, format!("Cannot open {}: {e:#}", v.name)),

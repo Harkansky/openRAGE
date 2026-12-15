@@ -100,17 +100,37 @@ export component FormatIcon inherits Rectangle {
 
 // Busy indicator: a ring with an arc that circles at a steady pace (endless), or fills with `progress` (0..1).
 // Used instead of the standard one, whose arc grows and shrinks while it turns and jumps back at its shortest.
+// It shows only after `delay`, so a task that is done at once does not flash it. With
+// Theme.reduce-motion the endless arc stands still and pulses instead of circling.
 export component Spinner inherits Rectangle {
     in property <float> progress;
     in property <bool> indeterminate;
+    // How long it stays hidden after it appears (0ms: at once).
+    in property <duration> delay: 200ms;
+    // What a screen reader says it is.
+    in property <string> label: @tr("Loading…");
     preferred-width: 24px;
     preferred-height: 24px;
     accessible-role: progress-indicator;
+    accessible-label: root.label;
     accessible-value: root.indeterminate ? "" : round(root.progress * 100) + "%";
+    property <bool> shown: root.delay <= 0ms;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Theme.motion-fast; }
+    Timer {
+        interval: max(root.delay, 1ms);
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     property <length> side: min(root.width, root.height);
+    property <bool> still: Theme.reduce-motion;
     // Where the arc starts and how much of the ring it covers, in turns.
-    property <float> start: root.indeterminate ? mod(animation-tick(), 900ms) / 900ms : 0;
+    property <float> start: root.indeterminate && !root.still ? mod(animation-tick(), 900ms) / 900ms : 0;
     property <float> span: root.indeterminate ? 0.28 : clamp(root.progress, 0, 0.9999);
+    // Reduced motion: the standing arc fades between half and full strength.
+    property <float> pulse: root.indeterminate && root.still && root.shown
+        ? 0.75 + 0.25 * cos(mod(animation-tick(), 1600ms) / 1600ms * 360deg)
+        : 1;
     Path {
         x: (root.width - root.side) / 2;
         y: (root.height - root.side) / 2;
@@ -133,6 +153,7 @@ export component Spinner inherits Rectangle {
         viewbox-height: 100;
         stroke: Theme.accent;
         stroke-width: max(2px, root.side / 9);
+        opacity: root.pulse;
         MoveTo {
             x: 50 + 44 * sin(root.start * 360deg);
             y: 50 - 44 * cos(root.start * 360deg);
@@ -144,6 +165,44 @@ export component Spinner inherits Rectangle {
             y: 50 - 44 * cos((root.start + root.span) * 360deg);
             sweep: true;
             large-arc: root.span > 0.5;
+        }
+    }
+}
+
+// Covers a list or a pane while what it is going to show loads: a faint veil, a spinner in the
+// middle and below it what is loading. Like the Spinner it waits `delay` before it shows. It lets
+// clicks through, so a newer choice can take the place of the one still loading.
+export component LoadingOverlay inherits Rectangle {
+    in property <string> text;
+    in property <duration> delay: 200ms;
+    property <bool> shown: root.delay <= 0ms;
+    background: root.shown ? Theme.background.with-alpha(0.6) : transparent;
+    animate background { duration: Theme.motion; }
+    Timer {
+        interval: max(root.delay, 1ms);
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+    if root.shown: VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-s;
+        padding: Theme.space-xl;
+        HorizontalLayout {
+            alignment: center;
+            Spinner {
+                width: 32px;
+                height: 32px;
+                indeterminate: true;
+                delay: 0ms;
+                label: root.text != "" ? root.text : @tr("Loading…");
+            }
+        }
+        if root.text != "": Text {
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: root.text;
+            font-size: Theme.font-small;
+            color: Theme.text-muted;
         }
     }
 }

@@ -3720,3 +3720,11 @@ msgstr ""
 #: crates/openrage-ui/ui/components/labels.slint:81
 msgid "Copy “{}”"
 msgstr ""
+
+#: crates/openrage-ui/ui/widgets.slint:111
+msgid "Loading…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3030
+msgid "Opening the game folder…"
+msgstr ""

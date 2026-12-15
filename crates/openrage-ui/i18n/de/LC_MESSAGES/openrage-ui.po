@@ -3667,3 +3667,11 @@ msgstr "„{}“ kopieren"
 
 #~ msgid "not yet available"
 #~ msgstr "noch nicht verfügbar"
+
+#: crates/openrage-ui/ui/widgets.slint:111
+msgid "Loading…"
+msgstr "Lädt …"
+
+#: crates/openrage-ui/ui/windows/main.slint:3030
+msgid "Opening the game folder…"
+msgstr "Spielordner wird geöffnet…"

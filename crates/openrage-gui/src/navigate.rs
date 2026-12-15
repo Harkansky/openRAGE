@@ -128,14 +128,14 @@ fn navigate_with(
         return;
     };
     let generation = counter.fetch_add(1, Ordering::Relaxed) + 1;
-    let done = Arc::new(AtomicBool::new(false));
-    say_opening_later(ui, path, Arc::clone(&counter), generation, Arc::clone(&done));
+    // The file list shows "Opening …" with a spinner if this takes a moment.
+    let loading = loading::begin(ui, loading::Kind::Place(browser::normalize(path)));
     let weak = ui.as_weak();
     let path = path.to_owned();
     std::thread::spawn(move || {
         let result = browser::list(&dir, &path, keys.clone(), overlay);
         let _ = weak.upgrade_in_event_loop(move |ui| {
-            done.store(true, Ordering::Relaxed);
+            let _loading = loading;
             if counter.load(Ordering::Relaxed) != generation {
                 return;
             }
@@ -144,21 +144,6 @@ fn navigate_with(
                 then(&ui);
             }
         });
-    });
-}
-
-/// Says "Opening …" if listing `path` is still not done after a moment and no newer navigation took its place.
-fn say_opening_later(ui: &AppWindow, path: &str, counter: Arc<AtomicU64>, generation: u64, done: Arc<AtomicBool>) {
-    let weak = ui.as_weak();
-    let label = browser::normalize(path);
-    let label = if label.is_empty() { "the game folder".to_owned() } else { label };
-    slint::Timer::single_shot(Duration::from_millis(150), move || {
-        if !done.load(Ordering::Relaxed)
-            && counter.load(Ordering::Relaxed) == generation
-            && let Some(ui) = weak.upgrade()
-        {
-            ui.set_status(format!("Opening {label}…").into());
-        }
     });
 }
 

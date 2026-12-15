@@ -7,7 +7,7 @@ import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, Plug
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetFile, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
-import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, LoadingOverlay, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
     name: string,
@@ -1023,6 +1023,12 @@ export component AppWindow inherits Window {
     in property <bool> busy;
     // The running task stops when asked (extraction, plugin runs); others finish.
     in property <bool> cancellable;
+    // Something is loading in the background that the window waits for (a model, an export, a search):
+    // the status bar shows a spinner.
+    in property <bool> loading;
+    // A folder or archive is being opened in the file list ("" for the game folder itself).
+    in property <bool> opening;
+    in property <string> opening-place;
     in property <bool> can-extract;
 
     // Setup overlay
@@ -2976,7 +2982,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     // Empty states
-                                    if root.files.length == 0 && root.file-groups.length == 0 && !root.busy: VerticalLayout {
+                                    if root.files.length == 0 && root.file-groups.length == 0 && !root.busy && !root.opening: VerticalLayout {
                                         alignment: center;
                                         spacing: Theme.space-xs;
                                         padding: Theme.space-xl;
@@ -3016,6 +3022,12 @@ export component AppWindow inherits Window {
                                                 clicked => { root.close-filter(); }
                                             }
                                         }
+                                    }
+                                    // A folder or archive that takes a moment to open (a nested archive is read first).
+                                    if root.opening: LoadingOverlay {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text: root.opening-place == "" ? @tr("Opening the game folder…") : @tr("Opening {}…", root.opening-place);
                                     }
                                 }
                             }
@@ -3634,7 +3646,7 @@ export component AppWindow inherits Window {
                         clicked => { root.index-resume(); }
                     }
                     }
-                    if root.busy: Spinner {
+                    if root.busy || root.loading: Spinner {
                         width: 16px;
                         indeterminate: true;
                     }
