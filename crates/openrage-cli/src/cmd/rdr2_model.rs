@@ -76,14 +76,18 @@ fn build_file(file: &[u8], written: &rage_resource::Resource) -> Result<Vec<u8>>
     Ok(bytes)
 }
 
+/// The OBJ file's meshes, one per material.
+fn read_obj(obj: &Path) -> Result<Vec<openrage_app::obj::ObjMesh>> {
+    let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
+    openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))
+}
+
 pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &ReplaceOptions) -> Result<()> {
     check_options(vpath, o)?;
     let Some(out) = o.out else { bail!("--out is needed") };
     let (file, template) = read_template(node, vpath)?;
-    let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
-    let parts = openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))?;
     let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
-    let meshes = meshes_of(&parts, &usable, o.shader);
+    let meshes = meshes_of(&read_obj(obj)?, &usable, o.shader);
     for (material, mesh) in &meshes {
         outln!(
             "material {material:<24} → shader {} ({} vertices, {} triangles)",
