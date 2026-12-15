@@ -110,6 +110,34 @@ fn resources_are_stored_with_the_type_and_flags_of_their_header() {
     assert_eq!(a.read_resource(id).unwrap().system, vec![1; sys]);
 }
 
+/// The padding field of entry `i` in a plain image, and where its high byte lies.
+fn pad_field(bytes: &[u8], i: usize) -> (u16, usize) {
+    let at = 20 + i * 16 + 14;
+    (u16::from_le_bytes([bytes[at], bytes[at + 1]]), at + 1)
+}
+
+#[test]
+fn resources_carry_the_resource_bit_and_images_without_it_are_repaired() {
+    let s = Scratch::new();
+    let path = img_path(&s);
+    let (flags, sys, gfx) = rsc5_flags_for(300, 700, 0);
+    let rsc = write_rsc5(110, flags, &vec![1; sys], &vec![2; gfx]).unwrap();
+    commit_img(&path, None, &[set("car.wft", &rsc), set("one.txt", b"abc")]).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let padding = (rsc.len().next_multiple_of(2048) - rsc.len()) as u16;
+    assert_eq!(pad_field(&bytes, 0).0, 2045, "a plain file has only its padding");
+    let (pad, high_byte) = pad_field(&bytes, 2);
+    assert_eq!(pad, 0x2000 | padding);
+
+    // As OpenRAGE 0.8 wrote it: the bit is missing. Changing another entry sets it.
+    bytes[high_byte] &= !0x20;
+    std::fs::write(&path, &bytes).unwrap();
+    commit_img(&path, None, &[ImgEdit::Rename { from: "one.txt".into(), to: "uno.txt".into() }]).unwrap();
+    let repaired = std::fs::read(&path).unwrap();
+    assert_eq!(pad_field(&repaired, 0).0, 2045);
+    assert_eq!(pad_field(&repaired, 2).0, 0x2000 | padding);
+}
+
 #[test]
 fn an_entry_of_65536_blocks_is_too_large() {
     let s = Scratch::new();
