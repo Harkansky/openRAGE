@@ -44,13 +44,16 @@ pub struct Offer {
     pub size: u64,
 }
 
-/// The newest pack of `game` in an answer of GitHub's release list (newest
-/// first): the first release that is not a draft or pre-release, whose tag
+/// The newest pack of `game` in an answer of GitHub's release list: the
+/// release published last that is not a draft or pre-release, whose tag
 /// starts with `<game>-` and that holds `<game>.zip` and `SHA256SUMS.txt`.
+/// The list's own order says nothing about two releases without a commit
+/// between them: GitHub gives both the commit's date as creation date.
 pub fn offer_from_releases(json: &str, game: &str) -> Result<Option<Offer>> {
     let value: serde_json::Value = serde_json::from_str(json).context("reading GitHub's list of releases")?;
     let list = value.as_array().context("GitHub's answer is not a list of releases")?;
-    Ok(list.iter().find_map(|r| offer_of(r, game)))
+    let offers = list.iter().rev().filter_map(|r| Some((r["published_at"].as_str(), offer_of(r, game)?)));
+    Ok(offers.max_by_key(|(published, _)| *published).map(|(_, offer)| offer))
 }
 
 /// The pack of `game` that one release offers, if it is finished and has one.

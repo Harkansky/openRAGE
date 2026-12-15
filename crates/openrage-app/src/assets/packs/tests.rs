@@ -50,6 +50,20 @@ fn the_newest_finished_release_of_the_game_is_offered() {
 }
 
 #[test]
+fn of_two_packs_of_a_day_the_one_published_last_is_offered() {
+    let published = |tag: &str, time: &str| {
+        let mut r = release(tag, false, false, &["gta5.zip", "SHA256SUMS.txt"]);
+        r["published_at"] = format!("2026-12-15T{time}Z").into();
+        r
+    };
+    let (first, second) = (published("gta5-2026.12.15", "22:52:51"), published("gta5-2026.12.15-2", "23:40:00"));
+    for list in [[&first, &second], [&second, &first]] {
+        let json = serde_json::json!(list).to_string();
+        assert_eq!(offer_from_releases(&json, "gta5").unwrap().unwrap().tag, "gta5-2026.12.15-2");
+    }
+}
+
+#[test]
 fn a_game_name_that_only_starts_the_same_is_another_game() {
     let json =
         serde_json::json!([release("gta5x-2026.12.14", false, false, &["gta5.zip", "SHA256SUMS.txt"])]).to_string();
