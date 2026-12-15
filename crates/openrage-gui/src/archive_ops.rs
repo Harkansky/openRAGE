@@ -353,15 +353,25 @@ pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
         ui.set_status("Open a folder inside an archive to import files.".into());
         return;
     };
+    if let Some(files) = dropped {
+        return import_files(ui, dir, files);
+    }
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let files = match dropped {
-            Some(f) => f,
-            None => match rfd::FileDialog::new().set_title("Import files into the archive").pick_files() {
-                Some(f) => f,
-                None => return,
-            },
-        };
+        let picked = rfd::FileDialog::new().set_title("Import files into the archive").pick_files();
+        let Some(files) = picked else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| import_files(&ui, dir, files));
+    });
+}
+
+/// Imports `files` into the archive folder `dir`; audio for a container is converted instead (see
+/// [`audio_replace_ui`]).
+fn import_files(ui: &AppWindow, dir: String, files: Vec<PathBuf>) {
+    if audio_replace_ui::dropped(ui, &drop_ui::collect(&files).files) {
+        return;
+    }
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
         let mut ops = Vec::new();
         let mut problems = Vec::new();
         for f in files.iter().filter(|f| f.is_file()) {

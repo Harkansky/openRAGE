@@ -315,6 +315,11 @@ pub(crate) fn game_kind(game_dir: &Path) -> GameKind {
 /// Files dropped on the file list (from the `DropArea` or from another application): asks where to copy them.
 pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     let Some(game_dir) = game_dir() else { return ui.set_status("Open a game first.".into()) };
+    let dropped = collect(&paths);
+    // Before the place: an opened audio container takes sounds, though it is no folder.
+    if audio_replace_ui::dropped(ui, &dropped.files) {
+        return;
+    }
     let overlay = overlay_name();
     let place = with_app(|a| a.listing.as_ref().map(|l| place_of(l, overlay)));
     let place = match place {
@@ -322,12 +327,8 @@ pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
         Some(Err(reason)) => return ui.set_status(reason.into()),
         None => return,
     };
-    let dropped = collect(&paths);
     if dropped.files.is_empty() {
         return ui.set_status("Nothing to copy: only files and folders (with files in them) can be dropped.".into());
-    }
-    if audio_replace_ui::dropped(ui, &dropped.files) {
-        return;
     }
     let game = game_kind(&game_dir);
     let mut offer = offer(&game, &place, &mods_shown(&game_dir, &place, game.overlay));

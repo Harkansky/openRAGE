@@ -1,5 +1,5 @@
 //! WAV files or an openFormats `.oac` (OpenIV's export of a container, with its folder of WAVs) dropped on a
-//! GTA V audio container (`.awc`), or picked with Replace… on one: the container is written again with the new
+//! GTA V audio container (`.awc`) or its folder, imported there, or picked with Replace… on one: the container is written again with the new
 //! sounds, after the drop dialog has shown what changes (which sounds, their length and format). As in OpenIV,
 //! the files are not copied in themselves.
 
@@ -37,47 +37,129 @@ fn stem(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(s, _)| s)
 }
 
-/// What a drop gives sounds from, and the name a container would have to match: one `.oac` (with anything else,
-/// such as its folder), or WAV files only. `None`: an ordinary drop.
-fn source_of(files: &[LooseFile]) -> Option<(Source, Option<String>)> {
-    let top = |f: &&LooseFile| !f.rel.contains('/');
-    let oacs: Vec<&LooseFile> = files.iter().filter(top).filter(|f| replace::is_oac(&f.rel)).collect();
+/// What files give sounds from, and the name a container would have to match.
+#[derive(Debug, PartialEq, Eq)]
+struct Found {
+    source: Source,
+    name: Option<String>,
+    /// The WAVs came as a folder (one sound each, as OpenIV exports a container).
+    folder: bool,
+}
+
+/// The files next to an `.oac` that belong to it: its WAVs and facial animations.
+fn is_part(name: &str) -> bool {
+    replace::is_wav(name) || name.to_ascii_lowercase().ends_with(".yclip")
+}
+
+/// The sounds in a drop or import: one `.oac` (with its WAVs, if they came along), the folder of one, or WAV files
+/// only. `Ok(None)`: ordinary files. `Err`: an `.oac` that cannot be used, and why (it is never copied as it is).
+fn source_of(files: &[LooseFile]) -> Result<Option<Found>, String> {
+    let oacs: Vec<&LooseFile> = files.iter().filter(|f| replace::is_oac(&f.rel)).collect();
     match oacs.as_slice() {
-        [one] => return Some((Source::Oac(one.source.clone()), Some(stem(&one.rel).to_owned()))),
         [] => {}
-        _ => return None,
+        [one] => {
+            if let Some(other) = files.iter().find(|f| !replace::is_oac(&f.rel) && !is_part(&f.rel)) {
+                return Err(format!(
+                    "{} is converted, not copied: import it without other files ({}).",
+                    file_name(&one.rel),
+                    other.rel
+                ));
+            }
+            return Ok(Some(oac(one.source.clone())));
+        }
+        many => return Err(format!("{} .oac files: import one at a time, each is converted.", many.len())),
     }
-    if files.is_empty() || !files.iter().all(|f| top(&f) && replace::is_wav(&f.rel)) {
-        return None;
+    if files.is_empty() || !files.iter().all(|f| is_part(&f.rel)) {
+        return Ok(None);
+    }
+    if let Some(folder) = only_folder(files) {
+        // The folder of an `.oac`: use the `.oac` next to it.
+        let beside = files[0].source.ancestors().nth(files[0].rel.split('/').count());
+        if let Some(path) = beside.and_then(|dir| vfs::find_case_insensitive(dir, &format!("{folder}.oac"))) {
+            return Ok(Some(oac(path)));
+        }
+    }
+    if !files.iter().all(|f| replace::is_wav(&f.rel)) {
+        return Ok(None);
+    }
+    let folder = only_folder(files);
+    if folder.is_none() && files.iter().any(|f| f.rel.contains('/')) {
+        return Ok(None);
     }
     let name = match files {
+        _ if folder.is_some() => folder.map(str::to_owned),
         [one] => Some(stem(&one.rel).to_owned()),
         _ => None,
     };
-    Some((Source::Wavs(files.iter().map(|f| f.source.clone()).collect()), name))
+    let source = Source::Wavs(files.iter().map(|f| f.source.clone()).collect());
+    Ok(Some(Found { source, name, folder: folder.is_some() }))
 }
 
-/// The container files dropped on `listing` give new sounds to, and from what: the opened container itself, the
-/// selected `.awc` of an archive folder, or the `.awc` named like the dropped `.oac` (or the one WAV). `None`: the
-/// files are copied as usual.
+fn file_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+fn oac(path: PathBuf) -> Found {
+    let name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+    Found { source: Source::Oac(path), name, folder: false }
+}
+
+/// The one top folder all `files` are in.
+fn only_folder(files: &[LooseFile]) -> Option<&str> {
+    let (first, _) = files.first()?.rel.split_once('/')?;
+    files.iter().all(|f| f.rel.split_once('/').is_some_and(|(top, _)| top == first)).then_some(first)
+}
+
+/// The container files dropped on (or imported into) `listing` give new sounds to, and from what: the opened
+/// container itself, or an `.awc` of an archive folder. An `.oac` goes to the one named like it; WAVs go to the
+/// selected one, or the one named like the single WAV or their folder. `Ok(None)`: the files are copied as usual.
+/// `Err`: audio with no container to go to, and what to do.
 pub(crate) fn target_of(
     listing: &Listing,
     selected: Option<&Item>,
     files: &[LooseFile],
     overlay: &str,
-) -> Option<(AwcTarget, Source)> {
-    let (source, name) = source_of(files)?;
+) -> Result<Option<(AwcTarget, Source)>, String> {
+    let Some(found) = source_of(files)? else { return Ok(None) };
     if let Location::Audio { .. } = listing.location {
-        return Some((opened(listing, selected, overlay)?, source));
+        return Ok(opened(listing, selected, overlay).map(|target| (target, found.source)));
     }
-    let place = drop_ui::place_of(listing, overlay).ok().filter(|p| matches!(p, Place::Archive { .. }))?;
+    let is_oac = matches!(found.source, Source::Oac(_));
+    let place = drop_ui::place_of(listing, overlay).ok().filter(|p| matches!(p, Place::Archive { .. }));
+    let Some(place) = place else {
+        return if is_oac { Err(no_container(&found)) } else { Ok(None) };
+    };
     let listed = |i: &&Item| i.kind != ItemKind::Dir && i.mark != Some(Mark::Removed) && is_awc(&i.name);
-    let item = selected.filter(listed).or_else(|| {
-        let name = name.as_deref()?;
+    let named = || {
+        let name = found.name.as_deref()?;
         listing.items.iter().filter(listed).find(|i| stem(&i.name).eq_ignore_ascii_case(name))
-    })?;
-    let vpath = browser::join(&listing.vpath, &item.name);
-    Some((AwcTarget { vpath, name: item.name.clone(), place, sound: None }, source))
+    };
+    // An .oac names its container: another one that happens to be selected is not meant.
+    let item = if is_oac { named() } else { selected.filter(listed).or_else(named) };
+    match item {
+        Some(item) => {
+            let vpath = browser::join(&listing.vpath, &item.name);
+            Ok(Some((AwcTarget { vpath, name: item.name.clone(), place, sound: None }, found.source)))
+        }
+        // GTA IV has no .awc containers: a folder of WAVs is an ordinary folder there.
+        None if is_oac || (found.folder && !matches!(listing.location, Location::Gta4(..))) => {
+            Err(no_container(&found))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Why audio was not imported: there is no container of its name here.
+fn no_container(found: &Found) -> String {
+    let name = found.name.as_deref().unwrap_or_default();
+    let what = match &found.source {
+        Source::Oac(_) => format!("{name}.oac was not imported"),
+        Source::Wavs(_) => format!("The WAV files of {name} were not imported"),
+    };
+    format!(
+        "{what}: there is no {name}.awc in this archive folder to convert it into. Open the folder that has \
+         {name}.awc, or select another .awc and use Replace…"
+    )
 }
 
 /// The opened container: its folder is the place, its selected sound the fallback.
@@ -108,16 +190,20 @@ pub(crate) fn describe(target: &AwcTarget, replaced: &Replaced) -> (String, Stri
     (title, lines.join("\n"))
 }
 
-/// Files dropped on the file list: when they give an audio container new sounds, converts them in the background
-/// and asks where to write the container (true); false when the drop is an ordinary copy.
+/// Files dropped on the file list or picked with Import…: when they give an audio container new sounds, converts
+/// them in the background and asks where to write the container; audio with no container to go to is refused with
+/// a message. False when the files are to be copied as usual.
 pub(crate) fn dropped(ui: &AppWindow, files: &[LooseFile]) -> bool {
     let overlay = overlay_name();
-    let found = with_app(|a| {
-        let l = a.listing.as_ref()?;
-        target_of(l, a.selected.and_then(|i| l.items.get(i)), files, overlay)
+    let found = with_app(|a| match a.listing.as_ref() {
+        Some(l) => target_of(l, a.selected.and_then(|i| l.items.get(i)), files, overlay),
+        None => Ok(None),
     });
-    let Some((target, source)) = found else { return false };
-    offer(ui, target, source);
+    match found {
+        Ok(Some((target, source))) => offer(ui, target, source),
+        Ok(None) => return false,
+        Err(reason) => show_error(ui, reason),
+    }
     true
 }
 
