@@ -24,6 +24,11 @@ use crate::{Backup, CommitStats, RpfError};
 const MAGIC: u32 = 0xA94E_2A52;
 const BLOCK: u64 = 2048;
 const HEADER: u64 = 20;
+/// Set in the size field of resources (it then holds the resource's flags).
+const RESOURCE_SIZE: u32 = 0xC000_0000;
+/// Set in the padding field of every resource in the game's own archives and of
+/// no plain file. Without it the game refuses the resource ("Invalid resource detected").
+const RESOURCE_PAD: u16 = 0x2000;
 
 /// One change to an image archive. Names are matched ignoring ASCII case.
 #[derive(Debug, Clone)]
@@ -94,13 +99,16 @@ fn parse_items(toc: &[u8], count: usize, path: &Path) -> Result<Vec<Item>, RpfEr
     for i in 0..count {
         let e = &toc[i * 16..i * 16 + 16];
         let name = names.next().ok_or_else(|| corrupt(path, "names are missing"))?;
+        let size = word(e, 0);
+        // Archives edited by OpenRAGE 0.8 and older lack the bit: the next edit repairs them.
+        let resource_pad = if size & RESOURCE_SIZE == RESOURCE_SIZE { RESOURCE_PAD } else { 0 };
         items.push(Item {
             name: String::from_utf8_lossy(name).into_owned(),
-            size: word(e, 0),
+            size,
             kind: word(e, 4),
             block: Some(word(e, 8)),
             blocks: u16::from_le_bytes([e[12], e[13]]),
-            pad: u16::from_le_bytes([e[14], e[15]]),
+            pad: u16::from_le_bytes([e[14], e[15]]) | resource_pad,
             data: None,
         });
     }
@@ -116,9 +124,9 @@ fn item_for(name: &str, data: Vec<u8>) -> Result<Item, RpfError> {
         ));
     }
     let pad = (blocks * BLOCK - data.len() as u64) as u16;
-    let (size, kind) = match data.get(0..12) {
-        Some(h) if &h[0..4] == b"RSC\x05" => (word(h, 8) | 0xC000_0000, word(h, 4)),
-        _ => (data.len() as u32, 0),
+    let (size, kind, pad) = match data.get(0..12) {
+        Some(h) if &h[0..4] == b"RSC\x05" => (word(h, 8) | RESOURCE_SIZE, word(h, 4), pad | RESOURCE_PAD),
+        _ => (data.len() as u32, 0, pad),
     };
     Ok(Item { name: name.to_owned(), size, kind, block: None, blocks: blocks as u16, pad, data: Some(data) })
 }
@@ -293,6 +301,43 @@ mod tests {
         out.extend(b"abc");
         out.resize(4096, 0);
         std::fs::write(path, out).unwrap();
+    }
+
+    /// The padding fields of the plain table in `path`, by entry name.
+    fn pads(path: &Path) -> Vec<(String, u16)> {
+        let (items, _) = read_table(path);
+        items.into_iter().map(|(name, e)| (name, u16::from_le_bytes([e[14], e[15]]))).collect()
+    }
+
+    /// The raw 16-byte entries of the plain table in `path` with their names, and the file.
+    fn read_table(path: &Path) -> (Vec<(String, [u8; 16])>, Vec<u8>) {
+        let bytes = std::fs::read(path).unwrap();
+        let count = word(&bytes, 8) as usize;
+        let toc = &bytes[HEADER as usize..HEADER as usize + word(&bytes, 12) as usize];
+        let names = toc[count * 16..].split(|b| *b == 0).map(|n| String::from_utf8_lossy(n).into_owned());
+        (names.zip(toc.as_chunks::<16>().0[..count].iter().copied()).collect(), bytes)
+    }
+
+    #[test]
+    fn resources_carry_the_resource_bit_and_old_edits_are_repaired() {
+        let dir = std::env::temp_dir().join(format!("openrage-imgflag-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.img");
+        plain_img(&path);
+        let car = b"RSC\x05\x6e\0\0\0\x10\x00\x0c\xd8zz".to_vec();
+        commit_img(&path, None, &[ImgEdit::Set { name: "car.wft".into(), data: car }]).unwrap();
+        let expected = [("a.txt".to_owned(), 2045), ("car.wft".to_owned(), 0x2000 | (2048 - 14))];
+        assert_eq!(pads(&path), expected, "only the resource has the bit");
+
+        // As older versions wrote it: the bit is missing. Editing another entry sets it.
+        let (_, mut bytes) = read_table(&path);
+        let field = HEADER as usize + 16 + 15;
+        bytes[field] &= !0x20;
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(pads(&path)[1].1, 2048 - 14);
+        commit_img(&path, None, &[ImgEdit::Rename { from: "a.txt".into(), to: "a.txu".into() }]).unwrap();
+        assert_eq!(pads(&path), [("a.txu".to_owned(), 2045), expected[1].clone()]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
