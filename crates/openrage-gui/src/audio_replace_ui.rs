@@ -56,43 +56,43 @@ fn is_part(name: &str) -> bool {
 fn source_of(files: &[LooseFile]) -> Result<Option<Found>, String> {
     let oacs: Vec<&LooseFile> = files.iter().filter(|f| replace::is_oac(&f.rel)).collect();
     match oacs.as_slice() {
-        [] => {}
-        [one] => {
-            if let Some(other) = files.iter().find(|f| !replace::is_oac(&f.rel) && !is_part(&f.rel)) {
-                return Err(format!(
-                    "{} is converted, not copied: import it without other files ({}).",
-                    file_name(&one.rel),
-                    other.rel
-                ));
-            }
-            return Ok(Some(oac(one.source.clone())));
-        }
-        many => return Err(format!("{} .oac files: import one at a time, each is converted.", many.len())),
+        [] => Ok(oac_beside(files).or_else(|| wavs_of(files))),
+        [one] => with_parts_only(one, files).map(Some),
+        many => Err(format!("{} .oac files: import one at a time, each is converted.", many.len())),
     }
-    if files.is_empty() || !files.iter().all(|f| is_part(&f.rel)) {
-        return Ok(None);
+}
+
+/// The one `.oac` of a drop, unless files that do not belong to it came along.
+fn with_parts_only(one: &LooseFile, files: &[LooseFile]) -> Result<Found, String> {
+    match files.iter().find(|f| !replace::is_oac(&f.rel) && !is_part(&f.rel)) {
+        Some(other) => Err(format!(
+            "{} is converted, not copied: import it without other files ({}).",
+            file_name(&one.rel),
+            other.rel
+        )),
+        None => Ok(oac(one.source.clone())),
     }
-    if let Some(folder) = only_folder(files) {
-        // The folder of an `.oac`: use the `.oac` next to it.
-        let beside = files[0].source.ancestors().nth(files[0].rel.split('/').count());
-        if let Some(path) = beside.and_then(|dir| vfs::find_case_insensitive(dir, &format!("{folder}.oac"))) {
-            return Ok(Some(oac(path)));
-        }
-    }
-    if !files.iter().all(|f| replace::is_wav(&f.rel)) {
-        return Ok(None);
-    }
+}
+
+/// The `.oac` next to the dropped folder of its WAVs.
+fn oac_beside(files: &[LooseFile]) -> Option<Found> {
+    let folder = only_folder(files).filter(|_| files.iter().all(|f| is_part(&f.rel)))?;
+    let first = files.first()?;
+    let dir = first.source.ancestors().nth(first.rel.split('/').count())?;
+    vfs::find_case_insensitive(dir, &format!("{folder}.oac")).map(oac)
+}
+
+/// WAV files only: loose ones, or one folder of them.
+fn wavs_of(files: &[LooseFile]) -> Option<Found> {
     let folder = only_folder(files);
-    if folder.is_none() && files.iter().any(|f| f.rel.contains('/')) {
-        return Ok(None);
+    let loose = || files.iter().all(|f| !f.rel.contains('/'));
+    if files.is_empty() || !files.iter().all(|f| replace::is_wav(&f.rel)) || !(folder.is_some() || loose()) {
+        return None;
     }
-    let name = match files {
-        _ if folder.is_some() => folder.map(str::to_owned),
-        [one] => Some(stem(&one.rel).to_owned()),
-        _ => None,
-    };
+    let single = || (files.len() == 1).then(|| stem(&files[0].rel));
+    let name = folder.or_else(single).map(str::to_owned);
     let source = Source::Wavs(files.iter().map(|f| f.source.clone()).collect());
-    Ok(Some(Found { source, name, folder: folder.is_some() }))
+    Some(Found { source, name, folder: folder.is_some() })
 }
 
 fn file_name(rel: &str) -> &str {
@@ -124,29 +124,34 @@ pub(crate) fn target_of(
     if let Location::Audio { .. } = listing.location {
         return Ok(opened(listing, selected, overlay).map(|target| (target, found.source)));
     }
-    let is_oac = matches!(found.source, Source::Oac(_));
     let place = drop_ui::place_of(listing, overlay).ok().filter(|p| matches!(p, Place::Archive { .. }));
-    let Some(place) = place else {
-        return if is_oac { Err(no_container(&found)) } else { Ok(None) };
-    };
-    let listed = |i: &&Item| i.kind != ItemKind::Dir && i.mark != Some(Mark::Removed) && is_awc(&i.name);
-    let named = || {
-        let name = found.name.as_deref()?;
-        listing.items.iter().filter(listed).find(|i| stem(&i.name).eq_ignore_ascii_case(name))
-    };
-    // An .oac names its container: another one that happens to be selected is not meant.
-    let item = if is_oac { named() } else { selected.filter(listed).or_else(named) };
+    let item = place.and_then(|place| Some((place, container(listing, selected, &found)?)));
     match item {
-        Some(item) => {
+        Some((place, item)) => {
             let vpath = browser::join(&listing.vpath, &item.name);
             Ok(Some((AwcTarget { vpath, name: item.name.clone(), place, sound: None }, found.source)))
         }
-        // GTA IV has no .awc containers: a folder of WAVs is an ordinary folder there.
-        None if is_oac || (found.folder && !matches!(listing.location, Location::Gta4(..))) => {
-            Err(no_container(&found))
-        }
+        None if needs_container(listing, &found) => Err(no_container(&found)),
         None => Ok(None),
     }
+}
+
+/// The `.awc` of an archive folder `found` goes to.
+fn container<'a>(listing: &'a Listing, selected: Option<&'a Item>, found: &Found) -> Option<&'a Item> {
+    let listed = |i: &&Item| i.kind != ItemKind::Dir && i.mark != Some(Mark::Removed) && is_awc(&i.name);
+    // An .oac names its container: another one that happens to be selected is not meant.
+    let selected = selected.filter(|_| !matches!(found.source, Source::Oac(_))).filter(listed);
+    selected.or_else(|| {
+        let name = found.name.as_deref()?;
+        listing.items.iter().filter(listed).find(|i| stem(&i.name).eq_ignore_ascii_case(name))
+    })
+}
+
+/// Whether `found` must not be copied as it is: an `.oac` anywhere, a folder of WAVs in an archive (but GTA IV
+/// has no `.awc` containers: an ordinary folder there).
+fn needs_container(listing: &Listing, found: &Found) -> bool {
+    let archive = matches!(listing.location, Location::Archive(..) | Location::Rpf8(..));
+    matches!(found.source, Source::Oac(_)) || (found.folder && archive)
 }
 
 /// Why audio was not imported: there is no container of its name here.
