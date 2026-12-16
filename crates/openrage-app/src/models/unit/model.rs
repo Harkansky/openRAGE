@@ -102,6 +102,24 @@ fn the_default_look_tints_textured_materials_white_and_others_by_registry_or_pla
 }
 
 #[test]
+fn what_only_bends_normals_or_reflects_is_not_drawn_over_what_it_lies_on() {
+    let names = ["normal_spec", "decal_normal_only", "mirror_decal", "glass_displacement"];
+    let mut shaders = names.map(|n| shader(joaat(n), &["tiles_n"])).to_vec();
+    // As GTA V's panes are read.
+    shaders[3].samplers.push((rage_formats::drawable::param::DISPLACEMENT, "tiles_n".into()));
+    let mut d = drawable(shaders, (0..4).map(triangle).collect());
+    d.textures = Some(dictionary(vec![texture("tiles_n", 1, 1, &[128, 128, 255, 255])]));
+    let model = LoadedModel::from_drawables(vec![("m".into(), d)]);
+    let look = model.default_look();
+    let tints: Vec<_> = (0..4).map(|s| model.tint(&look, 0, s)).collect();
+    // The pane stays, in the plain colour instead of its normal map.
+    assert_eq!(tints, [Some([1.0; 4]), None, None, Some(PLAIN)]);
+    let materials = crate::render::Materials::new(&model);
+    let coloured: Vec<bool> = (0..4).map(|s| materials.pictures(0, s)[0].is_some()).collect();
+    assert_eq!(coloured, [true, false, false, false]);
+}
+
+#[test]
 fn a_shaders_tint_follows_its_material_in_the_look() {
     let model = painted();
     let mut look = model.default_look();

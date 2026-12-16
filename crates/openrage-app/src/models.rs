@@ -284,7 +284,8 @@ impl LoadedModel {
         look
     }
 
-    /// Default parts, every material shown in its own colours.
+    /// Default parts, every material shown in its own colours; those that only
+    /// bend normals or reflect would hide what they lie on, and are off.
     fn plain_look(&self) -> Look {
         Look {
             parts: self.default_visibility(),
@@ -292,7 +293,7 @@ impl LoadedModel {
                 .materials
                 .iter()
                 .map(|m| MaterialLook {
-                    visible: true,
+                    visible: !rage_formats::shaders::only_changes_light(m.name_hash),
                     tint: if m.textured {
                         [1.0; 4]
                     } else {

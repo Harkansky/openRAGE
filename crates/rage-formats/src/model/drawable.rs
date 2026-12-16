@@ -168,6 +168,10 @@ pub mod param {
     /// Not a name of the game: the colours of the whole cell a piece of GTA
     /// VI's near terrain lies in, as it looks from afar (see [`super::Shader::terrain_far`]).
     pub const TERRAIN_FAR: u32 = 0x6661_7274;
+    /// Not a name of the game: what shifts the view through a pane of GTA V's
+    /// `glass_displacement`, which the shader binds as its colour (see
+    /// [`super::Shader::displaces_view`]).
+    pub const DISPLACEMENT: u32 = 0x6469_7370;
     /// RDR2 `tintTexture`: the colours of a whole sector of terrain from
     /// above, which tint its four layers (`terrain_uber_4lyr…` shaders).
     pub const TERRAIN_TINT: u32 = 0x3fb7_964f;
@@ -266,6 +270,25 @@ impl Shader {
         self.samplers.push((param::GROUND_DETAIL_TEX, layer));
     }
 
+    /// GTA V's `glass_displacement` (frosted panes, lenses, ice) shifts what is
+    /// seen through the glass by its `DiffuseSampler`: normals, not a colour.
+    /// RDR2's shader of the same name binds a real colour there (icicles).
+    fn lay_displacement(&mut self, layout_gen: Gen) {
+        if layout_gen == Gen::Rdr2 || !crate::shaders::is_displacement(self.name_hash) {
+            return;
+        }
+        if let Some(name) = self.sampler(param::DIFFUSE_SAMPLER).or_else(|| self.sampler(param::DIFFUSE_TEX)) {
+            let name = name.to_owned();
+            self.samplers.push((param::DISPLACEMENT, name));
+        }
+    }
+
+    /// Whether what it binds as its colour only shifts the view through it
+    /// ([`param::DISPLACEMENT`]).
+    pub fn displaces_view(&self) -> bool {
+        self.sampler(param::DISPLACEMENT).is_some()
+    }
+
     /// The texture bound to a parameter.
     pub fn sampler(&self, hash: u32) -> Option<&str> {
         self.samplers.iter().find(|(h, _)| *h == hash).map(|(_, n)| n.as_str())
@@ -286,8 +309,12 @@ impl Shader {
     /// Vehicle shaders sometimes bind a placeholder or a grime map to
     /// `DiffuseTex` (paint: `vehicle_generic_smallspecmap`, its colour comes
     /// from the paint; decals: `roof_dirt`, alpha-blended in the game): those
-    /// have no base colour texture.
+    /// have no base colour texture. Nor have GTA V's shaders that keep a normal
+    /// map there ([`crate::shaders::only_changes_light`], [`Self::displaces_view`]).
     pub fn base_texture(&self) -> Option<&str> {
+        if crate::shaders::only_changes_light(self.name_hash) || self.displaces_view() {
+            return None;
+        }
         let is_detail = |n: &str| named_like_a_map(n);
         let shader = crate::shaders::name(self.name_hash);
         let paint = shader.is_some_and(|n| n.starts_with("vehicle_paint"));
@@ -1145,6 +1172,7 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
     }
     shader.lay_ground();
     shader.lay_terrain();
+    shader.lay_displacement(layout_gen);
     Ok(shader)
 }
 
