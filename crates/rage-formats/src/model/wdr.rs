@@ -23,6 +23,7 @@
 //!   its skeleton bone index at `0x0E` and its drawable at `0x90`), collision
 //!   bound at `0xEC`, child count at `0x1F2`.
 
+use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
 use crate::drawable::{
@@ -201,8 +202,29 @@ fn read_shader(res: &Resource, s: u64) -> Result<Shader, ResourceError> {
         if let Some(name) = texture_param(res, params + p * 4, types + p)? {
             shader.add_sampler(res.u32(hashes + p * 4).unwrap_or(0), name);
         }
+        if res.u32(hashes + p * 4).ok() == Some(joaat("matDiffuseColor")) && is_paint(shader.name_hash) {
+            shader.name_hash = paint_of(res, ptr(res, params + p * 4)?);
+        }
     }
     Ok(shader)
+}
+
+/// Vehicle paint: `gta_vehicle_paint1` to `…paint3` (with other textures, not other colours).
+fn is_paint(shader: u32) -> bool {
+    ["gta_vehicle_paint1", "gta_vehicle_paint2", "gta_vehicle_paint3"].iter().any(|n| joaat(n) == shader)
+}
+
+/// The paint shader that stands for the colour a vehicle's paint takes: its
+/// `matDiffuseColor` (at `colour`) says `2, n, n` for the vehicle's colour n.
+/// So `gta_vehicle_paint1` is always the first colour and `…paint2` the
+/// second, whichever of the three the file names; `…paint3` takes neither.
+fn paint_of(res: &Resource, colour: u64) -> u32 {
+    let value = |i: u64| res.u32(colour + i * 4).map(f32::from_bits).unwrap_or(0.0);
+    joaat(match (value(0), value(1)) {
+        (2.0, 1.0) => "gta_vehicle_paint1",
+        (2.0, 2.0) => "gta_vehicle_paint2",
+        _ => "gta_vehicle_paint3",
+    })
 }
 
 /// Where a shader's parameters are: data pointers, count, types, name hashes.
@@ -421,6 +443,25 @@ mod tests {
             gfx.put16(60 + i * 2, i as u16);
         }
         Resource { version: TYPE_DRAWABLE, system: m.0, graphics: gfx.0 }
+    }
+
+    #[test]
+    fn a_vehicles_paint_is_named_after_the_colour_it_takes() {
+        let named = |shader: &str, colour: [f32; 2]| {
+            let mut res = drawable();
+            let mut m = Mem(std::mem::take(&mut res.system));
+            m.put(0x140 + 0x28, joaat(shader));
+            m.0[0x1A8] = 1; // a vector
+            m.put(0x1B0, joaat("matDiffuseColor"));
+            m.putf(0x1C0, colour[0]);
+            m.putf(0x1C4, colour[1]);
+            res.system = m.0;
+            parse_wdr(&res).unwrap().shaders[0].name_hash
+        };
+        assert_eq!(named("gta_vehicle_paint3", [2.0, 1.0]), joaat("gta_vehicle_paint1"), "the taxi's body");
+        assert_eq!(named("gta_vehicle_paint1", [2.0, 2.0]), joaat("gta_vehicle_paint2"));
+        assert_eq!(named("gta_vehicle_paint1", [1.0, 1.0]), joaat("gta_vehicle_paint3"), "no colour of the vehicle");
+        assert_eq!(named("gta_vehicle_mesh", [2.0, 1.0]), joaat("gta_vehicle_mesh"));
     }
 
     #[test]

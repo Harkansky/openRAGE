@@ -173,8 +173,19 @@ fn gta5_shows_the_asset_areas() {
 }
 
 #[test]
+fn gta4_shows_the_asset_areas() {
+    let game = game_with("assets-gta4", "GTAIV.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    assert!(ui.get_assets_available());
+    assert_eq!(ui.get_asset_game(), "gta4");
+    for label in ["Vehicles", "Weapons", "Peds", "Props"] {
+        assert!(nav_shows(&ui, label), "{label}");
+    }
+}
+
+#[test]
 fn games_without_a_catalogue_leave_the_asset_areas_out() {
-    for (name, exe) in [("rdr2", "RDR2.exe"), ("gta4", "GTAIV.exe"), ("gta6", "game_scarlett_master.exe")] {
+    for (name, exe) in [("rdr2", "RDR2.exe"), ("gta6", "game_scarlett_master.exe")] {
         let game = game_with(&format!("assets-{name}"), exe);
         let ui = open_game(&game, SECTION_FILES);
         assert!(!ui.get_assets_available(), "{name}");

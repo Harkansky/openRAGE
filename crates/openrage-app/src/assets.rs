@@ -4,6 +4,7 @@
 
 pub mod dress;
 pub mod game;
+pub mod gta4;
 pub mod gta5;
 pub mod modded;
 pub mod packs;

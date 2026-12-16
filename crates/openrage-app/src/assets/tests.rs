@@ -226,6 +226,9 @@ fn shaders_take_the_colours_of_the_combination() {
         Paint { primary: [1, 1, 1], secondary: [2, 2, 2], wheels: None, interior: Some([3, 3, 3]), dashboard: None };
     assert_eq!(colour_for("vehicle_paint1_enveff", &paint), Some([1, 1, 1]));
     assert_eq!(colour_for("vehicle_paint3", &paint), Some([1, 1, 1]));
+    assert_eq!(colour_for("gta_vehicle_paint1", &paint), Some([1, 1, 1]), "GTA IV");
+    assert_eq!(colour_for("gta_vehicle_paint2", &paint), Some([2, 2, 2]));
+    assert_eq!(colour_for("gta_vehicle_paint3", &paint), None);
     assert_eq!(colour_for("vehicle_paint2", &paint), Some([2, 2, 2]));
     assert_eq!(colour_for("vehicle_interior2", &paint), Some([3, 3, 3]));
     assert_eq!(colour_for("vehicle_dash_emissive", &paint), None);
@@ -476,6 +479,27 @@ fn each_category_has_its_camera() {
     assert_eq!(view(Category::Vehicles).yaw, view(Category::Props).yaw);
     assert!(view(Category::Peds).yaw < 0.0);
     assert!(view(Category::Weapons).yaw > 1.5);
+}
+
+#[test]
+fn peds_of_gta4_are_seen_from_the_front_whichever_way_they_are_built() {
+    use super::thumbs::{view, view_of};
+    use rage_formats::drawable::{Bone, Skeleton};
+    let bone = |name: &str, parent: i16, y: f32| Bone {
+        name: name.into(),
+        parent,
+        translation: [0.0, y, 0.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale: [1.0; 3],
+        ..Bone::default()
+    };
+    let facing = |y: f32| Skeleton { bones: vec![bone("Char_L_Foot", -1, 0.5), bone("Char_L_Toe0", 0, y)] };
+    let front = view(Category::Peds).yaw;
+    let yaw = |category, s: &Skeleton| view_of(category, Some(s)).yaw;
+    assert_eq!(yaw(Category::Peds, &facing(-0.1)), front);
+    assert!((yaw(Category::Peds, &facing(0.1)) - front - std::f32::consts::PI).abs() < 1e-6);
+    assert_eq!(yaw(Category::Props, &facing(0.1)), view(Category::Props).yaw);
+    assert_eq!(view_of(Category::Peds, None).yaw, front);
 }
 
 #[test]

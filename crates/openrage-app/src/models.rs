@@ -1659,6 +1659,9 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
     {
         fit_to_skeleton(&mut drawables, sk);
     }
+    if lower.ends_with(".wdd") {
+        gta4_mark_heads(&mut drawables, &external);
+    }
     Ok(assembled_model((drawables, parts), external, skeleton))
 }
 
@@ -1753,8 +1756,57 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
             (name, d)
         })
         .collect();
-    let parts = parts::dictionary_parts(&drawables);
+    let mut parts = parts::dictionary_parts(&drawables);
+    let sizes: Vec<usize> = drawables.iter().map(|(_, d)| d.meshes.iter().map(|m| m.positions.len()).sum()).collect();
+    show_whole_bodies(&mut parts, &sizes);
     Ok((drawables, parts))
+}
+
+/// Shows another variant of a ped's body parts where the first one is a
+/// stand-in of a few vertices (GTA IV's `ig_romanw`: the game picks the suit
+/// itself). `sizes` are the vertices per drawable. What a ped only may wear
+/// (glasses, hats) stays as it is: there the stand-in means none.
+fn show_whole_bodies(parts: &mut [Part], sizes: &[usize]) {
+    const STAND_IN: usize = 40;
+    const BODY: [&str; 6] = ["head_", "hair_", "uppr_", "lowr_", "hand_", "feet_"];
+    for kind in BODY {
+        let of_kind = |p: &Part| p.name.starts_with(kind);
+        let Some(shown) = parts.iter().position(|p| of_kind(p) && p.visible) else { continue };
+        if sizes[parts[shown].drawable] >= STAND_IN {
+            continue;
+        }
+        let whole = parts.iter().enumerate().filter(|(_, p)| of_kind(p) && sizes[p.drawable] >= STAND_IN);
+        if let Some(i) = whole.min_by(|a, b| a.1.name.cmp(&b.1.name)).map(|(i, _)| i) {
+            parts[shown].visible = false;
+            parts[i].visible = true;
+        }
+    }
+}
+
+/// Some heads of GTA IV (`cs_sergei`) use the shader `gta_ped`, whose alpha is
+/// opacity, with a skin's texture, whose alpha is not: nearly all of it is
+/// see-through. They get the skin shader, so that they are drawn.
+fn gta4_mark_heads(drawables: &mut [(String, Drawable)], external: &[(String, TextureDictionary)]) {
+    let (ped, skin) = (joaat("gta_ped"), joaat("gta_ped_skin"));
+    for (_, d) in drawables {
+        for i in 0..d.shaders.len() {
+            let Some(name) = d.shaders[i]
+                .base_texture()
+                .filter(|n| d.shaders[i].name_hash == ped && n.to_ascii_lowercase().starts_with("head_"))
+            else {
+                continue;
+            };
+            let own = d.textures.iter().flat_map(|t| &t.textures);
+            let mut all = own.chain(external.iter().flat_map(|(_, t)| &t.textures));
+            let Some(pixels) = all.find(|t| t.name.eq_ignore_ascii_case(name)).and_then(Texture::to_rgba) else {
+                continue;
+            };
+            let clear = pixels.as_chunks::<4>().0.iter().filter(|p| p[3] < 128).count();
+            if clear * 4 * 10 > pixels.len() * 9 {
+                d.shaders[i].name_hash = skin;
+            }
+        }
+    }
 }
 
 fn gta4_bound_parts(

@@ -296,6 +296,34 @@ pub enum ModelSource {
     Member { dictionary: String, hash: u32 },
 }
 
+/// The section an `.ide` line without fields starts (`cars`), empty for the
+/// `end` of one; `None` for a record.
+fn ide_section(line: &str) -> Option<String> {
+    if line.contains(',') {
+        return None;
+    }
+    Some(if line.eq_ignore_ascii_case("end") { String::new() } else { line.to_ascii_lowercase() })
+}
+
+/// The records of the `wanted` sections of an `.ide` file with the name of
+/// their section. The game's files leave out some commas, so fields end at
+/// white space as well; a record has at least one.
+pub fn ide_records<'a>(text: &'a str, wanted: &[&str]) -> Vec<(String, Vec<&'a str>)> {
+    let mut out = Vec::new();
+    let mut section = String::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        if let Some(next) = ide_section(line) {
+            section = next;
+        } else if wanted.contains(&section.as_str()) {
+            let row: Vec<&str> = line.split([',', ' ', '\t']).filter(|f| !f.is_empty()).collect();
+            if !row.is_empty() {
+                out.push((section.clone(), row));
+            }
+        }
+    }
+    out
+}
+
 impl TextureIndex {
     /// Scans a GTA IV game folder: every `.ide` file and the tables of every `.img`.
     pub fn build(game: &Path) -> Self {
@@ -339,8 +367,8 @@ impl TextureIndex {
             if section == "mlo" && self.mlo_line(line, &mut mlo) {
                 continue;
             }
-            if !line.contains(',') {
-                section = if line.eq_ignore_ascii_case("end") { String::new() } else { line.to_ascii_lowercase() };
+            if let Some(next) = ide_section(line) {
+                section = next;
                 continue;
             }
             self.ide_model_line(&section, line);
@@ -716,14 +744,24 @@ fn load_placed(
     Ok(crate::world::MapScene { models, objects, missing })
 }
 
-/// GTA IV's vehicle colours (the `col` section of `common/data/carcols.dat`,
-/// the episode's own first): RGB from 0 to 1, by number.
+/// The texts of `common/data/carcols.dat`: the base game's, then the
+/// episode's own, which adds to it.
+pub fn carcols(game: &Path, episode: &str) -> Vec<String> {
+    let mut from = vec![""];
+    if !episode.is_empty() {
+        from.push(episode);
+    }
+    from.iter()
+        .filter_map(|e| vfs::find_case_insensitive(game, &format!("{e}common/data/carcols.dat")))
+        .filter_map(|p| fs::read(p).ok())
+        .map(|data| String::from_utf8_lossy(&data).into_owned())
+        .collect()
+}
+
+/// GTA IV's vehicle colours (the `col` sections of `carcols.dat`): RGB from 0
+/// to 1, by number. An episode's colours are numbered after the base game's.
 pub fn car_colours(game: &Path, episode: &str) -> Vec<[f32; 3]> {
-    let text = [format!("{episode}common/data/carcols.dat"), "common/data/carcols.dat".to_owned()]
-        .iter()
-        .find_map(|rel| vfs::find_case_insensitive(game, rel).and_then(|p| fs::read(p).ok()))
-        .unwrap_or_default();
-    parse_car_colours(&String::from_utf8_lossy(&text))
+    carcols(game, episode).iter().flat_map(|text| parse_car_colours(text)).collect()
 }
 
 fn parse_car_colours(text: &str) -> Vec<[f32; 3]> {

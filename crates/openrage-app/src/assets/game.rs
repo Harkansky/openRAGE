@@ -18,6 +18,8 @@ pub enum Game {
     /// GTA V, Legacy and Enhanced.
     #[default]
     Gta5,
+    /// GTA IV with its episodes.
+    Gta4,
 }
 
 /// What the asset explorer needs to know of a game.
@@ -60,12 +62,13 @@ pub trait Source: Sync {
 
 impl Game {
     /// Every game, in the order the page names them.
-    pub const ALL: [Self; 1] = [Self::Gta5];
+    pub const ALL: [Self; 2] = [Self::Gta5, Self::Gta4];
 
     /// The module that knows the game.
     pub fn source(self) -> &'static dyn Source {
         match self {
             Self::Gta5 => &super::gta5::Gta5,
+            Self::Gta4 => &super::gta4::Gta4,
         }
     }
 

@@ -1228,11 +1228,20 @@ export component AppWindow inherits Window {
     // Titles of the two tables in the details: the game's own names for where they come
     // from. Another game gets a branch of its own before the last line, GTA V's.
     pure function asset-meta-title() -> string {
+        if (root.asset-game == "gta4") {
+            return root.section == Sections.weapons ? @tr("Weapon definition (WeaponInfo.xml)")
+                : root.section == Sections.peds ? @tr("Ped definition (peds.ide)")
+                : root.section == Sections.props ? @tr("Object definition (.ide)") : @tr("Vehicle definition (vehicles.ide)");
+        }
         root.section == Sections.weapons ? @tr("Weapon definition (weapons.meta)")
             : root.section == Sections.peds ? @tr("Ped definition (peds.meta)")
             : root.section == Sections.props ? @tr("Archetype (.ytyp)") : @tr("Vehicle definition (vehicles.meta)")
     }
     pure function asset-extra-title() -> string {
+        if (root.asset-game == "gta4") {
+            return root.section == Sections.weapons ? @tr("Model (default.ide)")
+                : root.section == Sections.peds ? @tr("Models per body part (pedVariations.dat)") : @tr("Handling (handling.dat)");
+        }
         root.section == Sections.weapons ? @tr("Components") : @tr("Handling (handling.meta)")
     }
     in property <[AssetCard]> asset-cards;
@@ -4065,6 +4074,7 @@ export component AppWindow inherits Window {
                 chips: root.asset-chips;
                 chip-selected: root.asset-chip;
                 dlcs: root.asset-dlcs;
+                episodes: root.asset-game == "gta4";
                 dlc-selected: root.asset-dlc;
                 search <=> root.asset-search;
                 tour <=> root.tour;

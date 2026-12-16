@@ -5006,3 +5006,39 @@ msgstr "No mostrar más recorridos"
 #: crates/openrage-ui/ui/components/tour.slint:320
 msgid "Done"
 msgstr "Listo"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Weapon definition (WeaponInfo.xml)"
+msgstr "Definición del arma (WeaponInfo.xml)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Ped definition (peds.ide)"
+msgstr "Definición del ped (peds.ide)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Object definition (.ide)"
+msgstr "Definición del objeto (.ide)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Vehicle definition (vehicles.ide)"
+msgstr "Definición del vehículo (vehicles.ide)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Model (default.ide)"
+msgstr "Modelo (default.ide)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Models per body part (pedVariations.dat)"
+msgstr "Modelos por parte del cuerpo (pedVariations.dat)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Handling (handling.dat)"
+msgstr "Handling (handling.dat)"
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "All episodes"
+msgstr "Todos los episodios"
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Episode"
+msgstr "Episodio"
