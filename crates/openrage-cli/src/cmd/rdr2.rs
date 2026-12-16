@@ -202,10 +202,55 @@ fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
+/// `openrage xml <path> --set <file>`: writes edited XML back into a metadata file.
+pub(crate) fn cmd_set_xml(game_dir: &Path, path: &str, xml: &Path) -> Result<()> {
+    let started = Instant::now();
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let applied = openrage_app::rdr2::metadata::set_xml(game_dir, path, &text)?;
+    report(&applied, started);
+    Ok(())
+}
+
 fn pso_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<super::verify::PsoRoundTrip>, String> {
-    rpf.read(e).map_err(|err| err.to_string()).and_then(|d| {
-        if rage_formats::pso::is_pso(&d) { super::verify::pso_round_trip(&d, true).map(Some) } else { Ok(None) }
-    })
+    let d = rpf.read(e).map_err(|err| err.to_string())?;
+    if !rage_formats::pso::is_pso(&d) {
+        return Ok(None);
+    }
+    let same = super::verify::pso_round_trip(&d, true)?;
+    if !matches!(same, super::verify::PsoRoundTrip::Unreadable) {
+        pso_changed(&d)?;
+    }
+    Ok(Some(same))
+}
+
+/// The XML with its first number changed; `None` without one.
+fn with_changed_number(xml: &str) -> Option<String> {
+    const VALUE: &str = " value=\"";
+    let mut from = 0;
+    while let Some(at) = xml[from..].find(VALUE) {
+        let start = from + at + VALUE.len();
+        let end = start + xml[start..].find('"')?;
+        // (32 digits are 16 bytes in hexadecimal, which no short number may replace.)
+        if end - start < 32 && xml[start..end].parse::<f64>().is_ok() {
+            let new = if &xml[start..end] == "1" { "2" } else { "1" };
+            return Some([&xml[..start], new, &xml[end..]].concat());
+        }
+        from = end;
+    }
+    None
+}
+
+/// A changed number must read back as written, with all else as it was.
+fn pso_changed(data: &[u8]) -> Result<(), String> {
+    let xml = |d: &[u8]| -> Result<String, String> {
+        Ok(rage_formats::pso::parse_rdr2(d).map_err(|err| err.to_string())?.to_xml_with_limit(1 << 30).0)
+    };
+    let Some(edited) = with_changed_number(&xml(data)?) else { return Ok(()) };
+    let file = openrage_app::rdr2::metadata::from_xml(data, &edited).map_err(|err| format!("edited: {err:#}"))?;
+    if xml(&file)? != edited {
+        return Err("edited: a changed number reads back differently".into());
+    }
+    Ok(())
 }
 fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     use super::verify::PsoRoundTrip;

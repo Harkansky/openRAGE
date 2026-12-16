@@ -140,6 +140,10 @@ pub(crate) enum Command {
         /// Print the readable structure (as in the GUI) instead of the XML.
         #[arg(long, conflicts_with = "out")]
         tree: bool,
+        /// RDR2: write this XML file, an edited copy of what `--out` gives, back into the metadata
+        /// file (in lml/replace; PSO files only).
+        #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
+        set: Option<PathBuf>,
     },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).

@@ -18,7 +18,7 @@ files. That is not repeated in the table.
 |---|---|---|---|---|---|
 | Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI) | – | no | [#266](https://github.com/Two-Play/openRAGE/pull/266): file name lists |
 | Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | DDS (GUI, CLI) | library only (`ytd_rdr2::create`) | – |
-| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | no | no | no, its schema comes from the original | [#266](https://github.com/Two-Play/openRAGE/pull/266): more readable names |
+| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | CLI only (`xml --set`) | XML (CLI) | no, its schema comes from the original | [#266](https://github.com/Two-Play/openRAGE/pull/266): more readable names |
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | no | no | no | #266: more readable names |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file | – |
 | Text tables `.yldb` | yes: GUI, CLI (`rpf8 --text`) | no | no | no | – |
@@ -60,6 +60,21 @@ Up to 0.9.0 some textures came out skewed, and were written skewed, mainly those
 that are no multiple of 32 pixels (972×540 interface pictures), the smallest mip levels
 of uncompressed textures, and some arrays.
 
+## PSO metadata
+
+`openrage xml <path> --out file.xml`, edit the file, then
+`openrage xml <path> --set file.xml`. Fields and types come from the original
+file; XML that does not fit them is refused, and so are files OpenRAGE can read
+only in part.
+
+```bash
+openrage rpf8 "<game folder>" --meta --rebuild
+```
+
+Measured: 69,246 PSO files. 52,656 come out byte for byte the same, 16,588 with other bytes
+but the same XML, and 2 are readable only in part, so they are refused. In each of the
+69,244 a changed number (where there is one) reads back as written.
+
 ## Page counts of a resource
 
 Worked out for the dictionaries, and the same in all 97,387 resources measured
@@ -72,7 +87,7 @@ smaller than 64 KB has 1; any other has 1, plus 1 if its size is no multiple of
 ## What is missing, by value for modding
 
 1. Resource metadata (`.ymap`, `.ytyp`, some `.ymt`): XML back into the file.
-2. PSO metadata: XML back into the file (the writer exists).
+2. Saving PSO metadata from the GUI's XML window.
 3. Text tables `.yldb`.
 4. Audio `.awc`.
 5. Textures inside models, then new meshes for `.yft` and `.ydd` after #291.

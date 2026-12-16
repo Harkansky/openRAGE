@@ -383,7 +383,9 @@ fn run() -> Result<()> {
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
         Command::Text { path, import: Some(file), .. } => cmd_import_wpl(&game_dir, &path, &file, keys),
-        Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
+        Command::Xml { path, set: Some(xml), .. } if rdr2 => cmd_set_xml(&game_dir, &path, &xml),
+        Command::Xml { set: Some(_), .. } => bail!("--set is for Red Dead Redemption 2 only so far"),
+        Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
         Command::Audio { path, export, entries, find, entry } => {
             if openrage_app::audiodata::is_audio_data(&path) {
                 let show = AudioDataShow::new(entries, find, entry);

@@ -10,6 +10,7 @@
 
 pub mod collect;
 pub mod install;
+pub mod metadata;
 pub mod metaped;
 pub mod textures;
 pub mod tint;
