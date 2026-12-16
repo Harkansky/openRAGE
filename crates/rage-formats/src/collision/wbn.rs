@@ -20,6 +20,8 @@
 //!   type in the low byte), material count `0xD8`.
 //! * Composite: children `0x80`, matrices `0x84` (4 × 4 floats: axes then
 //!   translation, w components unused), child count `0x90` (u16).
+//!
+//! Written by [`crate::wbn_write`].
 
 use rage_resource::{Resource, ResourceError};
 

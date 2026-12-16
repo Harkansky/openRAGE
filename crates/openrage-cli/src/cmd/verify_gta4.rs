@@ -4,11 +4,13 @@ use crate::*;
 use rage_rpf::{Gta4Archive, Gta4EntryId};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+mod collisions;
 mod cutscene;
 mod models;
 mod text;
 mod textures;
 
+pub(crate) use collisions::*;
 pub(crate) use cutscene::*;
 pub(crate) use models::*;
 pub(crate) use text::*;

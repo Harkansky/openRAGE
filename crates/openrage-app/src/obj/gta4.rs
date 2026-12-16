@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use rage_formats::texture::Texture;
+use rage_formats::wbn_write::{self as c, Which};
 use rage_formats::wdr_write::{self as w, Part};
 use rage_formats::ydr_write::{NewMesh, Place};
 use rage_resource::Resource;
@@ -216,4 +217,59 @@ pub fn import(
 
 fn is_dictionary(vpath: &str) -> bool {
     vpath.to_ascii_lowercase().ends_with(".wdd")
+}
+
+/// Whether `vpath` names a GTA IV collision file.
+pub fn is_collision(vpath: &str) -> bool {
+    let lower = vpath.to_ascii_lowercase();
+    lower.ends_with(".wbn") || lower.ends_with(".wbd")
+}
+
+/// A written collision.
+pub struct ImportedCollision {
+    /// The RSC5 file.
+    pub file: Vec<u8>,
+    /// Each OBJ material and the game's collision material it got (none: that
+    /// of the original's nearest surface).
+    pub materials: Vec<(String, Option<String>)>,
+    /// Bounds and triangles of the new collision.
+    pub bounds: usize,
+    pub triangles: usize,
+}
+
+/// Which bound of a `.wbd` is meant: by model name, hash (`0x…`) or index.
+/// Without one, the only bound.
+fn collision_entry(template: &Resource, bound: Option<&str>) -> Result<Which> {
+    let hashes = c::entry_hashes(template)?;
+    let Some(name) = bound else {
+        if hashes.len() == 1 {
+            return Ok(Which::Entry(0));
+        }
+        bail!("this dictionary has {} collisions: say which one with --drawable (model name or index)", hashes.len());
+    };
+    let hex = name.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok());
+    let hash = hex.unwrap_or_else(|| rage_core::hash::joaat(name));
+    let by_index = || name.parse::<usize>().ok().filter(|&i| i < hashes.len());
+    let found = hashes.iter().position(|h| *h == hash).or_else(by_index);
+    Ok(Which::Entry(found.with_context(|| format!("the dictionary has no collision {name:?}"))?))
+}
+
+/// Writes OBJ meshes as the collision of a `.wbn`, or as the one of a `.wbd`
+/// that `bound` names. `names` are the game's collision materials by type.
+pub fn import_collision(
+    (template, flags): (&Resource, u32),
+    vpath: &str,
+    meshes: &[ObjMesh],
+    names: &[String],
+    bound: Option<&str>,
+) -> Result<ImportedCollision> {
+    let which = match vpath.to_ascii_lowercase().ends_with(".wbd") {
+        true => collision_entry(template, bound)?,
+        false if bound.is_some() => bail!("--drawable is for dictionaries (.wbd, .wdd)"),
+        false => Which::File,
+    };
+    let (mesh, materials) = super::collision_mesh(meshes, names);
+    let file = c::replace_collision(template, flags, which, &mesh)?;
+    let written = c::check_written(&Resource::from_rsc5(&file)?, which).context("the written collision")?;
+    Ok(ImportedCollision { file, materials, bounds: written.bounds, triangles: written.triangles })
 }

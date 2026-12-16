@@ -190,3 +190,29 @@ fn the_dictionary_is_beside_the_model_or_named_by_the_games_lists() {
     assert_eq!(of(&["lamp"]).as_deref(), Some("pc/data/maps/props.img/lamps.wtd"));
     assert_eq!(of(&["lamp", "bench"]), None, "two dictionaries");
 }
+
+#[test]
+fn a_collision_dictionary_needs_to_be_told_which_one() {
+    // Hashes only: what is asked for is looked up before any bound is read.
+    let pages = Pages { count: 2, shift: 0 };
+    let mut system = vec![0u8; pages.size()];
+    let mut put = |at: usize, v: u32| system[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    for (at, v) in [(0x10, 0x5000_0040), (0x14, 0x2_0002), (0x18, 0x5000_0050), (0x1C, 0x2_0002)] {
+        put(at, v);
+    }
+    put(0x40, joaat("bench"));
+    put(0x44, joaat("lamp"));
+    let res = Resource { version: 32, system, graphics: Vec::new() };
+    let import = |bound| {
+        let template = (&res, flags(pages, Pages::default(), 0));
+        let done = gta4::import_collision(template, "pc/x.img/props.wbd", &parts(&["a"]), &[], bound);
+        format!("{:#}", done.err().unwrap())
+    };
+    assert!(import(None).contains("--drawable"));
+    assert!(import(Some("table")).contains("no collision \"table\""));
+    // Found, but these have no bound.
+    for name in ["lamp", "1", &format!("{:#x}", joaat("bench"))] {
+        assert!(import(Some(name)).contains("no bound to replace"), "{name}");
+    }
+    assert!(gta4::is_collision("a/b.WBN") && !gta4::is_collision("a/b.wdr"));
+}

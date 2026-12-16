@@ -6,9 +6,15 @@ use rage_formats::texture::Texture;
 use rage_formats::ytd_write::Edit;
 
 /// Replaces the meshes of the GTA IV model at `vpath` (its file is `raw`) with an OBJ's.
+/// A collision file (`.wbn`, `.wbd`) gets the OBJ as its collision.
 pub(super) fn replace(game_dir: &Path, vpath: &str, raw: &[u8], obj: &Path, o: &ReplaceOptions) -> Result<()> {
+    if gta4::is_collision(vpath) {
+        return replace_collision(game_dir, vpath, raw, obj, o);
+    }
     if !gta4::is_model(vpath) {
-        bail!("{vpath} is not a drawable (.wdr), fragment (.wft) or drawable dictionary (.wdd)");
+        bail!(
+            "{vpath} is not a drawable (.wdr), fragment (.wft), drawable dictionary (.wdd) or collision (.wbn, .wbd)"
+        );
     }
     if o.collision.is_some() {
         bail!("--collision is for GTA V's drawables (.ydr); GTA IV models keep theirs");
@@ -35,6 +41,26 @@ pub(super) fn replace(game_dir: &Path, vpath: &str, raw: &[u8], obj: &Path, o: &
         save_textures(game_dir, &dictionary, &imported.outside, o)?;
     }
     save_model(game_dir, vpath, obj, imported.file, o, None)
+}
+
+fn replace_collision(game_dir: &Path, vpath: &str, raw: &[u8], obj: &Path, o: &ReplaceOptions) -> Result<()> {
+    if !o.lods.is_empty() || o.collision.is_some() || o.shader.is_some() {
+        bail!("a collision has no detail levels, shaders or collision of its own");
+    }
+    let (_, flags) = rage_resource::rsc5_header(raw).with_context(|| format!("{vpath} is not a resource"))?;
+    let template = rage_resource::Resource::from_rsc5(raw)?;
+    let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
+    let meshes = openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))?;
+    let names = openrage_app::models::gta4_collision_material_names(game_dir);
+    let done = gta4::import_collision((&template, flags), vpath, &meshes, &names, o.drawable)?;
+    for (material, name) in &done.materials {
+        match name {
+            Some(n) => outln!("collision material {material:<20} → {n}"),
+            None => outln!("collision material {material:<20} → that of the original's nearest surface"),
+        }
+    }
+    outln!("collision: {} triangles in {} bounds, {}", done.triangles, done.bounds, human(done.file.len() as u64));
+    save_model(game_dir, vpath, obj, done.file, o, None)
 }
 
 fn is_dictionary(vpath: &str) -> bool {

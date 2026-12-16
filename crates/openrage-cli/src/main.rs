@@ -291,6 +291,9 @@ fn run() -> Result<()> {
         Command::Verify { path, scripts: true, .. } if gta4 => cmd_verify_gta4_scripts(&game_dir, &path),
         Command::Verify { path, scripts: true, .. } => cmd_verify_scripts(&game_dir, &path, keys),
         Command::Verify { path, paths: true, .. } => cmd_verify_paths(&game_dir, &path, keys),
+        Command::Verify { path, collisions: true, rebuild: true, .. } if gta4 => {
+            cmd_verify_gta4_collisions_rebuild(&game_dir, &path)
+        }
         Command::Verify { path, collisions: true, .. } if gta4 => cmd_verify_gta4_collisions(&game_dir, &path),
         Command::Verify { path, collisions: true, rebuild: true, .. } => {
             cmd_verify_collision_writer(&game_dir, &path, keys)

@@ -113,7 +113,7 @@ pub(crate) enum Command {
         /// With --models: write every GTA V Enhanced drawable (.ydr, .yft, .ydd) anew with its own
         /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
         /// With --collisions: write every GTA V Enhanced collision (.ybn, and those of .ydr) anew
-        /// from its own triangles and check that it reads back the same.
+        /// from its own triangles and check that it reads back the same; GTA IV: .wbn and .wbd.
         /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
         /// that it comes out byte for byte the same or at least reads back to the same XML.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
@@ -339,7 +339,8 @@ pub(crate) enum Command {
     /// GTA IV: the same for drawables (.wdr), fragments (.wft) and drawable dictionaries (.wdd).
     /// What an OBJ has no place for (vertex colours, bone weights) comes from the original's
     /// nearest vertex. New textures go into a .wdr itself; those of a .wft or .wdd into the
-    /// texture dictionary (.wtd) the model uses. Not tried in the running game yet.
+    /// texture dictionary (.wtd) the model uses. A collision file (.wbn, or one collision of a .wbd:
+    /// --drawable) gets the OBJ as its collision. Not tried in the running game yet.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.

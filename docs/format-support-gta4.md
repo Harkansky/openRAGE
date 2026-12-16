@@ -35,8 +35,9 @@ undone.
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window; `text` only shows them | all 5,498 tables (671,627 texts) go to text and back unchanged |
 | `.ide`, `.ipl`, `.dat`, `.cut` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
-| `.wbn`, `.wbd` collisions | 1,079 | ✅ | ❌ | ❌ | ❌ | look: window, `model` | |
-| collisions inside `.wdr` and `.wft` | | – kept | ❌ | ❌ | ❌ | – | kept unchanged when meshes are replaced |
+| `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | two archives so far (64 collisions, 396,812 triangles): written with their own triangles and read back the same |
+| `.wbd` collision dictionaries | 347 | ✅ | ◐ fixed things yes; things that move and simple shapes no | ◐ OBJ | – | look: window, `model`; new: `replace-model --drawable` | see `.wbn` |
+| collisions inside `.wft` | 1,828 | ✅ | ❌ | ❌ | ❌ | look: window, `model` | kept unchanged when meshes are replaced |
 | `.wad` animations | 1,772 | ✅ | ❌ | ❌ | ❌ | window, `clips` | |
 | `.wpfl` effect lists | 5 | ✅ | ❌ | ❌ | ❌ | `particles`, cutscenes | |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
@@ -80,10 +81,28 @@ Refused with a message, because it cannot be written yet:
 Not changed: collisions, skeletons, how a fragment breaks, and the "damaged"
 models of breakable objects.
 
+## Replacing a collision
+
+```
+openrage replace-model pc/data/maps/east/bronx_e.img/bronx_e_1.wbn area.obj --mods
+openrage replace-model pc/data/maps/props/roadside/rubbish.img/rubbish.wbd box.obj --drawable NAME --mods
+```
+
+- The OBJ becomes the whole collision of the `.wbn`, or the one of the `.wbd`
+  that `--drawable` names (model name, `0x` hash or index).
+- OBJ materials named like one of `common/data/materials/materials.dat` get
+  it. The others get the material of the original's nearest surface.
+- Map areas are written in pieces of up to 8,000 triangles, as the game does.
+- Four-sided polygons become two triangles.
+
+Refused, because it cannot be written yet: collisions of objects that can move
+and of vehicles (they have a mass, an inertia and a second, shrunk shape), and
+those made of boxes, spheres and capsules.
+
 ## What is missing, in order of value
 
-1. Collisions (`.wbn`, `.wbd`, and those inside `.wdr` and `.wft`): a new
-   model keeps the old one's collision.
+1. Collisions of objects that can move and of vehicles (in `.wbd` and
+   `.wft`): a new vehicle keeps the old one's collision.
 2. Models of several rigid pieces, and the "damaged" models of fragments.
 3. Animations (`.wad`).
 4. Sounds: a player, then replacing them.

@@ -769,11 +769,7 @@ fn hue(h: f32) -> (f32, f32, f32) {
 fn register_gta4_materials(archive: &rage_rpf::Gta4Archive, bounds: &[(String, Drawable, rage_formats::ybn::Stats)]) {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let names = NAMES.get_or_init(|| {
-        crate::gta4::game_folder(archive.path())
-            .and_then(|g| rage_rpf::vfs::find_case_insensitive(&g, "common/data/materials/materials.dat"))
-            .and_then(|p| std::fs::read(p).ok())
-            .map(|d| rage_formats::ybn::material_names(&String::from_utf8_lossy(&d)))
-            .unwrap_or_default()
+        crate::gta4::game_folder(archive.path()).map(|g| gta4_collision_material_names(&g)).unwrap_or_default()
     });
     for (_, _, stats) in bounds {
         for &m in &stats.materials {
@@ -782,6 +778,14 @@ fn register_gta4_materials(archive: &rage_rpf::Gta4Archive, bounds: &[(String, D
             rage_formats::shaders::register(rage_formats::wbn::MATERIAL_BASE + m as u32, label, color);
         }
     }
+}
+
+/// Names of GTA IV's collision materials by type; empty without its `materials.dat`.
+pub fn gta4_collision_material_names(game_dir: &Path) -> Vec<String> {
+    rage_rpf::vfs::find_case_insensitive(game_dir, "common/data/materials/materials.dat")
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|d| rage_formats::ybn::material_names(&String::from_utf8_lossy(&d)))
+        .unwrap_or_default()
 }
 
 /// Names of the collision materials, read once from the game's `materials.dat`.
