@@ -4599,6 +4599,10 @@ msgstr "Animación"
 msgid "Outfit"
 msgstr "Vestimenta"
 
+#: crates/openrage-ui/ui/windows/viewer.slint
+msgid "Speed"
+msgstr "Velocidad"
+
 #: crates/openrage-ui/ui/windows/viewer.slint:966
 msgid "Colour combination"
 msgstr "Combinación de colores"
