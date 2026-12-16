@@ -558,10 +558,10 @@ pub(crate) enum Command {
     History,
     /// Undo the newest change to the mods folder.
     Undo,
-    /// GTA IV: where changes go, `update` (the update folder, default) or
-    /// `game` (the game's own files, originals kept). Without a value: show it.
+    /// Where changes go: `update` (the game's mods, update or lml/replace folder, default)
+    /// or `game` (the game's own files, originals kept). Without a value: show it.
     WriteTarget { target: Option<String> },
-    /// GTA IV: game files changed in place whose originals are kept.
+    /// Game files changed in place whose originals are kept.
     Originals {
         /// Put the original of this file back (path relative to the game folder).
         #[arg(long, value_name = "PATH")]
