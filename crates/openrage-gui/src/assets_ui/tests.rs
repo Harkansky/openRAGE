@@ -184,8 +184,61 @@ fn gta4_shows_the_asset_areas() {
 }
 
 #[test]
+fn gta6_shows_the_asset_areas_without_a_pack() {
+    let game = game_with("assets-gta6", "game_scarlett_master.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    assert!(ui.get_assets_available());
+    assert_eq!(ui.get_asset_game(), "gta6");
+    for label in ["Vehicles", "Weapons", "Peds", "Props"] {
+        assert!(nav_shows(&ui, label), "{label}");
+    }
+    ui.invoke_section_chosen(SECTION_VEHICLES);
+    assert_eq!(ui.get_asset_pack_state(), 0);
+}
+
+/// Puts `list` on the page of `category`, opens the first card and waits
+/// until its details have slid in.
+fn show_first(ui: &AppWindow, category: Category, list: Vec<Asset>) {
+    use slint::ComponentHandle;
+    with_state(|s| {
+        s.current = category;
+        s.shelves[category.index()] = Shelf { list: Arc::new(list), ..Shelf::default() };
+    });
+    ui.set_section(SECTION_VEHICLES + category.index() as i32);
+    show_shelf(ui);
+    ui.show().expect("shown");
+    card_chosen(ui, 0);
+    for _ in 0..6 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_person_of_gta6_has_a_shared_body_but_no_picture_and_no_3d_button() {
+    let game = game_with("assets-gta6-ped", "game_scarlett_master.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let body = "a.rpf/ambient_malebody.#ft";
+    let mut person = asset("hash_00C0FFE1", "", "civilian");
+    (person.game, person.category) = (Game::Gta6, Category::Peds);
+    person.ids = vec![("body".into(), body.into()), ("meta".into(), "a.rpf/metapeds.#mt".into())];
+    let mut animal = person.clone();
+    animal.model_path = Some("a.rpf/cra_toad.#ft".into());
+
+    show_first(&ui, Category::Peds, vec![person]);
+    assert!(!ui.get_asset_detail_has_model() && !ui.get_asset_detail_has_picture());
+    assert_eq!(ui.get_asset_missing_pictures(), 0, "there is nothing to draw");
+    assert_eq!(ui.get_asset_detail_files().row_data(0).unwrap().path, body);
+    assert_eq!(ui.get_asset_detail_ids().row_data(0).unwrap().value, "0x00C0FFE1");
+    assert!(nav_shows(&ui, "Show in File Explorer"), "the details are open");
+    assert!(!nav_shows(&ui, "Open in 3D view"));
+
+    show_first(&ui, Category::Peds, vec![animal]);
+    assert!(nav_shows(&ui, "Open in 3D view"));
+}
+
+#[test]
 fn games_without_a_catalogue_leave_the_asset_areas_out() {
-    for (name, exe) in [("rdr2", "RDR2.exe"), ("gta6", "game_scarlett_master.exe")] {
+    for (name, exe) in [("rdr2", "RDR2.exe")] {
         let game = game_with(&format!("assets-{name}"), exe);
         let ui = open_game(&game, SECTION_FILES);
         assert!(!ui.get_assets_available(), "{name}");
@@ -207,7 +260,7 @@ fn opening_a_game_without_a_catalogue_leaves_the_asset_explorer_for_the_files() 
 
 #[test]
 fn an_asset_area_asked_for_anyway_names_the_supported_games() {
-    let game = game_with("assets-notice", "game_scarlett_master.exe");
+    let game = game_with("assets-notice", "RDR2.exe");
     let ui = open_game(&game, SECTION_FILES);
     ui.invoke_section_chosen(SECTION_VEHICLES);
     assert_eq!(ui.get_section(), SECTION_VEHICLES);

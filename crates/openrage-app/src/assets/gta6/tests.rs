@@ -115,7 +115,7 @@ fn gta6_game_gives_assets_whose_models_load() {
             assets.len(),
             count(&|a| a.model_path.is_some()),
             count(&|a| bare_hash(&a.name).is_some()),
-            count(&|a| a.title != a.name),
+            count(&|a| !a.title.is_empty()),
             count(&|a| !a.stats.is_empty()),
             count(&|a| !a.extra.is_empty()),
         );

@@ -1,6 +1,6 @@
 # Seitennavigation und Asset Explorer: Entwurf
 
-Status: Schritte 1–6 gebaut für GTA V und GTA IV mit seinen Episoden (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
+Status: Schritte 1–6 gebaut für GTA V, GTA IV mit seinen Episoden und GTA VI (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
 
 ## 1. Layout
 
@@ -117,12 +117,16 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
 - **Menschen** teilen sich wenige Grundskelette (2397 von 2453 nutzen `ambient_malebody` oder `ambient_femalebody`). Wie jemand aussieht, steht in den
   Kits; das wertet der Lader noch nicht aus. Statt eines fremden Körpers hat der Eintrag kein
   Modell, sondern nur die Detailzeile `body` mit dem Grundskelett.
+  Solche Einträge zeigen das Kategoriesymbol und keinen Knopf für die 3D-Ansicht. Umstellen lässt sich das an einer
+  Stelle: `model_path` in `assets/gta6/peds.rs`.
 - **Waffen:** Das Modell ist bei Schusswaffen nur das Grundteil. Lauf, Magazin usw. stehen in der
   Bauteiltabelle, zusammengesetzt werden sie noch nicht. Einen Anzeigenamen verknüpfen die Dateien nicht.
 - **Handling:** Viele Einträge bauen auf einem anderen auf (Zeile `parent`). Gezeigt werden nur die
   Werte, die der Eintrag selbst hat.
 - **Tiere ohne Körper:** Bei 8 der 261 findet der Lader keine Körperteile und zeigt nur die Hülle des Skeletts
   (z. B. `crm_cat_shorthairamerican_m_00`).
+- **Aus für GTA VI:** Bilderpaket (Bilder entstehen lokal), Lack, Liveries, Kleidung, Fahrzeug-Mods und das
+  Mod-Abzeichen (`Source::mods`).
 - **Nicht enthalten:** Modelle der Inhaltspakete (`pack/…`). Dort liegen vor allem Gelände und
   Schiffsteile; ihre Ordner haben keine Namen, an denen man Props erkennen könnte.
 - **Lesezeit** (Release-Build, 8 Threads, Rechner durch andere Arbeit ausgelastet): erster Zugriff

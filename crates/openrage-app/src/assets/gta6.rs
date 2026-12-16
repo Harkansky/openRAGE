@@ -10,14 +10,18 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use anyhow::{Context as _, Result};
 use rage_core::hash::{jenkins_bytes, joaat};
+use rage_crypto::GtaVKeys;
 use rage_rpf::Rpf9;
 use rage_rpf::vfs::Node;
 use rayon::prelude::*;
 use roxmltree::{Document, Node as Xml};
 
+use super::game::Source;
 use super::vehicles::{Fields, item_fields};
 use super::{Asset, Category};
+use crate::models::LoadedModel;
 
 pub mod peds;
 pub mod props;
@@ -30,6 +34,46 @@ mod tests;
 
 /// The texts of the game's interface, in American English.
 const TEXTS: &str = "data.rpf/data/lang/american_final.rpf/GLOBAL.#ldbmt";
+
+pub struct Gta6;
+
+impl Source for Gta6 {
+    fn key(&self) -> &'static str {
+        "gta6"
+    }
+
+    fn name(&self) -> &'static str {
+        "GTA VI"
+    }
+
+    fn is_dir(&self, dir: &Path) -> bool {
+        crate::detect::is_gta6_dir(dir)
+    }
+
+    fn open(&self, _game_dir: &Path) -> Result<Option<Arc<GtaVKeys>>> {
+        crate::rpf9::register(Arc::new(|_| {}));
+        Ok(None)
+    }
+
+    fn catalogue(&self, category: Category, game_dir: &Path, _keys: Option<Arc<GtaVKeys>>) -> Vec<Asset> {
+        catalogue(category, game_dir)
+    }
+
+    fn load(&self, game_dir: &Path, _keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel> {
+        let path = asset.model_path.as_ref().with_context(|| format!("{} has no model", asset.name))?;
+        crate::models::load(game_dir, None, path)
+    }
+
+    /// Its content packs bring no assets of the four categories.
+    fn dlc<'a>(&self, _path: &'a str) -> Option<&'a str> {
+        None
+    }
+
+    /// No mods folder is loaded by the game yet.
+    fn mods(&self) -> bool {
+        false
+    }
+}
 
 /// The `category` assets of the GTA VI game in `game_dir`, sorted by name.
 /// What cannot be read is left out.

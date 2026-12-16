@@ -89,7 +89,7 @@ fn vehicle(
     let title = match (make, texts.of(field(&fields, "gameName"))) {
         (Some(make), Some(text)) => format!("{make} {text}"),
         (None, Some(text)) => text.to_owned(),
-        (_, None) => name.clone(),
+        (_, None) => String::new(),
     };
     let handling_id = field(&fields, "handlingId").unwrap_or_default().to_owned();
     let extra = handling.get(&value_hash(&handling_id)).cloned().unwrap_or_default();
@@ -171,7 +171,7 @@ mod tests {
             ("vehicleClass".to_owned(), "hash_C3E4F1AC".to_owned()),
         ];
         let asset = vehicle(fields, "m", &Models::default(), &Texts::default(), &HashMap::new()).unwrap();
-        assert_eq!((asset.title.as_str(), asset.class.as_str()), ("sled", "other"));
+        assert_eq!((asset.title.as_str(), asset.class.as_str()), ("", "other"));
         assert_eq!(asset.model_path, None);
         assert!(asset.stats.is_empty());
     }

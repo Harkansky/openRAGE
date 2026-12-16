@@ -141,7 +141,8 @@ fn weapon(weapon: &Weapon, found: &Found, models: &Models, names: &Names) -> Opt
     };
     Some(Asset {
         category: Category::Weapons,
-        title: name.clone(),
+        // The files link no text to it.
+        title: String::new(),
         class,
         ids: super::super::file_rows(Some(&model_path), &weapon.meta_path),
         stats: weapon.stats.clone(),

@@ -60,6 +60,8 @@ fn ped(fields: Fields, skeletons: &HashMap<u64, String>, texts: &Texts) -> Optio
     let shared =
         |path: &&String| path.rsplit('/').next().is_some_and(|file| file.to_ascii_lowercase().starts_with(SHARED));
     let body = skeleton.filter(shared);
+    // Without its kits every person would show the same body: none is shown.
+    // To show the shared one instead, take `skeleton` as it is.
     let model_path = skeleton.filter(|s| !shared(s)).cloned();
     let mut ids = super::super::file_rows(model_path.as_ref(), METAPEDS);
     if let Some(body) = body {
@@ -67,7 +69,7 @@ fn ped(fields: Fields, skeletons: &HashMap<u64, String>, texts: &Texts) -> Optio
     }
     Some(Asset {
         category: Category::Peds,
-        title: texts.of(field(&fields, LABEL)).map_or_else(|| name.clone(), str::to_owned),
+        title: texts.of(field(&fields, LABEL)).unwrap_or_default().to_owned(),
         class: field(&fields, "RelationshipGroup").and_then(|g| label(g, "REL_")).unwrap_or_else(|| "other".to_owned()),
         info: field(&fields, KIND).and_then(|k| label(k, "")).filter(|k| k != "none").unwrap_or_default(),
         ids,
