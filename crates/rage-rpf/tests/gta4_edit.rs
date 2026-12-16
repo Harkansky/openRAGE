@@ -149,7 +149,10 @@ fn replaced_vehicle_files_get_the_entries_the_game_expects() {
     };
     commit_img(&path, None, &[set("turismo.wtd", &file(8, 1, 500)), set("turismo.wft", &file(112, 2, 900))]).unwrap();
     let (wtd, wft) = (file(8, 3, 9000), file(112, 4, 20_000));
-    commit_img(&path, None, &[set("Turismo.wtd", &wtd), set("Turismo.wft", &wft)]).unwrap();
+    // The second as OpenRAGE extracts it: whole blocks, with the padding behind it.
+    let mut extracted = wft.clone();
+    extracted.resize(wft.len().next_multiple_of(2048), 0);
+    commit_img(&path, None, &[set("Turismo.wtd", &wtd), set("Turismo.wft", &extracted)]).unwrap();
 
     // The hand-made image has no padding for its plain files.
     let (entries, differ) = check_table(&path, None).unwrap();

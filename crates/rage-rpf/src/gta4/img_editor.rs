@@ -112,8 +112,12 @@ fn parse_items(toc: &[u8], count: usize, path: &Path) -> Result<Vec<Item>, RpfEr
     Ok(items)
 }
 
-/// An entry for new data.
-fn item_for(name: &str, data: Vec<u8>) -> Result<Item, RpfError> {
+/// An entry for new data. Extracted resources still have the padding to whole
+/// blocks behind them; it goes, as the entry says how much there is.
+fn item_for(name: &str, mut data: Vec<u8>) -> Result<Item, RpfError> {
+    if let Some(len) = resource_len(&data) {
+        data.truncate(len);
+    }
     let blocks = (data.len() as u64).div_ceil(BLOCK);
     if blocks > u16::MAX as u64 {
         return Err(RpfError::BadPath(
@@ -279,10 +283,16 @@ pub fn commit_img(path: &Path, key: Option<&Gta4Key>, edits: &[ImgEdit]) -> Resu
     keeping_backup(|before| commit_img_with(path, key, edits, before))
 }
 
+/// Larger resources are not unpacked to find their end (none of the game's is near it).
+const MAX_RESOURCE: usize = 1 << 28;
+
 /// Bytes of a stored resource without the padding behind it.
 fn resource_len(data: &[u8]) -> Option<usize> {
     let (_, flags) = rage_resource::rsc5_header(data)?;
     let (system, graphics) = rage_resource::rsc5_sizes(flags);
+    if system + graphics > MAX_RESOURCE {
+        return None;
+    }
     let mut inflate = flate2::Decompress::new(true);
     let mut out = vec![0u8; system + graphics + 1];
     let status = inflate.decompress(&data[12..], &mut out, flate2::FlushDecompress::Finish).ok()?;
