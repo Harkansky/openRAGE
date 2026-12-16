@@ -126,7 +126,7 @@ fn a_file_row_of_a_model_can_be_viewed_and_exported() {
     assert!(row.can_view && row.can_import_openformats);
     assert_eq!((row.icon.as_str(), row.kind.as_str(), row.size.as_str()), ("model", "Drawable", "10B"));
     let dict = file_row(&item("adder.ydd", ItemKind::Resource));
-    assert!(!dict.can_import_openformats);
+    assert!(dict.can_import_openformats);
 }
 
 #[test]

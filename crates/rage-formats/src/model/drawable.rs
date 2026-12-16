@@ -806,7 +806,11 @@ pub(crate) fn legacy_layout(res: &Resource, decl: u64, stride: usize) -> Result<
             match k {
                 0 => layout.position = slot,
                 1 => layout.weights = slot,
-                2 => layout.indices = slot,
+                2 => {
+                    // Typed like a colour, but bytes: indices into the bone table.
+                    let bytes = if enc == Encoding::Unorm8x4 { Encoding::Uint8x4 } else { enc };
+                    layout.indices = Some((offset, bytes));
+                }
                 3 => layout.normal = slot,
                 4 => layout.color = slot,
                 5 => layout.color1 = slot,

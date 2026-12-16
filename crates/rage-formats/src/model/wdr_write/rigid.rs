@@ -77,6 +77,8 @@ fn pick(m: &NewMesh, indices: &[u32]) -> NewMesh {
         colors: of(&m.colors, &used),
         bones: of(&m.bones, &used),
         blend: of(&m.blend, &used),
+        components: m.components.iter().map(|(slot, values)| (*slot, of(values, &used))).collect(),
+        model: m.model,
         indices: indices.iter().filter_map(|i| used.binary_search(i).ok()).map(|i| i as u32).collect(),
     }
 }

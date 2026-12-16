@@ -110,9 +110,9 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions", "paths", "scripts", "media"])]
         cutscenes: bool,
         /// With --textures: also rebuild every dictionary and check that it reads back identically.
-        /// With --models: write every GTA V Enhanced drawable (.ydr, .yft, .ydd) anew with its own
+        /// With --models: write every GTA V drawable (.ydr, .yft, .ydd) anew with its own
         /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
-        /// With --collisions: write every GTA V Enhanced collision (.ybn, and those of .ydr) anew
+        /// With --collisions: write every GTA V collision (.ybn, and those of .ydr) anew
         /// from its own triangles and check that it reads back the same; GTA IV: .wbn, .wbd and .wft.
         /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
         /// anew, and check that it reads back the same.
@@ -127,9 +127,9 @@ pub(crate) enum Command {
         #[arg(long)]
         rebuild: bool,
         /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
-        /// OpenIV openFormats text and read it back, checking that nothing changes; GTA V
-        /// Enhanced drawables and fragments are also imported back onto themselves (meshes
-        /// written anew) and must read back as the original.
+        /// OpenIV openFormats text and read it back, checking that nothing changes; models are
+        /// also imported back onto themselves (meshes written anew) and must hold the same
+        /// detail levels, models and vertices as the original.
         #[arg(long, requires = "models")]
         openformats: bool,
     },
@@ -331,7 +331,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEXT")]
         import: Option<PathBuf>,
     },
-    /// Replace the meshes of a GTA V Enhanced drawable (.ydr), fragment (.yft: vehicles, their
+    /// Replace the meshes of a GTA V drawable (.ydr), fragment (.yft: vehicles, their
     /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ model. The
     /// model's shaders and textures stay; OBJ materials go to its shaders in order. Vehicles: OBJ
     /// parts named like a bone (`door_dside_f`, `bonnet`) move with it, parts named after the
@@ -389,9 +389,9 @@ pub(crate) enum Command {
         #[arg(short, long, default_value = ".")]
         out: PathBuf,
     },
-    /// Import openFormats files (.odr, .oft, .otd) onto the game file they belong to: its
+    /// Import openFormats files (.odr, .oft, .odd, .otd) onto the game file they belong to: its
     /// meshes, detail levels and embedded textures (dictionaries: textures) are replaced, its
-    /// shaders, skeleton and physics stay. GTA V Enhanced models; texture dictionaries of both.
+    /// shaders, skeleton and physics stay. GTA V Legacy and Enhanced.
     ImportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,

@@ -77,7 +77,7 @@ pub(crate) fn export(ui: &AppWindow, vpath: String) {
 /// into the mods folder (undoable, like Replace…).
 pub(crate) fn import(ui: &AppWindow) {
     let Some((vpath, name)) = selected_entry() else { return };
-    let Some(kind) = Kind::of_game_file(&name).filter(|k| k.can_import()) else {
+    let Some(kind) = Kind::of_game_file(&name) else {
         return show_error(ui, format!("openFormats cannot be imported onto {name}"));
     };
     let template = match read_resource(&vpath) {
