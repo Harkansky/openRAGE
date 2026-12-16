@@ -165,7 +165,8 @@ fn gta5_shows_the_asset_areas() {
     let game = game_with("assets-gta5", "GTA5.exe");
     let ui = open_game(&game, SECTION_FILES);
     assert!(ui.get_assets_available());
-    assert_eq!(ui.get_asset_games(), "GTA V");
+    assert_eq!(ui.get_asset_games(), assets::supported_games().join(", "));
+    assert_eq!(ui.get_asset_game(), "gta5");
     for label in ["Vehicles", "Weapons", "Peds", "Props"] {
         assert!(nav_shows(&ui, label), "{label}");
     }
@@ -200,5 +201,26 @@ fn an_asset_area_asked_for_anyway_names_the_supported_games() {
     ui.invoke_section_chosen(SECTION_VEHICLES);
     assert_eq!(ui.get_section(), SECTION_VEHICLES);
     assert_eq!(ui.get_asset_state(), STATE_UNAVAILABLE);
-    assert_eq!(ui.get_asset_games(), assets::SUPPORTED_GAMES.join(", "));
+    assert_eq!(ui.get_asset_games(), assets::supported_games().join(", "));
+}
+
+#[test]
+fn pictures_lie_below_the_key_of_their_game() {
+    for game in Game::ALL {
+        let mut v = asset("WEAPON_PISTOL", "", "pistol");
+        (v.game, v.category) = (game, Category::Weapons);
+        assert_eq!(relative(&v), format!("{}/weapons/weapon_pistol.webp", game.key()));
+    }
+}
+
+#[test]
+fn the_pack_banner_belongs_to_the_open_game() {
+    let gta5 = game_with("assets-pack-gta5", "GTA5.exe");
+    let ui = open_game(&gta5, SECTION_FILES);
+    ui.invoke_section_chosen(SECTION_VEHICLES);
+    assert_eq!(ui.get_asset_pack_state(), 1, "the pack of GTA V is offered");
+    let other = game_with("assets-pack-other", "RDR2.exe");
+    let ui = open_game(&other, SECTION_FILES);
+    assert_eq!(ui.get_asset_pack_state(), 0);
+    assert_eq!(ui.get_asset_game(), "");
 }

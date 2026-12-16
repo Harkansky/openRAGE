@@ -39,7 +39,7 @@ pub(super) fn start_pictures(ui: &AppWindow, todo: Vec<Asset>, root: PathBuf) {
 /// Pictures loaded at once: models are read side by side, drawn one by one.
 const BATCH: usize = 8;
 
-/// Renders the pictures of `todo` into `root` (`gta5/<category>/<name>.webp`),
+/// Renders the pictures of `todo` into `root` (`<game>/<category>/<name>.webp`),
 /// calling `progress` with the number done, until `stop` is set.
 pub(super) fn make_all(
     game_dir: &Path,
@@ -67,11 +67,11 @@ pub(super) fn make_all(
 }
 
 pub(super) fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, v: &Asset) -> anyhow::Result<Arc<ModelPreview>> {
-    Ok(Arc::new(model_preview(openrage_app::assets::dress::load(game_dir, keys, v)?)))
+    Ok(Arc::new(model_preview(assets::load(game_dir, keys, v)?)))
 }
 
 pub(super) fn write(root: &Path, v: &Asset, data: &[u8]) -> anyhow::Result<()> {
-    let file = root.join(relative(v.category, &v.name));
+    let file = root.join(relative(v));
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -125,15 +125,17 @@ pub(super) fn thumbs_args(args: &[String]) -> anyhow::Result<ThumbsArgs> {
 
 /// `openrage-gui --thumbs [<folder>] [--category <vehicles|weapons|peds|props>]…
 /// [--missing] [--only <name>]…`: makes the preview pictures of the
-/// configured GTA V game without opening a window (for the downloadable
+/// configured game without opening a window (for the downloadable
 /// picture packs, see openRAGE-org/openrage-thumbnails; without `--category`
 /// the vehicles, weapons and peds). Default folder: the cache, which the asset
 /// explorer reads first.
 pub(crate) fn thumbs_command(args: &[String]) -> anyhow::Result<()> {
     let cfg = Config::load();
-    let dir = cfg.default_game.clone().or(cfg.game_dir.clone()).filter(|d| assets::supports(d));
-    let dir = dir.context("the default game is no GTA V (Settings → Game)")?;
-    let keys = load_keys()?;
+    let dir = cfg.default_game.clone().or(cfg.game_dir.clone()).unwrap_or_default();
+    let game = Game::of(&dir).with_context(|| {
+        format!("the default game is none of {} (Settings → Game)", assets::supported_games().join(", "))
+    })?;
+    let keys = game.source().open(&dir)?;
     let a = thumbs_args(args)?;
     for category in &a.categories {
         let todo: Vec<Asset> = assets::catalogue(*category, &dir, keys.clone())
@@ -141,7 +143,7 @@ pub(crate) fn thumbs_command(args: &[String]) -> anyhow::Result<()> {
             .filter(|v| {
                 v.model_path.is_some() && (a.only.is_empty() || a.only.iter().any(|o| o.eq_ignore_ascii_case(&v.name)))
             })
-            .filter(|v| !a.missing || !a.root.join(relative(v.category, &v.name)).exists())
+            .filter(|v| !a.missing || !a.root.join(relative(v)).exists())
             .collect();
         let started = std::time::Instant::now();
         let total = todo.len();

@@ -1223,6 +1223,18 @@ export component AppWindow inherits Window {
     // Asset explorer: whether the open game has catalogues, and the games that do ("GTA V")
     in property <bool> assets-available;
     in property <string> asset-games;
+    // The open game's short name (`Source::key`, "gta5"), empty without catalogues.
+    in property <string> asset-game;
+    // Titles of the two tables in the details: the game's own names for where they come
+    // from. Another game gets a branch of its own before the last line, GTA V's.
+    pure function asset-meta-title() -> string {
+        root.section == Sections.weapons ? @tr("Weapon definition (weapons.meta)")
+            : root.section == Sections.peds ? @tr("Ped definition (peds.meta)")
+            : root.section == Sections.props ? @tr("Archetype (.ytyp)") : @tr("Vehicle definition (vehicles.meta)")
+    }
+    pure function asset-extra-title() -> string {
+        root.section == Sections.weapons ? @tr("Components") : @tr("Handling (handling.meta)")
+    }
     in property <[AssetCard]> asset-cards;
     in property <int> asset-total;
     in property <[AssetChip]> asset-chips;
@@ -4045,10 +4057,8 @@ export component AppWindow inherits Window {
                 placeholder: root.section == Sections.weapons ? @image-url("../icons/weapon.svg")
                     : root.section == Sections.peds ? @image-url("../icons/ped.svg")
                     : root.section == Sections.props ? @image-url("../icons/prop.svg") : @image-url("../icons/car.svg");
-                meta-title: root.section == Sections.weapons ? @tr("Weapon definition (weapons.meta)")
-                    : root.section == Sections.peds ? @tr("Ped definition (peds.meta)")
-                    : root.section == Sections.props ? @tr("Archetype (.ytyp)") : @tr("Vehicle definition (vehicles.meta)");
-                extra-title: root.section == Sections.weapons ? @tr("Components") : @tr("Handling (handling.meta)");
+                meta-title: root.asset-meta-title();
+                extra-title: root.asset-extra-title();
                 mono-font: root.mono-font;
                 cards: root.asset-cards;
                 total: root.asset-total;

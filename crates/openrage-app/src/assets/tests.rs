@@ -4,6 +4,7 @@ use super::paint::{Kinds, Paint, colour_for, parse_palette, parse_variations, pi
 use super::thumbs::{fit, opaque_bounds, relative_path};
 use super::vehicles::{Found, model_name, parse_handling_meta, parse_vehicles_meta, stats, title};
 use super::{Category, dlc_pack, enum_label, peds, props, vehicles, weapons};
+use super::{Game, catalogue, supported_games, supports};
 
 const VEHICLES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <CVehicleModelInfo__InitDataList>
@@ -488,4 +489,20 @@ fn a_prop_takes_the_dictionary_its_archetype_names() {
     assert_eq!(props::texture_dictionary(xml, "APA_MP_APA_Y1_L1A"), Some(wanted));
     assert_eq!(props::texture_dictionary(xml, "prop_other"), None);
     assert_eq!(props::texture_dictionary(xml, "prop_missing"), None);
+}
+
+#[test]
+fn every_game_has_a_key_of_its_own() {
+    let keys: std::collections::HashSet<&str> = Game::ALL.into_iter().map(Game::key).collect();
+    assert_eq!(keys.len(), Game::ALL.len());
+    assert!(keys.iter().all(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())));
+    assert_eq!(supported_games().len(), Game::ALL.len());
+}
+
+#[test]
+fn a_folder_without_a_known_game_has_no_catalogue() {
+    let dir = std::env::temp_dir().join(format!("openrage-no-game-{}", std::process::id()));
+    assert_eq!(Game::of(&dir), None);
+    assert!(!supports(&dir));
+    assert!(catalogue(Category::Vehicles, &dir, None).is_empty());
 }
