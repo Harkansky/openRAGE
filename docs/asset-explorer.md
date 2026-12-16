@@ -49,10 +49,10 @@ Status: Schritte 1–6 gebaut für GTA V und GTA IV mit seinen Episoden (Navigat
 
 | Kategorie | GTA V (Legacy/Enhanced) | RDR2 | GTA IV | GTA VI |
 |---|---|---|---|---|
-| Fahrzeuge | `vehicles.meta` (Modell, Anzeigename, Klasse, Hersteller), `handling.meta`, `carcols.meta`/`carvariations.meta` (Liveries, Mods); Modelle `*.yft` in `vehicles.rpf` + DLC-Packs | `vehicles.meta`/`handling.meta` (PSO/RBF) | `vehicles.ide`, `handling.dat` (Text) | noch offen, über RPF9-Namen |
-| Waffen | `weapons*.meta`, `weaponcomponents.meta`, `weaponarchetypes.meta` | `weapons.meta` | `weaponinfo.xml` | offen |
-| Peds | `peds.meta`, Komponenten aus `*.ymt` | `peds.meta` | `peds.ide` | offen |
-| Props | Archetypen aus `*.ytyp` | `*.ytyp` | `*.ide` | offen |
+| Fahrzeuge | `vehicles.meta` (Modell, Anzeigename, Klasse, Hersteller), `handling.meta`, `carcols.meta`/`carvariations.meta` (Liveries, Mods); Modelle `*.yft` in `vehicles.rpf` + DLC-Packs | `vehicles.meta`/`handling.meta` (PSO/RBF) | `vehicles.ide`, `handling.dat` (Text) | `vehicle_metadata.rpf` (je Fahrzeug eine `.#mt`), `vehiclehandling.#mt`, Anzeigenamen aus `GLOBAL.#ldbmt`; Modelle `*.#ft` unter `levels/americas/vehicles/` |
+| Waffen | `weapons*.meta`, `weaponcomponents.meta`, `weaponarchetypes.meta` | `weapons.meta` | `weaponinfo.xml` | `weapon_metadata.rpf` (Waffen, Elemente, Zusammenbau); Modelle in `weapons.rpf`, einige unter den Props |
+| Peds | `peds.meta`, Komponenten aus `*.ymt` | `peds.meta` | `peds.ide` | `metapeds.#mt`; Namen aus den Dateinamen in `character_kits_streamed.rpf`; Skelette in `metaped_fragments.rpf` |
+| Props | Archetypen aus `*.ytyp` | `*.ytyp` | `*.ide` | Archetypen aus den `.#typ` unter `levels/americas/props/` |
 
 DLC-Packs überschreiben Basisdaten: Reihenfolge wie im Spiel (`dlclist.xml`,
 `update.rpf` zuletzt). Der Index (`rage-index`) liefert die Fundstellen, damit nicht
@@ -100,10 +100,42 @@ Grundspiel.
 - Für GTA IV gibt es kein Bilderpaket. Es wird auch keins angeboten; die Kacheln zeigen das
   Kategoriesymbol, bis die Bilder lokal erzeugt sind („fehlende Bilder erzeugen“).
 
+### Kategorien in GTA VI
+
+Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katalog nicht.
+
+| Bereich | Einträge | Klasse (Filterchips) | Detailtabellen | Modell |
+|---|---|---|---|---|
+| Fahrzeuge | 327: Typ `E59AA857` in `packs.rpf/packs/base/data/vehicles/vehicle_metadata.rpf`; Name aus Hersteller und `gameName` (323 haben einen Text) | `vehicleClass` | Definition, eigene Werte aus `data.rpf/data/vehiclehandling.#mt` | `.#ft`, alle 327 |
+| Waffen | 76 von 112: Typ `454C2E3B` in `…/data/weapons/weapon_metadata.rpf`, nur mit Modell; Namen aus `weaponcontent.#mt` | `Group` | Definition, Bauteile je Steckplatz der üblichen Zusammenstellung | `.#dr`/`.#ft` des ersten Elements |
+| Peds | 2714 in `…/data/metapeds.#mt`; 301 mit Namen, 360 mit Anzeigetext | `RelationshipGroup` | Definition | Tiere: eigenes Skelett (261), das der Lader zum ganzen Tier zusammensetzt; Menschen: keins |
+| Props | 23 894 Modelle unter `levels.rpf/levels/americas/props/` ohne grobe Fernversionen, alle mit Archetyp | Ordner (`roadside`, `signs` …) | Archetyp (Größe, Detailabstand) | `.#dr`/`.#ft` |
+
+- **Namen:** Die Dateien nennen das meiste nur als Hash. Ein Name erscheint nur, wenn er als
+  Text im Spiel steht (Dateinamen, Listen) oder in der Wortliste `assets/gta6/words.rs`
+  und sein Hash passt. Sonst steht dort `hash_0E0E822D`.
+- **Menschen** teilen sich wenige Grundskelette (2397 von 2453 nutzen `ambient_malebody` oder `ambient_femalebody`). Wie jemand aussieht, steht in den
+  Kits; das wertet der Lader noch nicht aus. Statt eines fremden Körpers hat der Eintrag kein
+  Modell, sondern nur die Detailzeile `body` mit dem Grundskelett.
+- **Waffen:** Das Modell ist bei Schusswaffen nur das Grundteil. Lauf, Magazin usw. stehen in der
+  Bauteiltabelle, zusammengesetzt werden sie noch nicht. Einen Anzeigenamen verknüpfen die Dateien nicht.
+- **Handling:** Viele Einträge bauen auf einem anderen auf (Zeile `parent`). Gezeigt werden nur die
+  Werte, die der Eintrag selbst hat.
+- **Tiere ohne Körper:** Bei 8 der 261 findet der Lader keine Körperteile und zeigt nur die Hülle des Skeletts
+  (z. B. `crm_cat_shorthairamerican_m_00`).
+- **Nicht enthalten:** Modelle der Inhaltspakete (`pack/…`). Dort liegen vor allem Gelände und
+  Schiffsteile; ihre Ordner haben keine Namen, an denen man Props erkennen könnte.
+- **Lesezeit** (Release-Build, 8 Threads, Rechner durch andere Arbeit ausgelastet): erster Zugriff
+  aufs Spiel 5 s, danach Fahrzeuge 17 s, Waffen 2,4 s, Peds 0,5 s, Props 4,7 s; höchstens 1 GB
+  Arbeitsspeicher samt geladener Modelle. Bei den Fahrzeugen kostet vor allem das Öffnen der
+  Modellarchive: Der Archivleser sucht darin die Namen noch unbenannter Dateien. Ohne die Namensliste
+  aus dem Suchindex dauern auch die anderen Bereiche deutlich länger.
+- **Prüfen am echten Spiel:** Test `gta6_game_gives_assets_whose_models_load` (`--ignored`, `OPENRAGE_GAME_DIR`).
+
 ### Spiele mit und ohne Katalog
 
 `openrage_app::assets::Game` nennt die Spiele mit Katalog. Jedes hat ein eigenes Modul
-(`assets/gta5.rs`, `assets/gta4.rs`), das `assets::game::Source` umsetzt: Kurzname für
+(`assets/gta5.rs`, `assets/gta4.rs`, `assets/gta6.rs`), das `assets::game::Source` umsetzt: Kurzname für
 Bildpfade und Einstellungen, Erkennung des Ordners, Katalog, Modell laden, DLC oder Episode
 einer Datei, Bildname und ob es ein Bilderpaket gibt. Seiten, Bilder, Pakete und Caches
 fragen nur das Spiel und halten die Spiele über den Kurznamen getrennt.
@@ -114,7 +146,7 @@ Ein weiteres Spiel braucht:
 2. eine Variante in `Game`, den Eintrag in `Game::ALL` und den Zweig in `Game::source`,
 3. die Titel seiner Detailtabellen in `asset-meta-title()`/`asset-extra-title()` (`main.slint`).
 
-Für alle anderen Spiele (RDR2, GTA VI) blendet die Seitennavigation die
+Für alle anderen Spiele (RDR2) blendet die Seitennavigation die
 Gruppe *Assets* ganz aus, statt sie ausgegraut zu zeigen. Ist beim Öffnen eines
 solchen Spiels gerade ein Asset-Bereich offen, wechselt die Seite in den File
 Explorer. Wird ein Asset-Bereich trotzdem aufgerufen (etwa über
@@ -192,5 +224,5 @@ wird nichts gerendert.
 3. Fahrzeuge für GTA V: `vehicles.meta` + `handling.meta` lesen, Detailansicht.
 4. Vorschaubilder (`openrage-gui --thumbs`, Bilderpaket je Spiel) und Cache; Anzeige der Bilder.
 5. ModHub-Bereich mit den vorhandenen Mod-Funktionen.
-6. Weitere Kategorien (Waffen, Peds, Props) – GTA V und GTA IV erledigt; weitere Spiele offen.
+6. Weitere Kategorien (Waffen, Peds, Props) – GTA V, GTA IV und GTA VI erledigt; weitere Spiele offen.
 7. Später: Fahrzeug-Mods, Liveries, Ped-Komponenten; Mod Store.
