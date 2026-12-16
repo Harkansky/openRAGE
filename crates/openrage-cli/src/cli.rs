@@ -322,8 +322,8 @@ pub(crate) enum Command {
         /// Write the text to this file instead of printing it.
         #[arg(short, long)]
         out: Option<PathBuf>,
-        /// GTA IV placement file (.wpl): read this edited text and write the file back
-        /// (update folder, or the game files when chosen; undo with `openrage undo`).
+        /// Read this edited text and write the file back (mods folder; GTA IV: update folder,
+        /// or the game files when chosen; undo with `openrage undo`).
         #[arg(long, value_name = "TEXT", conflicts_with = "out")]
         import: Option<PathBuf>,
     },

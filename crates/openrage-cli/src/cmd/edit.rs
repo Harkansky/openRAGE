@@ -633,19 +633,34 @@ pub(crate) fn cmd_undo(game_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes an edited placement text back into the `.wpl` at `path`.
-pub(crate) fn cmd_import_wpl(game_dir: &Path, path: &str, file: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    if !path.to_ascii_lowercase().ends_with(".wpl") {
-        bail!("--import works for GTA IV placement files (.wpl)");
+/// Writes an edited text back into the text table or placement file (`.wpl`) at `path`.
+pub(crate) fn cmd_import_text(game_dir: &Path, path: &str, file: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    use openrage_app::texttable::{self, Kind};
+    let table = Kind::of(path);
+    if table.is_none() && !path.to_ascii_lowercase().ends_with(".wpl") {
+        bail!("--import works for text tables (.gxt, .gxt2, .nametable) and GTA IV placement files (.wpl)");
     }
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
+        Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::Gta4File(a, id) => a.read(id)?,
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     };
-    let data = openrage_app::gta4::wpl_from_text(&text, Some(&original))?;
-    if data == original {
+    let (data, unchanged) = match table {
+        Some(kind) => {
+            let data = texttable::from_text(kind, &text).with_context(|| format!("reading {}", file.display()))?;
+            // The original may be laid out differently: what counts is what it says.
+            let unchanged = texttable::to_text(kind, &original)?.0 == texttable::to_text(kind, &data)?.0;
+            (data, unchanged)
+        }
+        None => {
+            let data = openrage_app::gta4::wpl_from_text(&text, Some(&original))?;
+            let unchanged = data == original;
+            (data, unchanged)
+        }
+    };
+    if unchanged {
         outln!("No changes.");
         return Ok(());
     }

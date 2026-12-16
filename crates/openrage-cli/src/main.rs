@@ -388,7 +388,7 @@ fn run() -> Result<()> {
         Command::Script { path, out, strings } => cmd_script(&game_dir, &path, out.as_deref(), strings, keys),
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
-        Command::Text { path, import: Some(file), .. } => cmd_import_wpl(&game_dir, &path, &file, keys),
+        Command::Text { path, import: Some(file), .. } => cmd_import_text(&game_dir, &path, &file, keys),
         Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
         Command::Audio { path, export, entries, find, entry } => {
             if openrage_app::audiodata::is_audio_data(&path) {

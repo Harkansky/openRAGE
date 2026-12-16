@@ -33,7 +33,7 @@ undone.
 | `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body and of its pieces | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdd` |
 | `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove | ✅ PNG, DDS | – | window, `textures` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
-| `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window; `text` only shows them | all 5,498 tables (671,627 texts) go to text and back unchanged |
+| `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
 | `.ide`, `.ipl`, `.dat`, `.cut` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
 | `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | two archives so far (64 collisions, 396,812 triangles): written with their own triangles and read back the same |
 | `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | one archive so far: all 132 with polygons (216 shapes) written with their own triangles and read back the same |
@@ -119,7 +119,6 @@ nothing but spheres and capsules.
 2. Animations (`.wad`).
 3. Sounds: a player, then replacing them.
 4. Effect lists (`.wpfl`).
-5. `.gxt` on the command line (`text --import` takes only `.wpl`).
-6. Navigation meshes and path nodes, not read yet.
-7. Scripts (`.sco`): only worth it with an assembler whose output matches the
+5. Navigation meshes and path nodes, not read yet.
+6. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.
