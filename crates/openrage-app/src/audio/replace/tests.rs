@@ -41,7 +41,9 @@ fn siren() -> u32 {
 #[test]
 fn a_single_sound_takes_any_wav_and_reads_back() {
     let awc = container(&[(0x1234, &[1, 2, 3], 22050)]);
-    let out = replace_with_wavs(&awc, "x.awc", &[wav("my new sound.wav", 1, 44100, &[7, 8, 9, 10])], None).unwrap();
+    let out =
+        replace_with_wavs(&awc, "x.awc", &[wav("my new sound.wav", 1, 44100, &[7, 8, 9, 10])], WavsTo::Named(None))
+            .unwrap();
     let back = Awc::parse(out.data, None).unwrap();
     assert_eq!(back.decode_sound(0).unwrap().samples, [7, 8, 9, 10]);
     assert_eq!(back.sounds[0].sample_rate, 44100);
@@ -56,7 +58,7 @@ fn wavs_go_to_the_sounds_they_are_named_after() {
         wav("vehicles_0abcdef0.wav", 1, 8000, &[10]),
         wav("0x00000077.wav", 1, 8000, &[30]),
     ];
-    let out = replace_with_wavs(&awc, "x.awc", &wavs, None).unwrap();
+    let out = replace_with_wavs(&awc, "x.awc", &wavs, WavsTo::Named(None)).unwrap();
     let back = Awc::parse(out.data, None).unwrap();
     let decoded: Vec<i16> = (0..3).map(|i| back.decode_sound(i).unwrap().samples[0]).collect();
     assert_eq!(decoded, [10, 20, 30]);
@@ -66,16 +68,53 @@ fn wavs_go_to_the_sounds_they_are_named_after() {
 #[test]
 fn an_unnamed_wav_goes_to_the_selected_sound() {
     let awc = container(&[(0x10, &[1], 8000), (0x20, &[2], 8000)]);
-    let out = replace_with_wavs(&awc, "x.awc", &[wav("new.wav", 1, 8000, &[5])], Some(0x20)).unwrap();
+    let out = replace_with_wavs(&awc, "x.awc", &[wav("new.wav", 1, 8000, &[5])], WavsTo::Named(Some(0x20))).unwrap();
     assert_eq!(out.changes[0].id, 0x20);
-    let err = replace_with_wavs(&awc, "x.awc", &[wav("new.wav", 1, 8000, &[5])], None).unwrap_err();
+    let err = replace_with_wavs(&awc, "x.awc", &[wav("new.wav", 1, 8000, &[5])], WavsTo::Named(None)).unwrap_err();
     assert!(err.to_string().contains("new.wav is not named after a sound of x.awc"), "{err}");
+}
+
+#[test]
+fn a_chosen_sound_takes_the_wav_even_when_it_is_named_after_another() {
+    let awc = container(&[(0x10, &[1], 8000), (0x20, &[2], 8000)]);
+    let named = [wav("00000010.wav", 1, 8000, &[5])];
+    let out = replace_with_wavs(&awc, "x.awc", &named, WavsTo::Sound(0x20)).unwrap();
+    assert_eq!(out.changes[0].id, 0x20);
+    // A sound that is gone by now is not added again without a word.
+    let gone = replace_with_wavs(&awc, "x.awc", &named, WavsTo::Sound(0x30)).unwrap_err();
+    assert_eq!(gone.to_string(), "x.awc has no sound 00000030");
+}
+
+#[test]
+fn imported_wavs_that_name_no_sound_are_added_in_the_container_order() {
+    let wavs = [wav("00000010.wav", 1, 8000, &[5]), wav("siren_loop.wav", 1, 8000, &[6])];
+    let sorted = container(&[(0x10, &[1], 8000), (0x1FFF_FFFE, &[2], 8000)]);
+    let out = replace_with_wavs(&sorted, "x.awc", &wavs, WavsTo::NamedOrNew).unwrap();
+    let back = Awc::parse(out.data, None).unwrap();
+    assert_eq!(back.sounds.iter().map(|s| s.id).collect::<Vec<_>>(), [0x10, siren(), 0x1FFF_FFFE]);
+    assert_eq!(back.decode_sound(1).unwrap().samples, [6]);
+    assert!(out.changes[0].old.is_some() && out.changes[1].old.is_none());
+    assert_eq!(out.notes, ["1 sound is new: the game only plays sounds its audio data (.rel) names"]);
+    // Not sorted: the new one comes last.
+    let unsorted = container(&[(0x20, &[1], 8000), (0x10, &[2], 8000)]);
+    let out = replace_with_wavs(&unsorted, "x.awc", &wavs[1..], WavsTo::NamedOrNew).unwrap();
+    let back = Awc::parse(out.data, None).unwrap();
+    assert_eq!(back.sounds.iter().map(|s| s.id).collect::<Vec<_>>(), [0x20, 0x10, siren()]);
+}
+
+#[test]
+fn deleting_sounds_leaves_at_least_one() {
+    let awc = container(&[(0x10, &[1], 8000), (0x20, &[2], 8000)]);
+    let back = Awc::parse(without_sounds(&awc, "x.awc", &[0x10]).unwrap(), None).unwrap();
+    assert_eq!(back.sounds.iter().map(|s| s.id).collect::<Vec<_>>(), [0x20]);
+    let err = without_sounds(&awc, "x.awc", &[0x10, 0x20]).unwrap_err();
+    assert_eq!(format!("{err:#}"), "cannot write x.awc: a container needs at least one sound");
 }
 
 #[test]
 fn stereo_wavs_are_refused() {
     let awc = container(&[(0x10, &[1], 8000)]);
-    let err = replace_with_wavs(&awc, "x.awc", &[wav("a.wav", 2, 8000, &[1, 2])], None).unwrap_err();
+    let err = replace_with_wavs(&awc, "x.awc", &[wav("a.wav", 2, 8000, &[1, 2])], WavsTo::Named(None)).unwrap_err();
     assert_eq!(err.to_string(), "a.wav has 2 channels; GTA V's sounds are mono: save it as mono (1 channel)");
 }
 
@@ -83,14 +122,14 @@ fn stereo_wavs_are_refused() {
 fn two_wavs_for_one_sound_are_refused() {
     let awc = container(&[(0x10, &[1], 8000), (0x20, &[2], 8000)]);
     let wavs = [wav("00000010.wav", 1, 8000, &[1]), wav("x_00000010.wav", 1, 8000, &[2])];
-    let err = replace_with_wavs(&awc, "x.awc", &wavs, None).unwrap_err();
+    let err = replace_with_wavs(&awc, "x.awc", &wavs, WavsTo::Named(None)).unwrap_err();
     assert_eq!(err.to_string(), "00000010.wav and x_00000010.wav would both replace sound 00000010");
 }
 
 #[test]
 fn a_file_that_is_no_wav_is_named_in_the_error() {
     let awc = container(&[(0x10, &[1], 8000)]);
-    let err = replace_with_wavs(&awc, "x.awc", &[("a.wav".into(), b"nope".to_vec())], None).unwrap_err();
+    let err = replace_with_wavs(&awc, "x.awc", &[("a.wav".into(), b"nope".to_vec())], WavsTo::Named(None)).unwrap_err();
     assert_eq!(format!("{err:#}"), "cannot read a.wav: not a WAV file");
 }
 

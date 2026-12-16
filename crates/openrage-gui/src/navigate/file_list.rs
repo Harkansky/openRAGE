@@ -106,6 +106,7 @@ pub(super) fn show_archive_mode(ui: &AppWindow, selected_row: Option<usize>) {
     let archive_mode =
         with_app(|a| matches!(location(a), Some(Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..))));
     ui.set_audio_mode_folder(with_app(|a| matches!(location(a), Some(Location::Audio { .. }))));
+    ui.set_audio_locked(audio_replace_ui::Locked::code(with_app(|a| audio_replace_ui::open_locked(a))));
     ui.set_in_mods(with_app(|a| in_mods(a)));
     ui.set_archive_mode(archive_mode);
     ui.set_entry_selected(archive_mode && selected_row.is_some());

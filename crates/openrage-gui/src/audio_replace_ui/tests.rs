@@ -13,7 +13,7 @@ fn place() -> Place {
 }
 
 fn to(name: &str) -> Option<AwcTarget> {
-    Some(AwcTarget { vpath: format!("common.rpf/{name}"), name: name.into(), place: place(), sound: None })
+    Some(AwcTarget { vpath: format!("common.rpf/{name}"), name: name.into(), place: place(), to: WavsTo::Named(None) })
 }
 
 /// The target for `files` dropped on the open listing with the row `selected` selected.
@@ -56,7 +56,9 @@ fn a_wav_dropped_in_an_opened_container_goes_to_it_and_its_selected_sound() {
     let (target, _) = target_of(&l, Some(&l.items[0]), &[wav_file("new.wav")], "mods").unwrap().expect("target");
     assert_eq!(target.name, "sounds.awc");
     assert_eq!(target.place, Place::Archive { vpath: "common.rpf/sfx".into(), in_overlay: true });
-    assert_eq!(target.sound, Some(0xabcd));
+    assert_eq!(target.to, WavsTo::Named(Some(0xabcd)));
+    let text = target_of(&l, None, &[wav_file("notes.txt")], "mods");
+    assert_eq!(text, Err(ONLY_AUDIO.to_owned()), "a container is no folder to copy into");
 }
 
 fn tone() -> Pcm {
@@ -270,4 +272,171 @@ fn sounds_dropped_in_an_opened_container_are_converted() {
     assert!(with_app(|a| matches!(a.listing.as_ref().unwrap().location, Location::Audio { .. })));
     drop_ui::files_dropped(&ui, vec![export(&s, "other")]);
     assert_eq!(ui.get_status(), "Converting audio for sounds.awc…");
+}
+
+const OPENED: &str = "common.rpf/sounds.awc";
+
+fn opened() -> Opened {
+    Opened { vpath: OPENED.into(), origin: Origin::Base }
+}
+
+/// The ids of the sounds listed in the file list, in order.
+fn listed() -> Vec<String> {
+    with_app(|a| a.listing.as_ref().unwrap().items.iter().map(|i| i.name.clone()).collect())
+}
+
+/// What the dialog's answer does, but on this thread (the testing backend has no event loop): writes `replaced`
+/// into the mods copy, then shows the place with `row_to_select` selected.
+fn write_and_show(ui: &AppWindow, game: &Path, target: &AwcTarget, replaced: Replaced) {
+    let select = row_to_select(target, &replaced);
+    let ops = vec![("sounds.awc".to_owned(), Op::Set(replaced.data))];
+    let dest = openrage_app::install::Dest::Overlay;
+    openrage_app::install::apply_to(game, None, "common.rpf", &ops, "test", dest).expect("written");
+    let current = with_app(|a| a.listing.as_ref().unwrap().vpath.clone());
+    archive_ops::show_applied(ui, &current, select.as_deref());
+}
+
+#[test]
+fn an_opened_container_offers_the_edit_actions() {
+    let s = game_folder();
+    let ui = window(&s, OPENED);
+    assert!(ui.get_audio_mode_folder() && !ui.get_archive_mode());
+    assert_eq!(ui.get_audio_locked(), 0);
+    let calls: std::rc::Rc<RefCell<Vec<&str>>> = std::rc::Rc::default();
+    let log = |name: &'static str| {
+        let calls = std::rc::Rc::clone(&calls);
+        move || calls.borrow_mut().push(name)
+    };
+    ui.on_archive_import(log("import"));
+    ui.on_archive_replace(log("replace"));
+    ui.on_archive_delete(log("delete"));
+    // The toolbar's button and the bar above the sounds; "Import files…" is the toolbar's.
+    let click = |label: &str| {
+        let found: Vec<_> = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, label).collect();
+        assert!(!found.is_empty(), "no {label}");
+        found.iter().for_each(|e| e.invoke_accessible_default_action());
+        std::mem::take(&mut *calls.borrow_mut())
+    };
+    assert_eq!(click("Import files…"), ["import"]);
+    assert_eq!(click("Import…"), ["import"]);
+    assert!(click("Replace…").is_empty(), "no sound is selected");
+    select_row(&ui, 0);
+    assert_eq!(click("Replace…"), ["replace", "replace"]);
+    for action in ["replace", "import", "delete"] {
+        crate::callbacks::row_action(&ui, 0, action);
+    }
+    assert_eq!(std::mem::take(&mut *calls.borrow_mut()), ["replace", "import", "delete"]);
+    // While editing is locked the buttons ask to unlock it.
+    ui.set_edit_mode(false);
+    assert!(click("Import files…").is_empty());
+    assert!(ui.get_unlock_visible());
+}
+
+#[test]
+fn a_locked_container_says_why_and_starts_nothing() {
+    let s = game_folder();
+    let ui = window(&s, OPENED);
+    with_app(|a| {
+        let Some(Location::Audio { awc }) = a.listing.as_mut().map(|l| &mut l.location) else { panic!("open") };
+        let mut stream = (**awc).clone();
+        stream.stream_format = Some(rage_formats::awc::StreamFormat { block_count: 1, block_size: 1, channels: 2 });
+        *awc = Arc::new(stream);
+    });
+    refresh_files(&ui, None);
+    assert_eq!(ui.get_audio_locked(), 1);
+    let reason = "sounds.awc is streamed audio (music, radio, cutscenes): it can be played and saved as WAV, but \
+                  not changed yet.";
+    let wav = s.write("drop/00000007.wav", &tone().to_wav());
+    let actions: [&dyn Fn(); 4] = [
+        &|| archive_ops::archive_import(&ui, None),
+        &|| archive_ops::archive_replace(&ui),
+        &|| archive_ops::archive_delete(&ui),
+        &|| drop_ui::files_dropped(&ui, vec![wav.clone()]),
+    ];
+    for action in actions {
+        ui.set_status_error("".into());
+        action();
+        assert_eq!(ui.get_status_error(), reason);
+    }
+    assert!(!ui.get_busy() && !ui.get_drop_visible());
+}
+
+#[test]
+fn only_gta_v_containers_can_be_changed() {
+    let s = game_folder();
+    let awc = Awc::parse(awc_bytes(), None).expect("awc");
+    assert_eq!(locked(&awc, Some(&game_path(&s))), None);
+    s.write("rdr2/RDR2.exe", b"");
+    assert_eq!(locked(&awc, Some(&s.path().join("rdr2"))), Some(Locked::OtherGame));
+    assert_eq!(Locked::code(Some(Locked::OtherGame)), 2);
+}
+
+#[test]
+fn a_replaced_sound_is_shown_in_the_container_that_stays_open() {
+    let s = game_folder();
+    let game = game_path(&s);
+    let ui = window(&s, OPENED);
+    // Named after nothing: it goes to the sound it was picked for.
+    let wav = s.write("drop/my horn.wav", &tone().to_wav());
+    replace_sound(&ui, &opened(), 7, wav.clone());
+    assert_eq!(ui.get_status(), "Converting audio for sounds.awc…");
+    let target = opened().target("mods", WavsTo::Sound(7)).expect("target");
+    let replaced = convert(&game, None, &target, &Source::Wavs(vec![wav])).expect("converts");
+    show(&ui, &game, target.clone(), replaced.clone());
+    assert!(ui.get_drop_visible());
+    assert_eq!(ui.get_drop_title(), "Replace a sound of sounds.awc with my horn.wav");
+    assert_eq!(ui.get_drop_mods_path(), "mods/common.rpf");
+    let before = std::fs::read(game.join("common.rpf")).unwrap();
+    write_and_show(&ui, &game, &target, replaced);
+    assert!(ui.get_audio_mode_folder(), "still the container");
+    assert_eq!(with_app(|a| a.listing.as_ref().unwrap().vpath.clone()), OPENED);
+    assert_eq!(listed(), ["00000007"]);
+    assert_eq!(with_app(|a| a.selected), Some(0), "the new sound is selected");
+    let rate = with_app(|a| match &a.listing.as_ref().unwrap().location {
+        Location::Audio { awc } => awc.sounds[0].sample_rate,
+        _ => 0,
+    });
+    assert_eq!(rate, 22050, "and it is the new one");
+    assert_eq!(std::fs::read(game.join("common.rpf")).unwrap(), before, "the game's archive is untouched");
+    openrage_app::install::undo_last(&game).expect("undone");
+    navigate_now(&ui, OPENED, false);
+    let awc = openrage_app::audio::load(&game, None, OPENED).expect("reads");
+    assert_eq!(awc.sounds[0].sample_rate, 8000, "undo brings the old sound back");
+}
+
+#[test]
+fn imported_wavs_are_added_and_single_sounds_deleted() {
+    let s = game_folder();
+    let game = game_path(&s);
+    let ui = window(&s, OPENED);
+    let wav = s.write("drop/0000000a.wav", &tone().to_wav());
+    import_files(&ui, &opened(), std::slice::from_ref(&wav));
+    assert_eq!(ui.get_status(), "Converting audio for sounds.awc…");
+    import_files(&ui, &opened(), &[s.write("drop/notes.txt", b"x")]);
+    assert_eq!(ui.get_status_error(), ONLY_AUDIO);
+    let target = opened().target("mods", WavsTo::NamedOrNew).expect("target");
+    let replaced = convert(&game, None, &target, &Source::Wavs(vec![wav])).expect("converts");
+    assert!(describe(&target, &replaced).1.contains("0000000a ← 0000000a.wav: new, 1.0 s"));
+    write_and_show(&ui, &game, &target, replaced);
+    assert_eq!(listed(), ["00000007", "0000000a"]);
+    assert_eq!(with_app(|a| a.selected), Some(1));
+    // As the game sees it, so the added sound is there to delete.
+    let data = without(&game, None, OPENED, &[7]).expect("written");
+    assert_eq!(Awc::parse(data, None).expect("parses").sounds.iter().map(|s| s.id).collect::<Vec<_>>(), [10]);
+    let all = without(&game, None, OPENED, &[7, 10]).unwrap_err();
+    assert_eq!(format!("{all:#}"), "cannot write sounds.awc: a container needs at least one sound");
+    assert_eq!(deleted("sounds.awc", &[7]), "Deleted sound 00000007 of sounds.awc");
+    assert_eq!(deleted("sounds.awc", &[7, 10]), "Deleted 2 sounds of sounds.awc");
+}
+
+#[test]
+fn a_change_made_in_the_audio_player_leaves_the_file_list_where_it_is() {
+    let s = game_folder();
+    let ui = window(&s, "common.rpf");
+    let wav = s.write("drop/x.wav", &tone().to_wav());
+    let target = opened().target("mods", WavsTo::Sound(7)).expect("target");
+    let replaced = convert(&game_path(&s), None, &target, &Source::Wavs(vec![wav])).expect("converts");
+    assert_eq!(row_to_select(&target, &replaced).as_deref(), Some("sounds.awc"));
+    navigate_now(&ui, "common.rpf/data", true);
+    assert_eq!(row_to_select(&target, &replaced), None);
 }

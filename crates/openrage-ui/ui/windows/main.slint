@@ -344,6 +344,8 @@ component FileItem inherits Rectangle {
     // Context of the current folder, for the context menu.
     in property <bool> archive-mode;
     in property <bool> texture-mode;
+    // The rows are the sounds of an opened audio container.
+    in property <bool> sound-mode;
     in property <bool> history-mode;
     in property <bool> can-edit;
     in property <string> overlay-folder: "mods";
@@ -649,12 +651,18 @@ component FileItem inherits Rectangle {
                 icon: @image-url("../icons/menu/image.svg");
                 activated => { root.action("png"); }
             }
-            if root.archive-mode || root.texture-mode: MenuSeparator { }
-            if root.archive-mode || root.texture-mode: MenuItem {
+            if root.archive-mode || root.texture-mode || root.sound-mode: MenuSeparator { }
+            if root.archive-mode || root.texture-mode || root.sound-mode: MenuItem {
                 title: @tr("Replace…");
                 icon: @image-url("../icons/menu/replace.svg");
                 enabled: root.can-edit;
                 activated => { root.action("replace"); }
+            }
+            if root.sound-mode: MenuItem {
+                title: @tr("Import…");
+                icon: @image-url("../icons/menu/import.svg");
+                enabled: root.can-edit;
+                activated => { root.action("import"); }
             }
             if root.archive-mode && item.can-import-openformats: MenuItem {
                 title: @tr("Import openFormats…");
@@ -668,7 +676,7 @@ component FileItem inherits Rectangle {
                 enabled: root.can-edit;
                 activated => { root.action("rename"); }
             }
-            if root.archive-mode || root.texture-mode: MenuItem {
+            if root.archive-mode || root.texture-mode || root.sound-mode: MenuItem {
                 title: root.texture-mode ? @tr("Remove") : root.multi ? @tr("Delete {} items", root.marked-count) : @tr("Delete");
                 icon: @image-url("../icons/menu/trash.svg");
                 enabled: root.can-edit;
@@ -773,6 +781,36 @@ component ContextBar inherits Rectangle {
             }
         }
         @children
+    }
+}
+
+// A ContextBar with more buttons than fit beside its text: the text above them, over the whole width.
+component StackedContextBar inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    background: Theme.accent-subtle;
+    border-radius: Theme.radius;
+    VerticalLayout {
+        padding: Theme.space-s;
+        padding-left: Theme.space-m;
+        spacing: Theme.space-xs;
+        Text {
+            text: root.title;
+            font-weight: 600;
+            overflow: elide;
+            color: Theme.text;
+        }
+        Text {
+            text: root.description;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+            color: Theme.text-muted;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            @children
+        }
     }
 }
 
@@ -940,6 +978,8 @@ export component AppWindow inherits Window {
     in property <float> audio-position;
     in property <string> audio-time;
     in property <bool> audio-mode-folder;
+    // Why its sounds cannot be changed: 0 they can, 1 a stream, 2 not a GTA V container.
+    in property <int> audio-locked;
     in property <bool> audio-has-prev;
     in property <bool> audio-has-next;
     in-out property <bool> audio-play-all;
@@ -1373,13 +1413,15 @@ export component AppWindow inherits Window {
     // The edit actions are offered while editing is locked too: they ask to unlock it first (see `editing`).
     property <bool> can-change: !root.busy && !root.textures-locked;
     property <bool> can-new-folder: root.archive-mode || root.folder-on-disk;
-    property <bool> can-import: root.archive-mode || root.texture-mode || root.folder-on-disk;
-    property <bool> can-replace: (root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected) || root.disk-can-replace;
+    property <bool> can-import: root.archive-mode || root.texture-mode || root.can-edit-sounds || root.folder-on-disk;
+    // The sounds of the opened audio container can be changed.
+    property <bool> can-edit-sounds: root.audio-mode-folder && root.audio-locked == 0;
+    property <bool> can-replace: (root.can-edit-sounds && root.has-selection) || (root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected) || root.disk-can-replace;
     property <bool> can-rename: (root.archive-mode && root.entry-selected) || root.disk-can-rename;
     // Rows on disk are selected: Delete moves them to the trash.
     property <bool> can-trash: root.folder-on-disk && (root.file-selected >= 0 || root.marked-count > 0);
     // Something can be deleted (archive entries, a texture) or moved to the trash.
-    property <bool> can-delete: (root.archive-mode && (root.entry-selected || root.marked-count > 0)) || (root.texture-mode && root.texture-selected) || root.can-trash;
+    property <bool> can-delete: (root.can-edit-sounds && (root.has-selection || root.marked-count > 0)) || (root.archive-mode && (root.entry-selected || root.marked-count > 0)) || (root.texture-mode && root.texture-selected) || root.can-trash;
     // The open texture list belongs to a particle dictionary and cannot be changed.
     in property <bool> textures-locked;
     // The open texture list is a Red Dead Redemption 2 dictionary (read-only).
@@ -1532,10 +1574,11 @@ export component AppWindow inherits Window {
     }
 
     function delete-selected() {
-        if (!root.editing()) {
+        // The bar above the sounds says why these cannot be changed.
+        if ((root.audio-mode-folder && !root.can-edit-sounds) || !root.editing()) {
             return;
         }
-        if (root.archive-mode && (root.entry-selected || root.marked-count > 0)) {
+        if ((root.archive-mode && (root.entry-selected || root.marked-count > 0)) || (root.can-edit-sounds && root.can-delete)) {
             root.archive-delete();
         } else if (root.texture-mode && root.texture-selected) {
             root.texture-remove();
@@ -1548,7 +1591,7 @@ export component AppWindow inherits Window {
         if (!root.can-replace || !root.editing()) {
             return;
         }
-        if ((root.archive-mode && root.entry-selected) || root.disk-can-replace) {
+        if ((root.archive-mode && root.entry-selected) || root.can-edit-sounds || root.disk-can-replace) {
             root.archive-replace();
         } else if (root.texture-mode && root.texture-selected) {
             root.texture-replace();
@@ -2666,15 +2709,37 @@ export component AppWindow inherits Window {
                             clicked => { root.texture-add(); }
                         }
                     }
-                    if root.audio-mode-folder: ContextBar {
+                    if root.audio-mode-folder: StackedContextBar {
                         title: @tr("Audio container");
-                        description: @tr("Double-click a sound to play it. Extract… saves WAV files.");
+                        description: root.audio-locked == 1 ? @tr("Streamed audio (music, radio, cutscenes) can be played and saved, but not changed yet.")
+                            : root.audio-locked == 2 ? @tr("The sounds can be played and saved. Only those of GTA V can be changed.")
+                            : !root.edit-mode ? @tr("Read-only. Unlock editing to change the sounds.")
+                            : @tr("Drag WAV files or an .oac here to replace sounds.");
                         Button {
                             text: @tr("Save all as WAV…");
                             icon: @image-url("../icons/extract.svg");
                             colorize-icon: true;
                             enabled: !root.busy;
                             clicked => { root.extract-selected(); }
+                        }
+                        if root.audio-locked == 0 && !root.edit-mode: Button {
+                            text: @tr("Unlock editing…");
+                            icon: @image-url("../icons/unlock.svg");
+                            colorize-icon: true;
+                            clicked => { root.unlock-visible = true; }
+                        }
+                        if root.audio-locked == 0 && root.edit-mode: Button {
+                            text: @tr("Replace…");
+                            icon: @image-url("../icons/replace.svg");
+                            colorize-icon: true;
+                            enabled: root.can-replace && root.can-edit;
+                            clicked => { root.replace-selected(); }
+                        }
+                        if root.audio-locked == 0 && root.edit-mode: AccentButton {
+                            text: @tr("Import…");
+                            icon: @image-url("../icons/import.svg");
+                            enabled: root.can-edit;
+                            clicked => { root.import-action(); }
                         }
                     }
                     if root.search-mode: ContextBar {
@@ -2848,13 +2913,13 @@ export component AppWindow inherits Window {
                                                 enabled: root.can-change;
                                                 activated => { root.new-folder-action(); }
                                             }
-                                            if root.can-import: MenuItem {
+                                            if root.can-import || root.audio-mode-folder: MenuItem {
                                                 title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
                                                 icon: @image-url("../icons/menu/import.svg");
-                                                enabled: root.can-change;
+                                                enabled: root.can-import && root.can-change;
                                                 activated => { root.import-action(); }
                                             }
-                                            if root.can-import: MenuSeparator { }
+                                            if root.can-import || root.audio-mode-folder: MenuSeparator { }
                                             MenuItem {
                                                 title: @tr("Select all");
                                                 icon: @image-url("../icons/menu/check.svg");
@@ -2901,8 +2966,9 @@ export component AppWindow inherits Window {
                                             focused: list-scope.has-focus;
                                             archive-mode: root.archive-mode;
                                             texture-mode: root.texture-mode;
+                                            sound-mode: root.audio-mode-folder;
                                             history-mode: root.history-mode;
-                                            can-edit: root.can-edit;
+                                            can-edit: root.can-edit && (!root.audio-mode-folder || root.can-edit-sounds);
                                             overlay-folder: root.overlay-folder;
                                             favourite-recent: root.favourite-recent;
                                             select => {
@@ -2953,8 +3019,9 @@ export component AppWindow inherits Window {
                                                     focused: list-scope.has-focus;
                                                     archive-mode: root.archive-mode;
                                                     texture-mode: root.texture-mode;
+                                                    sound-mode: root.audio-mode-folder;
                                                     history-mode: root.history-mode;
-                                                    can-edit: root.can-edit;
+                                                    can-edit: root.can-edit && (!root.audio-mode-folder || root.can-edit-sounds);
                                                     overlay-folder: root.overlay-folder;
                                                     favourite-recent: root.favourite-recent;
                                                     select => {

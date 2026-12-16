@@ -253,3 +253,15 @@ fn the_chunk_index_table_is_written_again() {
     let back = Awc::parse(out, None).unwrap();
     assert_eq!(back.decode_sound(1).unwrap().samples, [2]);
 }
+
+#[test]
+fn deleting_a_sound_keeps_the_others_byte_for_byte() {
+    let awc = two_sounds();
+    let out = Awc::parse(awc.without_sounds(&[0x10]).unwrap(), None).unwrap();
+    assert_eq!(out.streams.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [0x20]);
+    for kind in [CHUNK_FORMAT, CHUNK_PEAK, CHUNK_SEEK_TABLE, CHUNK_DATA] {
+        assert_eq!(chunk_bytes(&out, 0, kind), chunk_bytes(&awc, 1, kind), "chunk {kind:02x}");
+    }
+    assert_eq!(awc.without_sounds(&[0x30]), Err(WriteError::NoSound(0x30)));
+    assert_eq!(awc.without_sounds(&[0x10, 0x20]), Err(WriteError::NoSoundsLeft));
+}

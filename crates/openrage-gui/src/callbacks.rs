@@ -989,7 +989,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "gltf" | "openformats-import"
         | "png" => row_view_action(ui, row, action),
         "swf" | "text-export" | "xml-view" | "xml" | "openformats-export" => row_export_action(ui, row, action),
-        "replace" | "rename" | "delete" | "trash" | "uninstall" => row_archive_action(ui, action),
+        "import" | "replace" | "rename" | "delete" | "trash" | "uninstall" => row_archive_action(ui, action),
         _ => row_other_action(ui, row, action),
     }
 }
@@ -1099,6 +1099,7 @@ fn row_archive_action(ui: &AppWindow, action: &str) {
     match action {
         "replace" if ui.get_texture_mode() => ui.invoke_texture_replace(),
         "replace" => ui.invoke_archive_replace(),
+        "import" => ui.invoke_archive_import(),
         "rename" => ui.invoke_archive_rename(),
         "delete" if ui.get_texture_mode() => ui.invoke_texture_remove(),
         "delete" => ui.invoke_archive_delete(),

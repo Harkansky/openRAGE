@@ -90,28 +90,65 @@ fn refuse_streams(awc: &Awc, awc_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The sound id a file name stands for: `0a1b2c3d.wav`, `name_0a1b2c3d.wav` (as sounds are listed and
-/// exported) and `0x0A1B2C3D.wav` (as OpenIV exports them), or the sound's name (`siren_loop.wav`, hashed).
-fn named_id(awc: &Awc, file: &str) -> Option<u32> {
+/// Which sounds WAV files go to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WavsTo {
+    /// The sounds they are named after; a single WAV that names none goes to this one (the sound selected in
+    /// the list), or to the container's only sound.
+    Named(Option<u32>),
+    /// This sound, whatever the one WAV is called.
+    Sound(u32),
+    /// The sounds they are named after; a WAV that names none is added as a sound of its name.
+    NamedOrNew,
+}
+
+/// The ids a file name can stand for: `0a1b2c3d.wav`, `name_0a1b2c3d.wav` (as sounds are listed and exported)
+/// and `0x0A1B2C3D.wav` (as OpenIV exports them), then the sound's name (`siren_loop.wav`, hashed).
+fn ids_of_name(file: &str) -> (Option<u32>, u32) {
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     let hex = stem.rsplit('_').next().unwrap_or(stem);
     let hex = hex.strip_prefix("0x").or_else(|| hex.strip_prefix("0X")).unwrap_or(hex);
     let by_hex = (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten();
-    let has = |id: u32| awc.sounds.iter().any(|s| s.id == id & 0x1FFF_FFFF);
-    by_hex
-        .filter(|id| has(*id))
-        .or_else(|| Some(rage_core::hash::joaat(stem)).filter(|id| has(*id)))
-        .map(|id| id & 0x1FFF_FFFF)
+    (by_hex.map(|id| id & 0x1FFF_FFFF), rage_core::hash::joaat(stem) & 0x1FFF_FFFF)
 }
 
-/// Which sound each WAV replaces: by name; a single WAV that names no sound goes to `selected`, or to the
-/// container's only sound.
-fn assign(awc: &Awc, awc_name: &str, files: &[String], selected: Option<u32>) -> Result<Vec<u32>> {
-    let only = (awc.sounds.len() == 1).then(|| awc.sounds[0].id);
-    let fallback = if files.len() == 1 { selected.or(only) } else { None };
+/// The sound of `awc` a file is named after.
+fn named_id(awc: &Awc, file: &str) -> Option<u32> {
+    let (by_hex, by_name) = ids_of_name(file);
+    let has = |id: &u32| awc.sounds.iter().any(|s| s.id == *id);
+    by_hex.filter(has).or_else(|| Some(by_name).filter(has))
+}
+
+/// Where a WAV that is named after no sound goes; `single`: it is the only file.
+fn unnamed_to(awc: &Awc, file: &str, to: WavsTo, single: bool) -> Option<u32> {
+    let only = || (awc.sounds.len() == 1).then(|| awc.sounds[0].id);
+    let (by_hex, by_name) = ids_of_name(file);
+    match to {
+        WavsTo::Named(selected) => selected.or_else(only).filter(|_| single),
+        WavsTo::NamedOrNew => Some(by_hex.unwrap_or(by_name)),
+        WavsTo::Sound(_) => None,
+    }
+}
+
+/// The one sound (`id`) the one WAV goes to.
+fn chosen(awc: &Awc, awc_name: &str, files: &[String], id: u32) -> Result<Vec<u32>> {
+    if files.len() != 1 {
+        bail!("one WAV file replaces sound {id:08x}, not {}", files.len());
+    }
+    if !awc.sounds.iter().any(|s| s.id == id) {
+        bail!("{awc_name} has no sound {id:08x}");
+    }
+    Ok(vec![id])
+}
+
+/// The sound each WAV goes to.
+fn assign(awc: &Awc, awc_name: &str, files: &[String], to: WavsTo) -> Result<Vec<u32>> {
+    if let WavsTo::Sound(id) = to {
+        return chosen(awc, awc_name, files, id);
+    }
     let mut ids: Vec<u32> = Vec::with_capacity(files.len());
     for file in files {
-        let Some(id) = named_id(awc, file).or(fallback) else {
+        let Some(id) = named_id(awc, file).or_else(|| unnamed_to(awc, file, to, files.len() == 1)) else {
             bail!(
                 "{file} is not named after a sound of {awc_name}: name it like the sound in the list \
                  (for example {:08x}.wav), or select the sound first",
@@ -126,24 +163,38 @@ fn assign(awc: &Awc, awc_name: &str, files: &[String], selected: Option<u32>) ->
     Ok(ids)
 }
 
-/// Gives sounds of `awc` (called `awc_name` in messages) the audio of WAV files (name, content). `selected` is the
-/// sound selected in the list, if any.
-pub fn replace_with_wavs(
-    awc: &Awc,
-    awc_name: &str,
-    wavs: &[(String, Vec<u8>)],
-    selected: Option<u32>,
-) -> Result<Replaced> {
+/// The container's order with new sounds in it: by id when it is sorted that way, else they come last.
+fn order_of(awc: &Awc) -> Order {
+    if awc.streams.is_sorted_by_key(|(id, _)| *id) { Order::ById } else { Order::Kept }
+}
+
+/// What to know about sounds the container did not have.
+fn new_sounds_note(changes: &[SoundChange]) -> Option<String> {
+    let added = changes.iter().filter(|c| c.old.is_none()).count();
+    (added > 0).then(|| {
+        let sounds = if added == 1 { "1 sound is".to_owned() } else { format!("{added} sounds are") };
+        format!("{sounds} new: the game only plays sounds its audio data (.rel) names")
+    })
+}
+
+/// The container `awc` without the sounds `ids`.
+pub fn without_sounds(awc: &Awc, awc_name: &str, ids: &[u32]) -> Result<Vec<u8>> {
+    refuse_streams(awc, awc_name)?;
+    awc.without_sounds(ids).with_context(|| format!("cannot write {awc_name}"))
+}
+
+/// Gives sounds of `awc` (called `awc_name` in messages) the audio of WAV files (name, content); `to` says which.
+pub fn replace_with_wavs(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: WavsTo) -> Result<Replaced> {
     if wavs.is_empty() {
         bail!("no WAV files");
     }
     refuse_streams(awc, awc_name)?;
     let names: Vec<String> = wavs.iter().map(|(n, _)| n.clone()).collect();
-    let ids = assign(awc, awc_name, &names, selected)?;
+    let ids = assign(awc, awc_name, &names, to)?;
     let pcms = wavs.iter().map(|(name, data)| read_mono(name, data)).collect::<Result<Vec<Pcm>>>()?;
     let new: Vec<NewSound> = ids.iter().zip(&pcms).map(|(&id, pcm)| NewSound::new(id, pcm)).collect();
-    let data = awc.with_sounds_replaced(&new).with_context(|| format!("cannot write {awc_name}"))?;
-    let changes = new
+    let data = awc.with_sounds(&new, order_of(awc)).with_context(|| format!("cannot write {awc_name}"))?;
+    let changes: Vec<SoundChange> = new
         .iter()
         .zip(&names)
         .map(|(n, source)| {
@@ -151,7 +202,8 @@ pub fn replace_with_wavs(
             change(awc, n, source, codec_for(old))
         })
         .collect();
-    Ok(Replaced { data, changes, notes: Vec::new() })
+    let notes = new_sounds_note(&changes).into_iter().collect();
+    Ok(Replaced { data, changes, notes })
 }
 
 /// A path of the `.oac` (relative, slashes) inside `dir`; paths that leave it are refused.

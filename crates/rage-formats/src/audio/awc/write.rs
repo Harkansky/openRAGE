@@ -46,6 +46,8 @@ pub enum WriteError {
     Codec(u32),
     #[error("the container would be too large (at most 256 MiB, 7 chunks per sound)")]
     TooLarge,
+    #[error("a container needs at least one sound")]
+    NoSoundsLeft,
 }
 
 /// The codec a replaced sound is stored with: the one it had, PCM or ADPCM; ADPCM for any other.
@@ -228,15 +230,49 @@ impl Awc {
         self.with_sounds(new, Order::Kept)
     }
 
-    /// The container with the given sounds: the ones it has get new audio, others are added. Its sounds that
-    /// are not given stay as they are.
-    pub fn with_sounds(&self, new: &[NewSound], order: Order) -> Result<Vec<u8>, WriteError> {
+    /// Whether the container can be written again with other sounds, or why not.
+    pub fn writable(&self) -> Result<(), WriteError> {
         if self.stream_format.is_some() {
             return Err(WriteError::Stream);
         }
         if has_rdr2_chunks(&self.streams) || self.sounds.iter().any(|s| s.codec == Codec::Opus) {
             return Err(WriteError::NotGtaV);
         }
+        Ok(())
+    }
+
+    /// The container without the sounds `ids`, as a file; at least one sound has to stay.
+    pub fn without_sounds(&self, ids: &[u32]) -> Result<Vec<u8>, WriteError> {
+        self.writable()?;
+        if let Some(id) = ids.iter().find(|id| !self.streams.iter().any(|(s, _)| s == *id)) {
+            return Err(WriteError::NoSound(*id));
+        }
+        let streams: Vec<StreamOut> = self
+            .streams
+            .iter()
+            .filter(|(id, _)| !ids.contains(id))
+            .map(|(id, chunks)| (*id, self.kept_chunks(chunks)))
+            .collect();
+        if streams.is_empty() {
+            return Err(WriteError::NoSoundsLeft);
+        }
+        assemble(self.plain_flags(), &streams)
+    }
+
+    /// The flags of a written container: nothing encrypted (bits 1 and 3); the chunk index table (bit 0) as before.
+    fn plain_flags(&self) -> u16 {
+        self.flags & !0b1010
+    }
+
+    /// The chunks of a sound that stays as it is.
+    fn kept_chunks(&self, chunks: &[Chunk]) -> Vec<(u8, Vec<u8>)> {
+        chunks.iter().map(|c| (c.kind, self.data[c.offset..c.offset + c.size].to_vec())).collect()
+    }
+
+    /// The container with the given sounds: the ones it has get new audio, others are added. Its sounds that
+    /// are not given stay as they are.
+    pub fn with_sounds(&self, new: &[NewSound], order: Order) -> Result<Vec<u8>, WriteError> {
+        self.writable()?;
         for n in new {
             check_new_sound(n)?;
         }
@@ -256,9 +292,7 @@ impl Awc {
                     let codec = n.codec.unwrap_or_else(|| codec_for(old));
                     (*id, self.replaced_chunks(chunks, n, codec))
                 }
-                None => {
-                    (*id, chunks.iter().map(|c| (c.kind, self.data[c.offset..c.offset + c.size].to_vec())).collect())
-                }
+                None => (*id, self.kept_chunks(chunks)),
             })
             .collect();
         for n in new.iter().filter(|n| !self.streams.iter().any(|(id, _)| *id == n.id)) {
@@ -272,8 +306,7 @@ impl Awc {
             }
             Order::ById => streams.sort_by_key(|(id, _)| *id),
         }
-        // Flags: nothing encrypted (bits 1 and 3); the chunk index table (bit 0) as before.
-        assemble(self.flags & !0b1010, &streams)
+        assemble(self.plain_flags(), &streams)
     }
 
     /// The chunks of a sound with new audio: format, data and peaks rebuilt, the seek table left out, the

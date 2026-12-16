@@ -74,14 +74,14 @@ pub(crate) struct Pending {
     offer: Offer,
     /// The row to select afterwards: the one dropped file.
     select: Option<String>,
-    /// Instead of the files: new content for the entry `select` (an audio container with new sounds).
-    replace: Option<Vec<u8>>,
+    /// Instead of the files: an entry and its new content (an audio container with new sounds).
+    replace: Option<(String, Vec<u8>)>,
 }
 
 impl Pending {
-    /// Writes `data` over the entry `name` of the place instead of copying files.
-    pub(crate) fn replacing(what: String, offer: Offer, name: String, data: Vec<u8>) -> Self {
-        Self { files: Vec::new(), what, offer, select: Some(name), replace: Some(data) }
+    /// Writes `data` over the entry `name` of the place instead of copying files, then selects the row `select`.
+    pub(crate) fn replacing(what: String, offer: Offer, name: String, data: Vec<u8>, select: Option<String>) -> Self {
+        Self { files: Vec::new(), what, offer, select, replace: Some((name, data)) }
     }
 }
 
@@ -362,8 +362,8 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
     if !ui.get_edit_mode() || with_app(|a| a.busy) {
         return ui.set_status("Copying needs edit mode: unlock editing, then drop the files again.".into());
     }
-    if let Some(data) = pending.replace {
-        return replace_entry(ui, target, data, pending.what, pending.select);
+    if let Some((name, data)) = pending.replace {
+        return replace_entry(ui, target, (name, data), pending.what, pending.select);
     }
     let description = format!("Copied {} to {}", pending.what, choice.shown);
     match target {
@@ -378,15 +378,22 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
     }
 }
 
-/// Writes new content over the entry `select` of the archive folder (Replace… or a drop that converts files).
-fn replace_entry(ui: &AppWindow, target: Target, data: Vec<u8>, what: String, select: Option<String>) {
-    let (Target::Archive { vpath, in_game }, Some(name)) = (target, select) else {
+/// Writes new content over an entry (name, content) of the archive folder (Replace… or a drop that converts
+/// files), then selects the row `select`.
+fn replace_entry(
+    ui: &AppWindow,
+    target: Target,
+    (name, data): (String, Vec<u8>),
+    what: String,
+    select: Option<String>,
+) {
+    let Target::Archive { vpath, in_game } = target else {
         return ui.set_status("Only entries of archives can be replaced this way.".into());
     };
     let keep_original = with_app(|a| a.cfg.keep_originals.unwrap_or(true));
     let dest = if in_game { Dest::Game { keep_original } } else { Dest::Overlay };
     let ops = vec![(browser::join(&vpath, &name), OpTarget::Op(Op::Set(data)))];
-    run_archive_ops_to(ui, ops, format!("Replaced {what}"), Some(name), Some(dest));
+    run_archive_ops_to(ui, ops, format!("Replaced {what}"), select, Some(dest));
 }
 
 /// Files to write into an archive folder.

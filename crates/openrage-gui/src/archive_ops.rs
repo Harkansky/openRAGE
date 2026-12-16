@@ -275,6 +275,7 @@ pub(crate) fn run_archive_ops_to(
     let place = if matches!(dest, install::Dest::Game { .. }) { "game" } else { write_folder() };
     set_busy(ui, true, format!("Writing into the {place} folder…"));
     copy_notice::show(ui, copy_notice::first_copies(&game_dir, ops.iter().map(|(v, _)| v.as_str()), dest));
+    let sounds = ops.iter().any(|(vpath, _)| browser::is_audio(vpath));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
@@ -284,6 +285,9 @@ pub(crate) fn run_archive_ops_to(
             match result {
                 Ok(applied) => {
                     show_applied(&ui, &current, select.as_deref());
+                    if sounds {
+                        sound_window::reload();
+                    }
                     ui.set_status(applied_message(&description, started, applied.created).into());
                 }
                 Err(e) => show_error(&ui, format!("{description} failed: {e:#}")),
@@ -317,7 +321,7 @@ fn apply_grouped(
 }
 
 /// After a change: the folder again with the mods overlay on, and `select` selected if it is there.
-fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) {
+pub(crate) fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) {
     with_app(|a| a.overlay = true);
     ui.set_mods_available(true);
     ui.set_mods_overlay(true);
@@ -345,6 +349,9 @@ fn applied_message(description: &str, started: Instant, created: bool) -> String
 pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
     if dropped.is_none() && disk_edit::active() {
         return disk_edit::import(ui);
+    }
+    if dropped.is_none() && audio_replace_ui::active() {
+        return audio_replace_ui::import(ui);
     }
     let Some(dir) = with_app(|a| {
         let l = a.listing.as_ref()?;
@@ -401,6 +408,9 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
     if disk_edit::active() {
         return disk_edit::replace(ui);
     }
+    if audio_replace_ui::active() {
+        return audio_replace_ui::replace_selected(ui);
+    }
     let Some((vpath, name)) = selected_entry() else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -423,6 +433,9 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
 
 /// Deletes the marked entries (or the selected one) as one change: one journal entry, undone at once.
 pub(crate) fn archive_delete(ui: &AppWindow) {
+    if audio_replace_ui::active() {
+        return audio_replace_ui::delete_selected(ui);
+    }
     let Some((ops, description)) = delete_ops(picked_entries()) else { return };
     run_archive_ops(ui, ops, description, None);
 }
@@ -477,6 +490,7 @@ pub(crate) fn start_undo(ui: &AppWindow) {
                 }
             }
             refresh_undo(&ui);
+            sound_window::reload();
             ui.set_status(msg.into());
         });
     });
