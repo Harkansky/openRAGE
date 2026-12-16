@@ -24,6 +24,7 @@ use crate::detect::collect_rpfs;
 mod archetype_textures;
 mod field;
 pub mod lakes;
+pub mod sea;
 pub use archetype_textures::add_archetype_textures;
 mod shared;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};

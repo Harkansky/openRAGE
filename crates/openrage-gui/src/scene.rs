@@ -1449,6 +1449,7 @@ fn load_whole(
         return load_whole_map(game_dir, &|what: &str, done, total| progress.set(what, done, total));
     }
     let mut models = Vec::new();
+    let mut water = None;
     let (field, start, more): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>, Option<More>) =
         if openrage_app::gta4::is_gta4_dir(game_dir) {
             progress.set("Reading the episode's placement files (once a session) …", 0, 0);
@@ -1460,7 +1461,12 @@ fn load_whole(
             let world = openrage_app::world::load(game_dir, keys.clone())?;
             let files = openrage_app::world::files(game_dir)?;
             // Lakes and rivers above the sea, which the game draws without models.
-            let lakes = openrage_app::world::lakes::read(game_dir, keys.clone());
+            let waters = openrage_app::world::lakes::read(game_dir, keys.clone()).unwrap_or_default();
+            let lakes = openrage_app::world::lakes::parse(&waters);
+            water = openrage_app::world::sea::parse(&waters).map(Arc::new);
+            if water.is_none() {
+                log::warn!("Where GTA V has sea is not known: it is drawn everywhere");
+            }
             models.extend(openrage_app::world::lakes::model(&lakes).map(|loaded| {
                 let materials = render::Materials::new(&loaded);
                 let look = std::sync::RwLock::new(loaded.default_look());
@@ -1482,7 +1488,7 @@ fn load_whole(
         };
     let start = start.ok_or_else(|| anyhow::anyhow!("the game's map files place nothing"))?;
     let around = Around::new(field, AROUND);
-    Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more, water: None })
+    Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more, water })
 }
 
 /// RDR2's map around the camera: as GTA V's, with the objects whose name is not known.
@@ -1559,7 +1565,7 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
     let models: Vec<(Arc<ModelPreview>, Vec<Mat4>)> =
         models.into_iter().zip(&keys).map(|(p, key)| (p, places.remove(key).unwrap_or_default())).collect();
     let missing = far.len() - keys.len();
-    // Without it the sea is drawn everywhere, as for the other games.
+    // Without it the sea is drawn everywhere, as for GTA IV.
     let water = openrage_app::gta6::water::load(game)
         .inspect_err(|e| log::warn!("Where GTA VI has water is not known: {e:#}"))
         .ok()
