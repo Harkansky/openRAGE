@@ -2787,6 +2787,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: root.filter == "" ? @tr("{} items", root.total-count) : @tr("{} of {} items", root.files.length, root.total-count);
                                 font-size: Theme.font-small;
+                                overflow: elide;
                                 color: Theme.text-muted;
                             }
                         }
@@ -2812,7 +2813,10 @@ export component AppWindow inherits Window {
                             clicked => { root.open-filter(); }
                         }
                         if root.filter-open || root.filter != "": Rectangle {
-                            width: 220px;
+                            // Gives way in a narrow window, so the list does not push the preview out.
+                            min-width: 110px;
+                            preferred-width: 220px;
+                            max-width: 220px;
                             min-height: 32px;
                             FocusScope {
                                 KeyBinding {
@@ -4793,7 +4797,7 @@ export component AppWindow inherits Window {
             height: 48px;
         }
         Text {
-            text: @tr("Choose the folder of your game. OpenRAGE reads the archive keys from your own copy; no keys or game files are included. GTA VI RPF9 archives open read-only in recovery view, without original names or encrypted files.");
+            text: @tr("Choose the folder of your game. OpenRAGE reads the archive keys from your own copy; no keys or game files are included. GTA VI opens read-only; its archives show their folders and names if OpenRAGE knows the build of your game.");
             wrap: word-wrap;
             color: Theme.text-muted;
         }
