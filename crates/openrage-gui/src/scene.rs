@@ -461,9 +461,11 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
 
     let Some((game_dir, keys)) = crate::with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     let progress = watch_progress(&win);
+    let opening = crate::loading::file(ui, &cut_path);
     let weak = win.as_weak();
     std::thread::spawn(move || {
         let loaded = loader(&game_dir, keys, &progress);
+        drop(opening);
         let _ = weak.upgrade_in_event_loop(move |win| match loaded {
             Ok(loaded) => {
                 if let Some(state) =
@@ -1365,8 +1367,10 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     let Some((game_dir, keys)) = crate::with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     let episode = open_episode();
     let progress = watch_progress(&win);
+    let opening = (!vpath.is_empty()).then(|| crate::loading::file(ui, &vpath));
     let weak = win.as_weak();
     std::thread::spawn(move || {
+        let _opening = opening;
         let result = if vpath.is_empty() {
             load_whole(&game_dir, keys, &episode, &progress)
         } else {

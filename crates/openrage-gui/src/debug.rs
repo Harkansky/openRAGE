@@ -170,9 +170,17 @@ fn debug_select_file(ui: &AppWindow) {
     });
     let Some(row) = row else { return };
     select_row(ui, row);
-    // `OPENRAGE_PLAY=1` plays the selected sound or video.
+    // `OPENRAGE_PLAY=1` plays the selected sound or video, or opens the selected animation.
     if std::env::var("OPENRAGE_PLAY").is_ok() {
-        with_app(|a| a.play_when_ready = true);
+        let clips = with_app(|a| {
+            let l = a.listing.as_ref()?;
+            let item = l.items.get(a.selected?)?;
+            is_clip_dictionary(item).then(|| browser::join(&l.vpath, &item.name))
+        });
+        match clips {
+            Some(vpath) => model_ui::open_clip_dictionary(ui, vpath),
+            None => with_app(|a| a.play_when_ready = true),
+        }
     }
     // `OPENRAGE_PLUGIN_RUN=<n>` runs the selected file's n-th plugin action.
     if let Ok(i) = std::env::var("OPENRAGE_PLUGIN_RUN") {
@@ -187,8 +195,10 @@ fn debug_wait_then_snapshot(ui: &AppWindow, path: String) {
     let started = Instant::now();
     let (weak, timer) = (ui.as_weak(), std::rc::Rc::clone(&waiting));
     waiting.start(slint::TimerMode::Repeated, Duration::from_millis(250), move || {
+        // `OPENRAGE_NO_WAIT` captures what is still loading or being opened.
         let loading = std::env::var("OPENRAGE_NO_WAIT").is_err()
-            && weak.upgrade().is_some_and(|ui| ui.get_preview_loading() || ui.get_asset_pictures_running());
+            && (with_app(|a| a.clip_opening.is_some())
+                || weak.upgrade().is_some_and(|ui| ui.get_preview_loading() || ui.get_asset_pictures_running()));
         if (with_app(|a| a.suggest_pending || a.busy) || loading) && started.elapsed() < Duration::from_secs(60) {
             return;
         }

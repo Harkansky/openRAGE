@@ -184,6 +184,11 @@ struct App {
     audio_data: Option<audiodata_ui::View>,
     /// Models for `suggest_ycd` are still being looked for.
     suggest_pending: bool,
+    /// The double-clicked clip dictionary whose models are still being looked for: it opens with the first one,
+    /// whatever is selected by then.
+    clip_opening: Option<model_ui::ClipOpening>,
+    /// The double-clicked file that opens once its preview has loaded.
+    preview_opening: Option<preview::PreviewOpening>,
     /// The game whose index is being updated, and how to stop that.
     index_running: Option<(PathBuf, Arc<AtomicBool>)>,
     /// Plugin package shown in the install dialog.
@@ -359,6 +364,8 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         suggest_awc: String::new(),
         audio_data: None,
         suggest_pending: false,
+        clip_opening: None,
+        preview_opening: None,
         index_running: None,
         plugin_package: None,
         pending_drop: None,

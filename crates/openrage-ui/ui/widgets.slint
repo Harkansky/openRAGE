@@ -54,50 +54,6 @@ export component Arrow inherits Rectangle {
     }
 }
 
-export component FormatIcon inherits Rectangle {
-    in property <string> name;
-    in property <color> tint;
-    // A file that holds other files (opens like a folder): marked with a badge.
-    in property <bool> container;
-    // The file's own picture (a program's icon), shown instead of the type's icon.
-    in property <bool> has-picture;
-    in property <image> picture;
-    width: Theme.icon-size;
-    height: Theme.icon-size;
-    if root.has-picture: Image {
-        width: 100%;
-        height: 100%;
-        source: root.picture;
-        image-fit: contain;
-        image-rendering: smooth;
-    }
-    if !root.has-picture: Image {
-        width: 100%;
-        height: 100%;
-        source: Icons.get(root.name);
-        colorize: Icons.coloured(root.name) ? transparent : root.tint;
-        image-rendering: smooth;
-    }
-    if root.container: Rectangle {
-        x: parent.width - self.width + 3px;
-        y: parent.height - self.height + 3px;
-        width: 10px;
-        height: 10px;
-        border-radius: 3px;
-        background: root.tint;
-        border-width: 1.5px;
-        border-color: Theme.background;
-        // Three stacked lines: "contains items".
-        for i in 3: Rectangle {
-            x: 2.5px;
-            y: 2.5px + i * 2px;
-            width: 5px;
-            height: 1px;
-            background: Theme.background;
-        }
-    }
-}
-
 // Busy indicator: a ring with an arc that circles at a steady pace (endless), or fills with `progress` (0..1).
 // Used instead of the standard one, whose arc grows and shrinks while it turns and jumps back at its shortest.
 // It shows only after `delay`, so a task that is done at once does not flash it. With
@@ -109,6 +65,7 @@ export component Spinner inherits Rectangle {
     in property <duration> delay: 200ms;
     // What a screen reader says it is.
     in property <string> label: @tr("Loading…");
+    in property <color> colour: Theme.accent;
     preferred-width: 24px;
     preferred-height: 24px;
     accessible-role: progress-indicator;
@@ -151,7 +108,7 @@ export component Spinner inherits Rectangle {
         height: root.side;
         viewbox-width: 100;
         viewbox-height: 100;
-        stroke: Theme.accent;
+        stroke: root.colour;
         stroke-width: max(2px, root.side / 9);
         opacity: root.pulse;
         MoveTo {
@@ -165,6 +122,73 @@ export component Spinner inherits Rectangle {
             y: 50 - 44 * cos((root.start + root.span) * 360deg);
             sweep: true;
             large-arc: root.span > 0.5;
+        }
+    }
+}
+
+export component FormatIcon inherits Rectangle {
+    in property <string> name;
+    in property <color> tint;
+    // A file that holds other files (opens like a folder): marked with a badge.
+    in property <bool> container;
+    // The file's own picture (a program's icon), shown instead of the type's icon.
+    in property <bool> has-picture;
+    in property <image> picture;
+    // The file is being opened: a spinner of the same size takes the icon's place (after a moment, so that quick
+    // work does not make it flash).
+    in property <bool> opening;
+    property <bool> waited;
+    property <bool> spinning: root.opening && root.waited;
+    width: Theme.icon-size;
+    height: Theme.icon-size;
+    changed opening => {
+        if (!root.opening) {
+            root.waited = false;
+        }
+    }
+    Timer {
+        interval: 200ms;
+        running: root.opening && !root.waited;
+        triggered => { root.waited = true; }
+    }
+    if root.spinning: Spinner {
+        width: 100%;
+        height: 100%;
+        indeterminate: true;
+        delay: 0ms;
+        // The type's color: the accent would not be seen on a selected row.
+        colour: root.tint;
+    }
+    if root.has-picture && !root.spinning: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: contain;
+        image-rendering: smooth;
+    }
+    if !root.has-picture && !root.spinning: Image {
+        width: 100%;
+        height: 100%;
+        source: Icons.get(root.name);
+        colorize: Icons.coloured(root.name) ? transparent : root.tint;
+        image-rendering: smooth;
+    }
+    if root.container && !root.spinning: Rectangle {
+        x: parent.width - self.width + 3px;
+        y: parent.height - self.height + 3px;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        background: root.tint;
+        border-width: 1.5px;
+        border-color: Theme.background;
+        // Three stacked lines: "contains items".
+        for i in 3: Rectangle {
+            x: 2.5px;
+            y: 2.5px + i * 2px;
+            width: 5px;
+            height: 1px;
+            background: Theme.background;
         }
     }
 }
@@ -203,6 +227,52 @@ export component LoadingOverlay inherits Rectangle {
             text: root.text;
             font-size: Theme.font-small;
             color: Theme.text-muted;
+        }
+    }
+}
+
+// Floats over a list while something opens in a window of its own: a spinner and what is opening. Like the Spinner
+// it waits a moment before it shows, and it lets clicks through.
+export component LoadingPill inherits Rectangle {
+    in property <string> text;
+    in property <duration> delay: 200ms;
+    property <bool> shown: root.delay <= 0ms;
+    width: min(root.max-width, row.preferred-width);
+    height: row.preferred-height;
+    border-radius: root.height / 2;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: #00000050;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Theme.motion-fast; }
+    Timer {
+        interval: max(root.delay, 1ms);
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+    row := HorizontalLayout {
+        padding: Theme.space-s;
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-l;
+        spacing: Theme.space-s;
+        VerticalLayout {
+            alignment: center;
+            Spinner {
+                width: 18px;
+                height: 18px;
+                indeterminate: true;
+                delay: 0ms;
+                label: root.text;
+            }
+        }
+        Text {
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.text;
+            color: Theme.text;
         }
     }
 }

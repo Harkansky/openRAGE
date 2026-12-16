@@ -242,9 +242,46 @@ fn selection_info(item: &Item) -> Meta {
     info
 }
 
+/// A file that was double-clicked while its preview loads: it opens (or plays) with what the preview loaded.
+pub(crate) struct PreviewOpening {
+    /// The game it is in.
+    game_dir: Option<PathBuf>,
+    vpath: String,
+    model: bool,
+    /// Keeps its row saying that it is opening.
+    _loading: loading::Loading,
+}
+
+/// The selected file opens as soon as its preview has loaded.
+pub(crate) fn opens_when_loaded(ui: &AppWindow) {
+    let selected = with_app(|a| {
+        let l = a.listing.as_ref()?;
+        let item = l.items.get(a.selected?)?;
+        Some((item.vpath.clone().unwrap_or_else(|| browser::join(&l.vpath, &item.name)), is_model_item(item)))
+    });
+    let Some((vpath, model)) = selected.filter(|_| ui.get_preview_loading()) else { return };
+    let opening = PreviewOpening {
+        game_dir: with_app(|a| a.game_dir.clone()),
+        _loading: loading::file(ui, &vpath),
+        vpath,
+        model,
+    };
+    with_app(|a| a.preview_opening = Some(opening));
+}
+
+/// The preview has loaded (or could not be).
+pub(crate) fn preview_loaded(ui: &AppWindow) {
+    ui.set_preview_loading(false);
+    with_app(|a| a.preview_opening = None);
+}
+
 /// Clears what was showing: it belongs to the row (or folder) before.
 pub(crate) fn reset_preview(ui: &AppWindow) {
-    ui.set_preview_loading(false);
+    // A model that was to open does so on its own now that its preview goes away.
+    if let Some(o) = with_app(|a| a.preview_opening.take().filter(|o| o.model && o.game_dir == a.game_dir)) {
+        open_model(ui, o.vpath.clone(), None);
+    }
+    preview_loaded(ui);
     ui.set_preview_text(SharedString::new());
     ui.set_has_image(false);
     ui.set_model_mode(false);
@@ -355,7 +392,7 @@ impl Delivery {
 fn start_preview_load(ui: &AppWindow, row: usize, sel: Selected, info: Meta) {
     let nameless = may_be_video(row);
     let Some((job, _)) = preview_job(ui, sel, info, nameless) else {
-        ui.set_preview_loading(false);
+        preview_loaded(ui);
         return;
     };
     ui.set_preview_loading(true);
@@ -412,7 +449,7 @@ fn start_hit_preview(ui: &AppWindow, sel: Selected, info: Meta) {
     let search = sel.search;
     let item = sel.item.clone();
     let Some((job, _)) = preview_job(ui, sel, info, false) else {
-        ui.set_preview_loading(false);
+        preview_loaded(ui);
         return;
     };
     ui.set_preview_loading(true);
@@ -451,7 +488,8 @@ fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
         let marked = a.marks.items(listing).contains(&idx);
         let as_models = marks::offers_models(listing, listed);
         let on_disk = trash_ui::on_disk(listing);
-        Some((row, FileRow { marked, as_textures, as_xml, as_models, on_disk, ..file_row(listed) }))
+        let opening = loading::Opening::now().has_item(listing, listed);
+        Some((row, FileRow { marked, as_textures, as_xml, as_models, on_disk, opening, ..file_row(listed) }))
     });
     if let Some((row, data)) = row {
         slint::Model::set_row_data(&ui.get_files(), row, data);
@@ -513,7 +551,7 @@ fn finish_job(job: PreviewJob, matching: Option<String>, adopt: Option<Adopt>) {
         let preview = model_preview(model);
         delivery.post(move |ui| {
             adopt_hit(ui, adopt.as_ref());
-            ui.set_preview_loading(false);
+            preview_loaded(ui);
             show_model_preview(ui, preview, info.iter().cloned().chain(extra).collect());
         });
         return;
@@ -555,7 +593,7 @@ fn show_loaded_preview(
         }
         None => ui.set_has_image(false),
     }
-    ui.set_preview_loading(false);
+    preview_loaded(ui);
 }
 
 /// Whether the row is a file whose name does not tell what it is. RDR2's

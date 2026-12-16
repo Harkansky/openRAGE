@@ -172,8 +172,14 @@ const RDR2_MOTION_NOTE: &str = " · RDR2: some motion is approximated";
 /// The side panel's Animation tab (after Details, Parts, Materials and Textures).
 const ANIMATION_TAB: i32 = 4;
 
-/// Opens a viewer; with `animation` (path of a `.ycd`) its first clip plays.
-pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Option<String>) {
+/// A clip dictionary to play, read before the window opens (a cutscene's takes a while).
+pub struct Animation {
+    pub vpath: String,
+    pub dict: anyhow::Result<ClipDictionary>,
+}
+
+/// Opens a viewer; with `animation` its best fitting clip plays.
+pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Option<Animation>) {
     open_posed(ui, content, labels, animation, None);
 }
 
@@ -182,7 +188,7 @@ pub fn open_posed(
     ui: &AppWindow,
     content: Content,
     labels: Labels,
-    animation: Option<String>,
+    animation: Option<Animation>,
     rest: Option<Vec<Mat4>>,
 ) {
     let Ok(win) = ViewerWindow::new() else { return };
@@ -808,12 +814,15 @@ fn wire_window_close(win: &ViewerWindow, id: u64) {
 
 /// Starts the clip given to [`open_with`], else lists the animations the
 /// game's data links to the model.
-fn start_initial_animation(win: &ViewerWindow, state: &SharedState, animation: Option<String>, has_skeleton: bool) {
-    if let Some(ycd) = animation.filter(|_| has_skeleton) {
+fn start_initial_animation(win: &ViewerWindow, state: &SharedState, animation: Option<Animation>, has_skeleton: bool) {
+    if let Some(Animation { vpath: ycd, dict }) = animation.filter(|_| has_skeleton) {
         let rows = vec![ClipRow { name: ycd.rsplit('/').next().unwrap_or(&ycd).into(), info: ycd.clone().into() }];
         win.set_anim_results(ModelRc::new(VecModel::from(rows)));
-        state.borrow_mut().results = vec![ycd];
-        win.invoke_anim_open(0);
+        state.borrow_mut().results = vec![ycd.clone()];
+        match dict {
+            Ok(dict) => show_clip_dictionary(win, state, &ycd, dict, ""),
+            Err(e) => win.set_anim_status(format!("Cannot read {ycd}: {e:#}").into()),
+        }
         win.invoke_anim_select(best_clip_index(win, state) as i32);
         win.set_panel_tab(ANIMATION_TAB);
     } else if has_skeleton {

@@ -165,13 +165,17 @@ pub(crate) fn open(ui: &AppWindow, vpath: &str) {
         return;
     }
     let list = container_window::list(vpath);
+    let loading = loading::file(ui, vpath);
     let weak = win.as_weak();
     std::thread::spawn(move || {
         let awc = list().and_then(|listing| match listing.location {
             Location::Audio { awc } => Ok(awc),
             _ => Err("This file is not an audio container.".to_owned()),
         });
-        let _ = weak.upgrade_in_event_loop(move |win| loaded(&win, id, awc));
+        let _ = weak.upgrade_in_event_loop(move |win| {
+            loaded(&win, id, awc);
+            drop(loading);
+        });
     });
 }
 

@@ -15,6 +15,7 @@ fn visible_order(listing: &Listing, needle: &str, sort_column: i32, sort_descend
 
 /// One row per visible item, with what its context menu offers.
 fn rows(listing: &Listing, visible: &[usize], dup: duplicate_ui::DupGame) -> Vec<FileRow> {
+    let opening = loading::Opening::now();
     visible
         .iter()
         .map(|&i| {
@@ -23,7 +24,15 @@ fn rows(listing: &Listing, visible: &[usize], dup: duplicate_ui::DupGame) -> Vec
             let can_duplicate = duplicate_ui::offered(dup, listing, item);
             let as_models = marks::offers_models(listing, item);
             let on_disk = trash_ui::on_disk(listing);
-            FileRow { can_duplicate, as_textures, as_xml, as_models, on_disk, ..file_row(item) }
+            FileRow {
+                can_duplicate,
+                as_textures,
+                as_xml,
+                as_models,
+                on_disk,
+                opening: opening.has_item(listing, item),
+                ..file_row(item)
+            }
         })
         .collect()
 }

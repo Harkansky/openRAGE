@@ -7,7 +7,7 @@ import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, Plug
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetFile, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
-import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, LoadingOverlay, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, LoadingOverlay, LoadingPill, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
     name: string,
@@ -19,6 +19,8 @@ export struct TreeRow {
     tint: color,
     // An archive: offers "Duplicate to mods folder".
     archive: bool,
+    // It is being opened: a spinner takes the icon's place.
+    opening: bool,
 }
 
 // A third-party crate in the About dialog.
@@ -114,8 +116,6 @@ export struct TileLine {
     header: int,
     start: int,
     count: int,
-    // How many headings stand above this line (the others are lines of tiles).
-    headers-before: int,
 }
 
 // A group of the file list (View → Group by).
@@ -142,6 +142,8 @@ export struct FileRow {
     // The file's own picture in place of the type's icon (a program's icon), if it has one.
     has-picture: bool,
     picture: image,
+    // It is being opened: a spinner takes the icon's place.
+    opening: bool,
     // Double-click navigates into it (folder, archive, texture dictionary, search hit).
     can-open: bool,
     // A texture dictionary or audio container: the context menu offers the other way to open it than a
@@ -228,6 +230,7 @@ component TreeItem inherits Rectangle {
             name: item.icon;
             // On the filled selection the type color would clash with the accent.
             tint: selected ? Theme.selection-text : item.tint;
+            opening: item.opening;
         }
         Text {
             text: item.name;
@@ -287,6 +290,19 @@ Menu {
                 activated => { root.action("copy-path"); }
             }
         }
+    }
+}
+
+// In the line of the file list that is being brought into view: says over and over that the line is there, so that
+// its real place can be looked at.
+component RevealProbe {
+    callback found();
+    width: 0px;
+    height: 0px;
+    Timer {
+        interval: 16ms;
+        running: true;
+        triggered => { root.found(); }
     }
 }
 
@@ -428,6 +444,7 @@ component FileItem inherits Rectangle {
                 tint: selected && focused ? Theme.selection-text : item.tint;
                 has-picture: item.has-picture;
                 picture: item.picture;
+                opening: item.opening;
                 container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
                 Tooltip {
                     text: @markdown("\{item.name + " · " + item.kind + (item.mark-tip != "" ? "\n\n" + item.mark-tip : "")}");
@@ -468,6 +485,7 @@ component FileItem inherits Rectangle {
             tint: selected && focused ? Theme.selection-text : item.tint;
             has-picture: item.has-picture;
             picture: item.picture;
+            opening: item.opening;
             container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
             Tooltip {
                 text: @markdown("\{item.can-open && !Icons.folder(item.icon) && item.icon != "archive" ? @tr("Contains files — double-click to open") : item.kind}");
@@ -1026,7 +1044,10 @@ export component AppWindow inherits Window {
     // Something is loading in the background that the window waits for (a model, an export, a search):
     // the status bar shows a spinner.
     in property <bool> loading;
-    // A folder or archive is being opened in the file list ("" for the game folder itself).
+    // A file being opened in a window of its own that no row on show stands for ("": none): its row would say so.
+    in property <string> opening-file;
+    // A folder or archive that no row on show stands for is being opened in the file list ("" for the game folder
+    // itself).
     in property <bool> opening;
     in property <string> opening-place;
     in property <bool> can-extract;
@@ -1432,13 +1453,72 @@ export component AppWindow inherits Window {
         root.reveal-row(i);
     }
 
+    // Selects row `i` and scrolls it to about the middle: for a place the user was brought to, such as a search hit.
+    public function jump-to-row(i: int) {
+        root.file-select(i);
+        root.reveal-row(i);
+        root.reveal-centered = i >= 0;
+    }
+
+    // The row being brought into view (-1: none), and the line of the shown view it is in.
+    property <int> reveal-target: -1;
+    property <int> reveal-line: -1;
+    property <bool> reveal-centered;
+    // Whether the line exists (a ListView only has the lines on show), and how many more times to look.
+    property <bool> reveal-seen;
+    property <int> reveal-tries;
+
+    // Scrolling right away goes by what the list was before: a bar that appears above it with the new folder makes
+    // it lower only with the next layout, and a ListView estimates where lines of different heights (headings and
+    // tiles) are. So the line's real place is looked at afterwards, and the rest of the way scrolled.
+    Timer {
+        interval: 16ms;
+        running: root.reveal-target >= 0;
+        triggered => { root.reveal-step(); }
+    }
+
+    function reveal-step() {
+        root.reveal-tries -= 1;
+        if (root.reveal-tries < 0 || root.reveal-target >= root.files.length) {
+            root.reveal-target = -1;
+            root.reveal-line = -1;
+            return;
+        }
+        root.reveal-line = root.view-mode == 0 ? root.list-line-of(root.reveal-target) : root.tile-line-of(root.reveal-target);
+        // Not there yet: to where the ListView takes the line to be. The line does the rest (see `reveal-from`).
+        if (!root.reveal-seen && Math.mod(root.reveal-tries, 3) == 0) {
+            if (root.view-mode == 0) {
+                list.content-y = min(0px, list.visible-height / 2 - root.reveal-line * Theme.row-height);
+            } else if (root.tile-lines.length > 0) {
+                grid.content-y = min(0px, grid.visible-height / 2 - root.reveal-line * (grid.content-height / root.tile-lines.length));
+            }
+        }
+    }
+
+    // The wanted line exists and is `top` below the top of its list: how far the list still has to scroll.
+    function reveal-from(top: length, line-height: length, visible-height: length) -> length {
+        root.reveal-seen = true;
+        let distance = root.reveal-centered ? (visible-height - line-height) / 2 - top
+            : top < 0px ? -top : min(0px, visible-height - top - line-height);
+        // In place: only a few more looks, in case the list is still laid out anew.
+        if (abs(distance) < 1px) {
+            root.reveal-tries = min(root.reveal-tries, 3);
+        }
+        return distance;
+    }
+
     // Scrolls the file list just enough to show row `i`.
     function reveal-row(i: int) {
+        root.reveal-target = i;
+        root.reveal-line = -1;
+        root.reveal-seen = false;
+        root.reveal-tries = 12;
+        root.reveal-centered = false;
         if (i < 0) {
             return;
         }
+        // Tiles and headings differ in height, so their place is not known before the line is looked at.
         if (root.view-mode != 0) {
-            root.reveal-tile(i);
             return;
         }
         // One row of context stays visible above and below the selection.
@@ -1447,22 +1527,6 @@ export component AppWindow inherits Window {
             list.content-y = -max(0, n - 1) * Theme.row-height;
         } else if ((n + 2) * Theme.row-height > list.visible-height - list.content-y) {
             list.content-y = min(0, list.visible-height - min(n + 2, root.list-lines.length) * Theme.row-height);
-        }
-    }
-
-    // The same for the icon view: scrolls to the line of tile `i`.
-    function reveal-tile(i: int) {
-        let line = root.tile-line-of(i);
-        if (line < 0 || line >= root.tile-lines.length) {
-            return;
-        }
-        // Headings are as high as a row of the list, the other lines as high as a tile.
-        let headers = root.tile-lines[line].headers-before;
-        let top = headers * Theme.row-height + (line - headers) * root.tile-height;
-        if (top < -grid.content-y) {
-            grid.content-y = -top;
-        } else if (top + root.tile-height > grid.visible-height - grid.content-y) {
-            grid.content-y = min(0, grid.visible-height - top - root.tile-height);
         }
     }
 
@@ -1490,7 +1554,9 @@ export component AppWindow inherits Window {
 
     // Selections made by the app (opening a path, Back, sorting, …) are kept in view too.
     changed file-selected => {
-        root.reveal-row(root.file-selected);
+        if (root.reveal-target != root.file-selected) {
+            root.reveal-row(root.file-selected);
+        }
     }
 
     function move-selection(delta: int) {
@@ -2882,8 +2948,13 @@ export component AppWindow inherits Window {
                                     }
                                     list := ListView {
                                         visible: root.view-mode == 0;
-                                        for line in root.list-lines: Rectangle {
+                                        for line[n] in root.list-lines: list-row := Rectangle {
                                             height: Theme.row-height;
+                                            if n == root.reveal-line && root.view-mode == 0: RevealProbe {
+                                                found => {
+                                                    list.content-y = min(0px, list.content-y + root.reveal-from(list-row.absolute-position.y - list.absolute-position.y, list-row.height, list.visible-height));
+                                                }
+                                            }
                                             property <int> i: line.row;
                                             property <FileRow> file: root.files[max(0, line.row)];
                                             if line.header >= 0: GroupHeader {
@@ -2930,8 +3001,13 @@ export component AppWindow inherits Window {
                                     // Icon view: lines of tiles (a ListView, so only the visible lines exist).
                                     grid := ListView {
                                         visible: root.view-mode != 0;
-                                        for line in root.tile-lines: Rectangle {
+                                        for line[n] in root.tile-lines: tile-row := Rectangle {
                                             height: line.header >= 0 ? Theme.row-height : root.tile-height;
+                                            if n == root.reveal-line && root.view-mode != 0: RevealProbe {
+                                                found => {
+                                                    grid.content-y = min(0px, grid.content-y + root.reveal-from(tile-row.absolute-position.y - grid.absolute-position.y, tile-row.height, grid.visible-height));
+                                                }
+                                            }
                                             if line.header >= 0: GroupHeader {
                                                 width: 100%;
                                                 group: root.file-groups[line.header];
@@ -3022,6 +3098,13 @@ export component AppWindow inherits Window {
                                                 clicked => { root.close-filter(); }
                                             }
                                         }
+                                    }
+                                    // A file whose window takes a moment to open: says so whatever is selected meanwhile.
+                                    if root.opening-file != "": LoadingPill {
+                                        x: (parent.width - self.width) / 2;
+                                        y: parent.height - self.height - Theme.space-l;
+                                        max-width: parent.width - 2 * Theme.space-l;
+                                        text: @tr("Opening {}…", root.opening-file);
                                     }
                                     // A folder or archive that takes a moment to open (a nested archive is read first).
                                     if root.opening: LoadingOverlay {

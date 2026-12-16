@@ -204,6 +204,7 @@ fn open_sound_row(ui: &AppWindow, i: i32) -> bool {
     if ui.get_file_selected() != i {
         with_app(|a| a.play_when_ready = true);
         select_row(ui, i as usize);
+        opens_when_loaded(ui);
     } else {
         stop_sound(ui);
         toggle_sound(ui);
@@ -277,6 +278,7 @@ fn open_video_row(ui: &AppWindow, i: i32) -> bool {
     }
     if ui.get_file_selected() == i && ui.get_preview_loading() && may_be_video(i as usize) {
         with_app(|a| a.play_when_ready = true);
+        opens_when_loaded(ui);
         return true;
     }
     false
@@ -296,25 +298,18 @@ fn open_audio_container_row(ui: &AppWindow, i: i32) -> bool {
     // Still decoding; a container with several has its list by now.
     if ui.get_preview_loading() {
         with_app(|a| a.play_when_ready = true);
+        opens_when_loaded(ui);
         return true;
     }
     false
 }
 
 fn open_clip_dictionary_row(ui: &AppWindow, i: i32) -> bool {
-    if !row_matches(i, is_clip_dictionary) {
+    let Some(vpath) = row_vpath_if(i, |item| is_clip_dictionary(item) && item.mark != Some(Mark::Removed)) else {
         return false;
-    }
+    };
     select_row_if_other(ui, i);
-    if let Some((model, ycd)) = with_app(|a| Some((a.suggestions.first()?.clone(), a.suggest_ycd.clone()))) {
-        open_model_with_animation(ui, model, ycd);
-    } else if with_app(|a| a.suggest_pending) {
-        // Opens once the models are found.
-        with_app(|a| a.play_when_ready = true);
-        ui.set_status("Looking for a model to play the animation on…".into());
-    } else {
-        model_ui::clip_dictionary_without_model(ui);
-    }
+    model_ui::open_clip_dictionary(ui, vpath);
     true
 }
 
@@ -1130,15 +1125,22 @@ fn copy_hash(ui: &AppWindow, stem: &str) {
 pub(crate) fn show_in_folder(ui: &AppWindow, v: &str) {
     let folder = browser::parent(v).unwrap_or_default();
     let file = v.rsplit('/').next().unwrap_or(v).to_owned();
-    navigate_then(ui, &folder, true, move |ui| {
-        let row = with_app(|a| {
-            let l = a.listing.as_ref()?;
-            a.visible.iter().position(|&i| l.items.get(i).is_some_and(|it| it.name.eq_ignore_ascii_case(&file)))
-        });
-        if let Some(row) = row {
-            ui.invoke_select_row(row as i32);
-        }
+    navigate_then(ui, &folder, true, move |ui| jump_to_file(ui, &file));
+}
+
+/// Selects the file named `file` in the folder on show and brings its row to about the middle of the list. If its
+/// group is folded away, it is unfolded first.
+pub(crate) fn jump_to_file(ui: &AppWindow, file: &str) {
+    if with_app(|a| groups::unfold(a, file)) {
+        refresh_files(ui, None);
+    }
+    let row = with_app(|a| {
+        let l = a.listing.as_ref()?;
+        a.visible.iter().position(|&i| l.items.get(i).is_some_and(|it| it.name.eq_ignore_ascii_case(file)))
     });
+    if let Some(row) = row {
+        ui.invoke_jump_to_row(row as i32);
+    }
 }
 
 fn row_copy_action(ui: &AppWindow, row: usize, action: &str) {
@@ -1175,7 +1177,7 @@ fn toggle_tree_node(ui: &AppWindow, idx: usize) {
     else {
         return;
     };
-    let loading = loading::work(ui);
+    let loading = loading::file(ui, &vpath);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let children = browser::read_children(&dir, &vpath, depth, keys, overlay);

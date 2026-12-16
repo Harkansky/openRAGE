@@ -135,6 +135,7 @@ pub(crate) fn open_at(ui: &AppWindow, vpath: &str, select: Option<&str>) {
         return;
     }
     let list = container_window::list(vpath);
+    let loading = loading::file(ui, vpath);
     let weak = win.as_weak();
     std::thread::spawn(move || {
         let dict = list().and_then(|listing| match listing.location {
@@ -142,7 +143,10 @@ pub(crate) fn open_at(ui: &AppWindow, vpath: &str, select: Option<&str>) {
             _ => Err("This file is not a texture dictionary.".to_owned()),
         });
         let thumbs_of = dict.as_ref().ok().map(Arc::clone);
-        let _ = weak.upgrade_in_event_loop(move |win| loaded(&win, id, dict));
+        let _ = weak.upgrade_in_event_loop(move |win| {
+            loaded(&win, id, dict);
+            drop(loading);
+        });
         // The pictures of the grid view come after the list.
         let Some(dict) = thumbs_of else { return };
         let thumbs: Vec<Option<Rgba>> =
