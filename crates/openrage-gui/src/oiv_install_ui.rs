@@ -128,48 +128,35 @@ fn change_kind(action: &str) -> i32 {
     }
 }
 
-/// What the tool said about a package's problem, sorted into the cases `oiv_install.slint` explains.
-pub(crate) fn classify(text: &str, blocker: bool) -> Problem {
-    let make = |kind: i32, subject: &str| Problem {
-        blocker,
-        kind,
-        subject: subject.trim_matches('"').to_owned(),
-        technical: text.to_owned(),
-    };
-    let between =
-        |start: &str, end: &str| -> Option<String> { text.strip_prefix(start)?.strip_suffix(end).map(str::to_owned) };
-    if let Some(s) = text.strip_prefix("the package lacks content file ") {
-        return make(1, s);
-    }
-    if let Some(s) = between("archive type ", " is not supported for GTA V") {
-        return make(2, &s);
-    }
-    if let Some(s) = between("archive ", " does not exist") {
-        return make(3, &s);
-    }
-    if let Some(s) = between("text file ", " does not exist") {
-        return make(4, &s);
-    }
-    if let Some(s) = between("XML file ", " does not exist") {
-        return make(5, &s);
-    }
-    if let Some(s) = between("PSO file ", " does not exist") {
-        return make(7, &s);
-    }
+/// The messages about one subject: how they begin and end around it, and the case `oiv_install.slint` explains.
+/// The first that fits counts.
+const MESSAGES: [(&str, &str, i32); 8] = [
+    ("the package lacks content file ", "", 1),
+    ("archive type ", " is not supported for GTA V", 2),
+    ("archive ", " does not exist", 3),
+    ("text file ", " does not exist", 4),
+    ("XML file ", " does not exist", 5),
+    ("PSO file ", " does not exist", 7),
+    ("", " does not exist; nothing to delete", 11),
+    ("", ": game files are never deleted; skipped", 12),
+];
+
+/// The case a message belongs to and what it is about; 0 for one without an explanation of its own.
+fn case_of(text: &str) -> (i32, &str) {
     if text.contains("selects nothing") {
-        let file = text.split_once(": ").map_or("", |(f, _)| f);
-        return make(6, file);
+        return (6, text.split_once(": ").map_or("", |(file, _)| file));
     }
     if let Some(s) = text.strip_prefix("defragmentation of ") {
-        return make(10, s.split(" skipped").next().unwrap_or(s));
+        return (10, s.split(" skipped").next().unwrap_or(s));
     }
-    if let Some(s) = between("", " does not exist; nothing to delete") {
-        return make(11, &s);
-    }
-    if let Some(s) = between("", ": game files are never deleted; skipped") {
-        return make(12, &s);
-    }
-    make(0, "")
+    let about = |&(start, end, kind): &(&str, &str, i32)| Some((kind, text.strip_prefix(start)?.strip_suffix(end)?));
+    MESSAGES.iter().find_map(about).unwrap_or((0, ""))
+}
+
+/// What the tool said about a package's problem, sorted into the cases `oiv_install.slint` explains.
+pub(crate) fn classify(text: &str, blocker: bool) -> Problem {
+    let (kind, subject) = case_of(text);
+    Problem { blocker, kind, subject: subject.trim_matches('"').to_owned(), technical: text.to_owned() }
 }
 
 /// What a package says and what installing it would do.

@@ -765,6 +765,24 @@ pub fn load_models(
     load_placed(world, files, (game_dir, keys, 0), &shown, progress)
 }
 
+/// The models wanted from one file: their names, their members in a dictionary, and where they stand.
+type Wanted<'a> = Vec<(&'a str, Option<u32>, Vec<Mat4>)>;
+
+/// The archetypes of `placed` by the file each model is read from: its own, or the drawable dictionary it is
+/// kept in (read once for all of its members).
+fn wanted_by_file<'a>(world: &World, files: &'a Files, placed: &'a [Placed]) -> Vec<(&'a str, Wanted<'a>)> {
+    let mut by_archetype: HashMap<&str, Vec<Mat4>> = HashMap::new();
+    for p in placed {
+        by_archetype.entry(p.archetype.as_str()).or_default().push(p.transform);
+    }
+    let mut by_file: HashMap<&str, Wanted> = HashMap::new();
+    for (name, transforms) in by_archetype {
+        let Some((vpath, member)) = model_file(world, files, name) else { continue };
+        by_file.entry(vpath).or_default().push((name, member, transforms));
+    }
+    by_file.into_iter().collect()
+}
+
 /// Loads every archetype of `placed` once, with its texture dictionary and,
 /// for what that lacks, the ones above it. `side`: how wide and high the
 /// textures of the dictionaries are kept at most (0: as they are).
@@ -776,20 +794,7 @@ fn load_placed(
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Vec<(String, crate::models::LoadedModel, Vec<Mat4>)> {
     let (game_dir, keys, side) = game;
-    let mut by_archetype: HashMap<&str, Vec<Mat4>> = HashMap::new();
-    for p in placed {
-        by_archetype.entry(p.archetype.as_str()).or_default().push(p.transform);
-    }
-    // By the file each model is read from: its own, or the drawable dictionary it is kept in
-    // (read once for all of its members).
-    // By file: the models' names, their members in a dictionary, and where they stand.
-    type Wanted<'a> = Vec<(&'a str, Option<u32>, Vec<Mat4>)>;
-    let mut by_file: HashMap<&str, Wanted> = HashMap::new();
-    for (name, transforms) in by_archetype {
-        let Some((vpath, member)) = model_file(world, files, name) else { continue };
-        by_file.entry(vpath).or_default().push((name, member, transforms));
-    }
-    let list: Vec<(&str, Wanted)> = by_file.into_iter().collect();
+    let list = wanted_by_file(world, files, placed);
     let (total, done) = (list.len(), std::sync::atomic::AtomicUsize::new(0));
     progress(0, total);
     let read = |txd: &str| {

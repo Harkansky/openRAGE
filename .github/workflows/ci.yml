@@ -131,7 +131,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: nightly
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz@0.13.2
@@ -139,13 +141,15 @@ jobs:
         with:
           key: fuzz
           workspaces: fuzz -> target
-      - run: cargo +nightly fuzz build -O
+      # The target is named because the prebuilt cargo-fuzz is a musl program and would
+      # build for musl, where the sanitizers do not work.
+      - run: cargo +nightly fuzz build -O --target x86_64-unknown-linux-gnu
         working-directory: fuzz
       - name: Replay the seed inputs
         working-directory: fuzz
         run: |
           for target in $(cargo +nightly fuzz list); do
-            cargo +nightly fuzz run -O "$target" "seeds/$target" -- -runs=0
+            cargo +nightly fuzz run -O --target x86_64-unknown-linux-gnu "$target" "seeds/$target" -- -runs=0
           done
 
   # Test coverage (Linux), reported to Codacy. Runs the same tests as `test`

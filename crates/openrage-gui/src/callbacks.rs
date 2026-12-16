@@ -1138,12 +1138,20 @@ pub(crate) fn reveal_vpath(ui: &AppWindow, vpath: &str, open_folder: bool) {
 }
 
 fn row_archive_action(ui: &AppWindow, action: &str) {
+    let textures = ui.get_texture_mode();
+    match (action, textures) {
+        ("replace", true) => ui.invoke_texture_replace(),
+        ("delete", true) => ui.invoke_texture_remove(),
+        _ => row_entry_action(ui, action),
+    }
+}
+
+/// The actions on an entry of an archive, a sound of a container or a file on disk.
+fn row_entry_action(ui: &AppWindow, action: &str) {
     match action {
-        "replace" if ui.get_texture_mode() => ui.invoke_texture_replace(),
         "replace" => ui.invoke_archive_replace(),
         "import" => ui.invoke_archive_import(),
         "rename" => ui.invoke_archive_rename(),
-        "delete" if ui.get_texture_mode() => ui.invoke_texture_remove(),
         "delete" => ui.invoke_archive_delete(),
         "trash" => ui.invoke_trash_selected(),
         "uninstall" => ui.invoke_uninstall_group(),

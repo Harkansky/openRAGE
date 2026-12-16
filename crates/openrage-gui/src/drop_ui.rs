@@ -312,20 +312,25 @@ pub(crate) fn game_kind(game_dir: &Path) -> GameKind {
     GameKind { overlay: overlay_name(), rdr2: is_rdr2_dir(game_dir), writes_in_game: writes_in_game() }
 }
 
+/// One package on its own is meant to be installed, as when the program opens it. False when it is something else.
+fn package_dropped(ui: &AppWindow, paths: &[PathBuf]) -> bool {
+    let [path] = paths else { return false };
+    let Some(extension) = path.extension().filter(|_| path.is_file()) else { return false };
+    if extension.eq_ignore_ascii_case("oiv") {
+        open_package(ui, path.clone());
+    } else if extension.eq_ignore_ascii_case("orp") {
+        offer_plugin_package(ui, path.clone());
+    } else {
+        return false;
+    }
+    true
+}
+
 /// Files dropped on the file list (from the `DropArea` or from another application): asks where to copy them.
 pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     let Some(game_dir) = game_dir() else { return ui.set_status("Open a game first.".into()) };
-    // One package on its own is meant to be installed, as when the program opens it.
-    if let [path] = paths.as_slice()
-        && path.is_file()
-        && let Some(extension) = path.extension()
-    {
-        if extension.eq_ignore_ascii_case("oiv") {
-            return open_package(ui, path.clone());
-        }
-        if extension.eq_ignore_ascii_case("orp") {
-            return offer_plugin_package(ui, path.clone());
-        }
+    if package_dropped(ui, &paths) {
+        return;
     }
     let dropped = collect(&paths);
     // Before the place: an opened audio container takes sounds, though it is no folder.

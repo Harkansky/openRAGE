@@ -349,17 +349,7 @@ fn debug_oiv(ui: &AppWindow, path: &str) -> bool {
         };
         let stage = win.get_view().stage;
         if !installing {
-            if let Some((w, h)) = std::env::var("OPENRAGE_OIV_SIZE")
-                .ok()
-                .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
-            {
-                win.window().set_size(slint::LogicalSize::new(w, h));
-            }
-            if let Some(n) = std::env::var("OPENRAGE_OIV_FOLD").ok().and_then(|n| n.parse().ok()) {
-                win.invoke_action("group".into(), n);
-            }
-            win.set_technical(std::env::var("OPENRAGE_OIV_TECHNICAL").is_ok());
-            win.set_tab(std::env::var("OPENRAGE_OIV_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0));
+            debug_oiv_view(&win);
             if std::env::var("OPENRAGE_OIV_INSTALL").is_ok() {
                 ui.set_edit_mode(true);
                 win.set_edit_mode(true);
@@ -377,6 +367,22 @@ fn debug_oiv(ui: &AppWindow, path: &str) -> bool {
         });
     });
     true
+}
+
+/// The size, tab, unfolded archive and details of [`debug_oiv`]'s window.
+#[cfg(debug_assertions)]
+fn debug_oiv_view(win: &OivInstallWindow) {
+    if let Some((w, h)) = std::env::var("OPENRAGE_OIV_SIZE")
+        .ok()
+        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+    {
+        win.window().set_size(slint::LogicalSize::new(w, h));
+    }
+    if let Some(n) = std::env::var("OPENRAGE_OIV_FOLD").ok().and_then(|n| n.parse().ok()) {
+        win.invoke_action("group".into(), n);
+    }
+    win.set_technical(std::env::var("OPENRAGE_OIV_TECHNICAL").is_ok());
+    win.set_tab(std::env::var("OPENRAGE_OIV_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0));
 }
 
 /// `OPENRAGE_ASI`: the ASI mods window instead of the explorer.
