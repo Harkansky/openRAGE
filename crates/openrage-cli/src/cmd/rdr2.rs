@@ -268,12 +268,19 @@ fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
-fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
     if !(e.ext_id == 5 && e.is_resource) {
         return;
     }
-    match check_textures(rpf, e) {
-        Ok(n) => t.textures += n,
+    let read = check_textures(rpf, e);
+    let written = if rebuild { super::verify_rdr2::dictionaries::check_entry(rpf, e) } else { Ok(None) };
+    match read.and_then(|n| written.map(|w| (n, w))) {
+        Ok((n, written)) => {
+            t.textures += n;
+            // Dictionaries written and read back, and those in an older layout.
+            t.identical += written.is_some() as usize;
+            t.unreadable += (rebuild && written.is_none()) as usize;
+        }
         Err(err) => t.fail(at, err),
     }
 }
@@ -292,7 +299,7 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, at: &At, t
     } else if checks.texts {
         scan_texts(rpf, e, at, t);
     } else if checks.textures {
-        scan_textures(rpf, e, at, t);
+        scan_textures(rpf, e, checks.rebuild, at, t);
     } else if let Err(err) = rpf.read(e) {
         t.fail(at, err);
     }
@@ -418,6 +425,12 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     let Totals { textures, triangles, identical, unreadable, parts, cloths, .. } = *t;
     if checks.textures {
         outln!("\n{textures} textures decoded");
+    }
+    if checks.textures && checks.rebuild {
+        outln!(
+            "{identical} dictionaries written in place, anew, and with textures added, removed and resized, \
+             each read back as written ({unreadable} in GTA V's layout not checked)"
+        );
     }
     if checks.models {
         outln!("\n{textures} models parsed ({triangles} triangles; fragments: {parts} parts, {cloths} cloths)");

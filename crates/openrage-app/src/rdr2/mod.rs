@@ -11,6 +11,7 @@
 pub mod collect;
 pub mod install;
 pub mod metaped;
+pub mod textures;
 pub mod tint;
 
 use std::collections::HashMap;

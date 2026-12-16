@@ -261,7 +261,7 @@ pub(crate) enum Command {
         #[arg(long)]
         list: bool,
         /// Instead of only reading files, parse every texture dictionary and decode every texture.
-        #[arg(long)]
+        #[arg(long, group = "rebuildable")]
         textures: bool,
         /// Instead of only reading files, parse every model (.ydr, .yft, .ydd).
         #[arg(long)]
@@ -270,11 +270,13 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["textures", "models"])]
         text: bool,
         /// Instead of only reading files, convert all metadata (.ymap, .ytyp, .ymt, .ymf) to XML.
-        #[arg(long, conflicts_with_all = ["textures", "models", "text"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text"])]
         meta: bool,
         /// With --meta: convert every PSO file to XML and back, and check that it comes out the
-        /// same bytes or at least reads back to the same XML.
-        #[arg(long, requires = "meta")]
+        /// same bytes or at least reads back to the same XML. With --textures: write every texture
+        /// dictionary in place, anew, and with textures added, removed and resized, and check that
+        /// each reads back as written (in memory only).
+        #[arg(long, requires = "rebuildable", conflicts_with = "models")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta"])]
