@@ -35,9 +35,9 @@ undone.
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
 | `.ide`, `.ipl`, `.dat`, `.cut` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
-| `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | two archives so far (64 collisions, 396,812 triangles): written with their own triangles and read back the same |
-| `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | one archive so far: all 132 with polygons (216 shapes) written with their own triangles and read back the same |
-| collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, named parts | – | look: window, `model`; new: `replace-model --collision` | all 135 vehicles (2,003 parts, 51,535 triangles): written with their own triangles and read back the same |
+| `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | with the fixed things in `.wbd`: 3,184 collisions (25,939,767 triangles) written with their own triangles read back the same; 2 refused (`boat_house_nj.wbd`, too many triangles) |
+| `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | fixed things: see `.wbn`; things that move: see `.wft` |
+| collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, named parts | – | look: window, `model`; new: `replace-model --collision` | with the things that move in `.wbd`: 14,251 vehicle parts and things (243,355 triangles) written with their own triangles read back the same; 13,056 not compared (wheels, round shapes) |
 | `.wad` animations | 1,772 | ✅ | ❌ | ❌ | ❌ | window, `clips` | |
 | `.wpfl` effect lists | 5 | ✅ | ❌ | ❌ | ❌ | `particles`, cutscenes | |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
