@@ -535,24 +535,33 @@ fn write_glb(
     std::fs::write(path, glb).map_err(|e| e.to_string())
 }
 
+/// A format the pictures of a viewer are saved in.
+struct PictureFormat {
+    /// The title of the file dialog.
+    title: &'static str,
+    name: &'static str,
+    extension: &'static str,
+}
+
+const PNG: PictureFormat = PictureFormat { title: "Export to PNG", name: "PNG image", extension: "png" };
+const DDS: PictureFormat = PictureFormat { title: "Export to DDS", name: "DDS texture", extension: "dds" };
+
 /// Asks for a file name and saves an image shown in a viewer as PNG.
 pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWindow>) {
     let Some(pixels) = img.to_rgba8() else { return };
     let (w, h) = (pixels.width(), pixels.height());
     let rgba = pixels.as_bytes().to_vec();
-    save_picture(("Export to PNG", "PNG image", "png"), name, main, move || {
-        rage_formats::png(w, h, &rgba).map_err(|e| e.to_string())
-    });
+    save_picture(&PNG, name, main, move || rage_formats::png(w, h, &rgba).map_err(|e| e.to_string()));
 }
 
 /// Asks for a file name and saves the texture shown in a viewer as DDS: the game's format, with all its mipmaps.
 pub(crate) fn save_dds_texture(texture: preview::image::TextureFile, name: String, main: Weak<AppWindow>) {
-    save_picture(("Export to DDS", "DDS texture", "dds"), name, main, move || texture.dds());
+    save_picture(&DDS, name, main, move || texture.dds());
 }
 
-/// Asks for a file name (dialog title, file type and extension in `kind`) and writes what `data` makes there.
+/// Asks for a file name for a picture of this format and writes what `data` makes there.
 fn save_picture(
-    (title, file_type, extension): (&'static str, &'static str, &'static str),
+    format: &'static PictureFormat,
     name: String,
     main: Weak<AppWindow>,
     data: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
@@ -560,9 +569,9 @@ fn save_picture(
     std::thread::spawn(move || {
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s).to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title(title)
-            .set_file_name(format!("{stem}.{extension}"))
-            .add_filter(file_type, &[extension])
+            .set_title(format.title)
+            .set_file_name(format!("{stem}.{}", format.extension))
+            .add_filter(format.name, &[format.extension])
             .save_file()
         else {
             return;
