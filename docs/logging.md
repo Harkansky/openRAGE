@@ -36,7 +36,7 @@ you like. File contents and keys (`gtav.keys`, `magic.dat` and the other key fil
 
 ## More detail
 
-How much is logged is chosen in **Settings → Log**, and applies at once:
+How much is logged is chosen in **Settings → Behaviour → Log**, and applies at once:
 
 | In the settings      | `log_level` in `settings.conf` | What is logged                         |
 |----------------------|--------------------------------|----------------------------------------|
