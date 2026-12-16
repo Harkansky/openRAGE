@@ -202,3 +202,25 @@ fn an_asset_area_asked_for_anyway_names_the_supported_games() {
     assert_eq!(ui.get_asset_state(), STATE_UNAVAILABLE);
     assert_eq!(ui.get_asset_games(), assets::SUPPORTED_GAMES.join(", "));
 }
+
+/// On a full disk (`/dev/full`) no file may stay behind that counts as a picture, and an older one is kept.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_write_leaves_no_picture() {
+    let scratch = crate::test_env::Scratch::new("failed-picture");
+    let v = asset("adder", "", "super");
+    let file = scratch.path().join(relative(v.category, &v.name));
+    let part = file.with_added_extension("part");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let full_disk = || std::os::unix::fs::symlink("/dev/full", &part).unwrap();
+
+    full_disk();
+    assert!(pictures::write(scratch.path(), &v, b"new").is_err());
+    assert!(!file.exists());
+    assert!(part.symlink_metadata().is_err(), "the partial file is removed");
+
+    pictures::write(scratch.path(), &v, b"old").unwrap();
+    full_disk();
+    assert!(pictures::write(scratch.path(), &v, b"new").is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"old");
+}
