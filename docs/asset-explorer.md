@@ -84,8 +84,21 @@ unterstützten Spielen.
 
 ## 3. Vorschaubilder
 
-**Entscheidung (Maintainer):** Die Vorschaubilder werden mit OpenRAGE ausgeliefert.
-Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerendert.
+**Entscheidung (Maintainer):** Die Vorschaubilder kommen als Bilderpaket je Spiel aus den
+Releases von [openRAGE-org/openrage-thumbnails](https://github.com/openRAGE-org/openrage-thumbnails),
+nicht mehr aus dem Programm. Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit
+wird nichts gerendert.
+
+- Beim ersten Öffnen der Asset-Ansicht eines Spiels fragt ein Hinweis einmal, ob das Paket
+  heruntergeladen werden darf („Bilder herunterladen“ / „Nein, danke“). Die Antwort steht in
+  `settings.conf` (`thumb_pack=gta5:on|off`). Vor dem Ja fragt OpenRAGE GitHub nichts.
+- Mit Ja sucht OpenRAGE einmal je Programmstart das neueste Release `<spiel>-<datum>` mit
+  `<spiel>.zip` und `SHA256SUMS.txt` und lädt es, wenn es neuer ist als das vorhandene
+  (`assets::packs`). Das Zip wird gegen die Prüfsumme und auf seinen Inhalt geprüft (nur
+  `<spiel>/<kategorie>/<name>.webp`) und liegt als eine Datei in
+  `~/.cache/openrage/thumb-packs/<spiel>.zip`; die Bilder werden direkt daraus gelesen.
+- Wie ein neues Paket entsteht (rendern, `tools/pack.py`, Pull Request mit Link, Release
+  per Workflow), steht in der CONTRIBUTING.md jenes Repos.
 
 - `openrage-gui --thumbs <ordner> [--only <name>]… [--missing]` rendert ohne Fenster
   alle Fahrzeuge des eingestellten GTA-V-Spiels mit dem GPU-Renderer (wgpu) im
@@ -97,16 +110,16 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
   `carvariations`. Gewählt wird eine Kombination nach dem Hash des Namens, damit die
   Bilder abwechseln, bevorzugt nicht fast schwarz. Primärfarbe auf `vehicle_paint*`,
   Sekundärfarbe auf `vehicle_paint2*`.
-- `python3 dev/pack-thumbs.py <ordner>` schreibt sie verlustbehaftet (WebP, Qualität 85)
-  nach `crates/openrage-gui/thumbs/`: 935 Bilder, etwa 6,4 MB. Der Build bettet den Ordner
-  ein. Fehlt ein Bild, zeigt die Kachel das Kategoriesymbol.
+- `tools/pack.py <ordner> --game gta5 --quality 85` im Bilderpaket-Repo schreibt sie
+  verlustbehaftet in `gta5.zip` (Stand Dezember 2026: 2122 Bilder, etwa 16 MB). Fehlt ein
+  Bild, zeigt die Kachel das Kategoriesymbol.
 - Waffen werden von der Seite, Peds fast von vorn aufgenommen. `--thumbs` erzeugt ohne
   `--category` Fahrzeuge, Waffen und Peds; `--category props` die Props (rund 14 600,
-  daher nicht eingebettet).
+  daher nicht im Paket).
 - Nach einem Spiel-Update (und für die Props): Der Asset Explorer zählt die gezeigten
   Einträge ohne Bild (also nach Filterchip und Suche) und bietet
   „{n} fehlende Bilder erzeugen“ an. Das rendert nur diese, im Hintergrund und abbrechbar,
-  nach `~/.cache/openrage/thumbs/`. Der Cache hat Vorrang vor den eingebetteten Bildern.
+  nach `~/.cache/openrage/thumbs/`. Der Cache hat Vorrang vor dem Bilderpaket.
 - Felgen nehmen die Felgenfarbe der Kombination (Index 3), Innenraum und Armaturen die
   Indizes 4 und 5. Fehlende Texturen holt der Loader aus `vehshare_worn`, `vehshare_army`
   und `vehshare_truck` (Tarnmuster, abgenutzter Lack).
@@ -125,8 +138,7 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
   bekommt das Abzeichen „Mod“; die Details bieten „Neu rendern“, die Kopfzeile alle
   gezeigten gemoddeten Assets ohne aktuelles Bild. Diese Bilder liegen in
   `~/.cache/openrage/thumbs/modded/` und gelten nur, solange der Mod da ist; ist der Mod
-  neuer als das Bild, wird es wieder angeboten. Die mitgelieferten Bilder sind ins Programm
-  eingebettet und werden nie ersetzt: „Zurück zum Original“ legt das Mod-Bild beiseite
+  neuer als das Bild, wird es wieder angeboten. Die Bilder des Pakets werden nie ersetzt: „Zurück zum Original“ legt das Mod-Bild beiseite
   (`….webp.parked`), „Bild mit Mod“ holt es zurück; solange das Original gewählt ist, bietet
   die Kopfzeile das Asset nicht zum Neu-Rendern an.
 - Dateien in den Details: Dateiname, darunter der Ordner gedämpft und in der Mitte gekürzt
@@ -139,7 +151,7 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
 1. Seitennavigation mit Bereichsumschaltung; File Explorer unverändert darin.
 2. Asset-Explorer-Gerüst: Raster, Filterchips, Detailspalte, Platzhaltersymbole.
 3. Fahrzeuge für GTA V: `vehicles.meta` + `handling.meta` lesen, Detailansicht.
-4. Vorschaubilder (`openrage-gui --thumbs`, `dev/pack-thumbs.py`) und Cache; Anzeige der Bilder.
+4. Vorschaubilder (`openrage-gui --thumbs`, Bilderpaket je Spiel) und Cache; Anzeige der Bilder.
 5. ModHub-Bereich mit den vorhandenen Mod-Funktionen.
 6. Weitere Kategorien (Waffen, Peds, Props) – GTA V erledigt; weitere Spiele offen.
 7. Später: Fahrzeug-Mods, Liveries, Ped-Komponenten; Mod Store.

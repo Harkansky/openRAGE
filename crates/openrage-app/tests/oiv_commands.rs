@@ -239,9 +239,33 @@ fn xml_edits_apply_in_order_and_a_failing_one_blocks() {
     install(game.path(), None, &package(&ok, &[])).unwrap();
     let text = String::from_utf8(read(game.path(), "update/update.rpf/common/data/list.xml").unwrap()).unwrap();
     assert_eq!(text, "<A>\n  <B>one</B>\n  <B>2</B>\n</A>\n");
-    let bad = format!(r#"{UPDATE}<xml path="common\data\list.xml"><remove xpath="/A/Nothing"/></xml></archive>"#);
+    let bad = format!(
+        r#"{UPDATE}<xml path="common\data\list.xml"><add xpath="/A/Nothing" append="Last"><B/></add></xml></archive>"#
+    );
     let report = plan(&game, &bad, &[]);
     assert_eq!(report.blockers, ["update/update.rpf/common/data/list.xml: XPath /A/Nothing selects nothing"]);
+}
+
+/// Forests of San Andreas removes the list entries of its older versions, in every spelling, before it adds its own.
+#[test]
+fn removing_or_replacing_an_xml_entry_that_is_not_there_is_only_a_warning() {
+    let game = fake_game("xml-remove-nothing");
+    let content = format!(
+        r#"{UPDATE}<xml path="common\data\list.xml"><remove xpath="/A/Item[text()='old']"/><remove xpath="/A/Nothing"/><replace xpath="/A/Gone"><G/></replace><add xpath="/A" append="Last"><C>new</C></add></xml></archive>"#
+    );
+    let report = install(game.path(), None, &package(&content, &[])).unwrap();
+    let list = "update/update.rpf/common/data/list.xml";
+    assert_eq!(
+        report.warnings,
+        [
+            format!("{list}: nothing to replace at /A/Gone; skipped"),
+            format!("{list}: 2 entries to remove not there; nothing to do"),
+        ]
+    );
+    let text = String::from_utf8(read(game.path(), "update/update.rpf/common/data/list.xml").unwrap()).unwrap();
+    assert!(text.contains("<C>new</C>"), "{text}");
+    let broken = format!(r#"{UPDATE}<xml path="common\data\list.xml"><remove xpath="/A["/></xml></archive>"#);
+    assert_eq!(plan(&game, &broken, &[]).blockers.len(), 1);
 }
 
 #[test]

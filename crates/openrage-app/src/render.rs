@@ -104,6 +104,8 @@ pub struct Materials {
     images: Vec<Arc<Image>>,
     /// Indices into `images` per drawable and shader.
     per_shader: Vec<Vec<Slots>>,
+    /// Indices into `images` by lower-case texture name (and `#opaque`).
+    by_name: HashMap<String, Option<usize>>,
 }
 
 /// A shader's textures: indices into [`Materials::images`].
@@ -140,66 +142,89 @@ fn terrain_atlas_of(model: &LoadedModel, d: &rage_formats::drawable::Drawable, n
     Some(Image::decoded(side, side, atlas.data))
 }
 
+/// Decodes the pictures of a model's shaders, each name once.
+struct Decoder<'a> {
+    model: &'a LoadedModel,
+    images: Vec<Arc<Image>>,
+    by_name: HashMap<String, Option<usize>>,
+}
+
+impl Decoder<'_> {
+    /// The picture called `name` as an index into `images`; `opaque`: the
+    /// shader's alpha channel holds other data (skin shaders).
+    fn decode(&mut self, d: &rage_formats::drawable::Drawable, name: Option<&str>, opaque: bool) -> Option<usize> {
+        let name = name?;
+        let key = format!("{}{}", name.to_ascii_lowercase(), if opaque { "#opaque" } else { "" });
+        if let Some(known) = self.by_name.get(&key) {
+            return *known;
+        }
+        let image = self.picture(d, name, opaque);
+        let index = image.map(|image| {
+            self.images.push(image);
+            self.images.len() - 1
+        });
+        self.by_name.insert(key, index);
+        index
+    }
+
+    fn picture(&self, d: &rage_formats::drawable::Drawable, name: &str, opaque: bool) -> Option<Arc<Image>> {
+        let model = self.model;
+        let Some(t) = model.texture(d, name) else {
+            return terrain_atlas_of(model, d, name).map(Arc::new);
+        };
+        if let Some(shared) = model.shared_texture(name).filter(|s| !opaque && std::ptr::eq(&***s, t)) {
+            return Some(Image::shared(shared));
+        }
+        let mut rgba = t.to_rgba()?;
+        if opaque {
+            rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+        }
+        Some(Arc::new(Image::decoded(t.width.max(1) as usize, t.height.max(1) as usize, rgba)))
+    }
+
+    /// The pictures of one shader.
+    fn slots(&mut self, d: &rage_formats::drawable::Drawable, s: &rage_formats::drawable::Shader) -> Slots {
+        if let Some(atlas) = s.terrain() {
+            let detail = self.decode(d, Some(atlas), false);
+            let base = self.decode(d, s.base_texture(), true);
+            let mask = self.decode(d, s.terrain_mask(), false);
+            let tinted = s.terrain_tint().is_some() && base.is_some() && mask.is_some();
+            // As the game has it, so all pieces of a cell share the one picture.
+            let far = self.decode(d, s.terrain_far(), false).filter(|_| !tinted);
+            let terrain = detail.is_some();
+            return Slots { base, detail, terrain, mask, tinted, far, ..Slots::default() };
+        }
+        let opaque = rage_formats::shaders::alpha_is_not_opacity(s.name_hash);
+        Slots {
+            base: self.decode(d, s.base_texture(), opaque),
+            overlay: self.decode(d, s.overlay_texture(), false),
+            detail: self.decode(d, s.ground_texture(), false),
+            normal: self.decode(d, s.sampler(param::BUMP_TEX), false),
+            specular: self.decode(d, s.sampler(param::SPECULAR_TEX), false),
+            ..Slots::default()
+        }
+    }
+}
+
 impl Materials {
     /// Decodes the textures of every shader of every drawable.
     pub fn new(model: &LoadedModel) -> Self {
-        let mut by_name: HashMap<String, Option<usize>> = HashMap::new();
-        let mut images: Vec<Arc<Image>> = Vec::new();
-        // `opaque`: the shader's alpha channel holds other data (skin shaders).
-        let mut decode = |d: &rage_formats::drawable::Drawable, name: Option<&str>, opaque: bool| {
-            let name = name?;
-            let key = format!("{}{}", name.to_ascii_lowercase(), if opaque { "#opaque" } else { "" });
-            *by_name.entry(key).or_insert_with(|| {
-                let Some(t) = model.texture(d, name) else {
-                    images.push(Arc::new(terrain_atlas_of(model, d, name)?));
-                    return Some(images.len() - 1);
-                };
-                if let Some(shared) = model.shared_texture(name).filter(|s| !opaque && std::ptr::eq(&***s, t)) {
-                    images.push(Image::shared(shared));
-                    return Some(images.len() - 1);
-                }
-                let mut rgba = t.to_rgba()?;
-                if opaque {
-                    rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
-                }
-                images.push(Arc::new(Image::decoded(t.width.max(1) as usize, t.height.max(1) as usize, rgba)));
-                Some(images.len() - 1)
-            })
-        };
-        let per_shader = model
-            .drawables
-            .iter()
-            .map(|(_, d)| {
-                d.shaders
-                    .iter()
-                    .map(|s| {
-                        let opaque = rage_formats::shaders::alpha_is_not_opacity(s.name_hash);
-                        if let Some(atlas) = s.terrain() {
-                            let detail = decode(d, Some(atlas), false);
-                            let base = decode(d, s.base_texture(), true);
-                            let mask = decode(d, s.terrain_mask(), false);
-                            let tinted = s.terrain_tint().is_some() && base.is_some() && mask.is_some();
-                            // As the game has it, so all pieces of a cell share the one picture.
-                            let far = decode(d, s.terrain_far(), false).filter(|_| !tinted);
-                            let terrain = detail.is_some();
-                            return Slots { base, detail, terrain, mask, tinted, far, ..Slots::default() };
-                        }
-                        Slots {
-                            base: decode(d, s.base_texture(), opaque),
-                            overlay: decode(d, s.overlay_texture(), false),
-                            detail: decode(d, s.ground_texture(), false),
-                            normal: decode(d, s.sampler(param::BUMP_TEX), false),
-                            specular: decode(d, s.sampler(param::SPECULAR_TEX), false),
-                            terrain: false,
-                            mask: None,
-                            tinted: false,
-                            far: None,
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
-        Self { images, per_shader }
+        Self::build(model, Vec::new(), HashMap::new())
+    }
+
+    /// The textures of `model`, which differs from the model these were made
+    /// for only in the textures its shaders name (another livery): pictures
+    /// of the same name are taken over, only new ones are decoded.
+    pub fn retextured(&self, model: &LoadedModel) -> Self {
+        Self::build(model, self.images.clone(), self.by_name.clone())
+    }
+
+    fn build(model: &LoadedModel, images: Vec<Arc<Image>>, by_name: HashMap<String, Option<usize>>) -> Self {
+        let mut decoder = Decoder { model, images, by_name };
+        let per_shader =
+            model.drawables.iter().map(|(_, d)| d.shaders.iter().map(|s| decoder.slots(d, s)).collect()).collect();
+        let Decoder { images, by_name, .. } = decoder;
+        Self { images, per_shader, by_name }
     }
 
     fn slot(&self, drawable: usize, shader: u16) -> Slots {

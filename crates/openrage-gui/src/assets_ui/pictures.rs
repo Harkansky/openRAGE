@@ -125,9 +125,9 @@ pub(super) fn thumbs_args(args: &[String]) -> anyhow::Result<ThumbsArgs> {
 
 /// `openrage-gui --thumbs [<folder>] [--category <vehicles|weapons|peds|props>]…
 /// [--missing] [--only <name>]…`: makes the preview pictures of the
-/// configured GTA V game without opening a window (for the set shipped with
-/// the program: `crates/openrage-gui/thumbs`; without `--category` the
-/// vehicles, weapons and peds). Default folder: the cache, which the asset
+/// configured GTA V game without opening a window (for the downloadable
+/// picture packs, see openRAGE-org/openrage-thumbnails; without `--category`
+/// the vehicles, weapons and peds). Default folder: the cache, which the asset
 /// explorer reads first.
 pub(crate) fn thumbs_command(args: &[String]) -> anyhow::Result<()> {
     let cfg = Config::load();

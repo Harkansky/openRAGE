@@ -75,6 +75,78 @@ fn base_texture_by_parameter() {
     assert_eq!(pal.base_texture(), Some("w_repeater_cloth_strap01_ab"));
 }
 
+fn shader(samplers: &[(&str, &str)]) -> Shader {
+    let hash = |p: &str| if p.is_empty() { 0 } else { rage_core::hash::joaat(p) };
+    Shader {
+        name_hash: 0,
+        textures: samplers.iter().map(|(_, n)| n.to_string()).collect(),
+        samplers: samplers.iter().map(|(p, n)| (hash(p), n.to_string())).collect(),
+    }
+}
+
+#[test]
+fn a_normal_map_is_never_the_colour_whatever_its_parameter_is_called() {
+    // Bound first, to a parameter other than `BumpSampler`, and not named like a normal map.
+    let second_bump = shader(&[("BumpSampler2", "cs1_wall_b"), ("", "cs1_wall")]);
+    assert_eq!(second_bump.base_texture(), Some("cs1_wall"));
+    let rdr2 = shader(&[("NormalTex", "p_crate01x_ab_tile"), ("", "p_crate01x")]);
+    assert_eq!(rdr2.base_texture(), Some("p_crate01x"));
+    let layers = shader(&[("BumpSampler_layer0", "rock"), ("HeightMapSamplerLayer0", "rock_h"), ("", "grass")]);
+    assert_eq!(layers.base_texture(), Some("grass"));
+    // Nothing but maps of other things: no colour at all rather than a normal map.
+    assert_eq!(shader(&[("BumpSampler2", "x"), ("DetailSampler", "y")]).base_texture(), None);
+}
+
+#[test]
+fn a_colour_of_another_name_is_taken_before_an_unknown_parameter() {
+    let hair = shader(&[("", "hair_noise"), ("DiffuseHfSampler", "hair_colour")]);
+    assert_eq!(hair.base_texture(), Some("hair_colour"));
+    let plate = shader(&[("PlateBgBumpSampler", "plate_n"), ("PlateBgSampler", "plate_bg"), ("FontSampler", "font")]);
+    assert_eq!(plate.base_texture(), Some("plate_bg"));
+    let layers = shader(&[("TextureSampler_layer1", "b"), ("TextureSampler_layer0", "a")]);
+    assert_eq!(layers.base_texture(), Some("a"), "only the first layer is the colour");
+}
+
+#[test]
+fn normal_maps_are_told_by_more_of_their_names() {
+    for name in ["wall_nm", "wall_nrm", "wall_norm", "wall_n2", "wall_nrm_01", "wall_bmp", "Wall_N"] {
+        assert!(named_like_a_map(name), "{name}");
+    }
+    for name in ["wall", "wall_02", "barn_door", "stone_n_wall"] {
+        assert!(!named_like_a_map(name), "{name}");
+    }
+}
+
+#[test]
+fn what_parameters_hold_is_told_by_their_names() {
+    let holds = |name: &str| holds_colour(rage_core::hash::joaat(name));
+    assert_eq!(holds("DiffuseSampler"), Some(true));
+    assert_eq!(holds("DiffuseSampler2"), Some(false), "drawn over the colour");
+    assert_eq!(holds("lyr1DiffuseTex"), Some(false));
+    assert_eq!(holds("BumpSampler_layer3"), Some(false));
+    assert_eq!(holds("SpecularSampler"), Some(false));
+    assert_eq!(holds("TextureSampler_layer2"), None, "a layer but the first");
+    assert_eq!(holds("DistanceMapSampler"), None, "text whose colour is its alpha: may be all there is");
+    assert_eq!(holds_colour(0x1234_5678), None);
+    assert_eq!(holds("heightMapTextureLayer2"), Some(false));
+    assert_eq!(holds("diffusetexture_layer0"), Some(true));
+    assert_eq!(holds("diffusetexture_layer3"), None);
+    assert_eq!((holds("FlowSampler"), holds("FogTexture")), (Some(false), Some(false)), "water's flow and fog");
+}
+
+#[test]
+fn enhanced_terrain_whose_first_layer_is_named_like_mud_shows_it_not_a_height_map() {
+    // As `terrain_cb_w_4lyr` binds them in GTA V Enhanced: each layer's colour, normals and heights.
+    let mut samplers = Vec::new();
+    for (k, name) in ["cs_rsn_sl_desmudcracked_01", "cs_rsn_sl_desscrub_05", "rock", "sand"].iter().enumerate() {
+        samplers.push((format!("diffusetexture_layer{k}"), name.to_string()));
+        samplers.push((format!("bumptexture_layer{k}"), format!("{name}_n")));
+        samplers.push((format!("heightMapTextureLayer{k}"), format!("nxg_{name}_hgt")));
+    }
+    let samplers: Vec<(&str, &str)> = samplers.iter().map(|(p, n)| (p.as_str(), n.as_str())).collect();
+    assert_eq!(shader(&samplers).base_texture(), Some("cs_rsn_sl_desmudcracked_01"));
+}
+
 #[test]
 fn half_floats() {
     let h = |bits: u16| Encoding::Half2.decode(&bits.to_le_bytes())[0];
