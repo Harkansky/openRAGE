@@ -769,3 +769,31 @@ fn write_or_print(out: Option<&Path>, text: &str, count: impl std::fmt::Display,
     }
     Ok(())
 }
+
+/// Writes a metadata file anew from its edited XML.
+pub(crate) fn cmd_import_xml(
+    game_dir: &Path,
+    path: &str,
+    file: &Path,
+    out: Option<&Path>,
+    mods: bool,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
+        Node::ArchiveFile(rpf, id) => rpf.read(id)?,
+        Node::PlainFile(p) => fs::read(p)?,
+        _ => bail!("{path} is not a GTA V metadata file"),
+    };
+    let xml = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let data = openrage_app::metadata::with_xml(&original, &xml)
+        .with_context(|| format!("{} does not fit {path}", file.display()))?;
+    if let Some(out) = out {
+        fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+        outln!("Saved {} ({})", out.display(), human(data.len() as u64));
+    }
+    if mods {
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        cmd_edit(game_dir, path, Op::Set(data), &format!("Imported {name} into {path}"), keys)?;
+    }
+    Ok(())
+}

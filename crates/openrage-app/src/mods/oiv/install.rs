@@ -422,9 +422,10 @@ impl Run<'_> {
 /// writes it back with the file's own schema. Returns the new file and a
 /// summary of the change for the preview, with notes on skipped commands.
 fn edit_pso(bytes: &[u8], commands: &[XmlCmd]) -> Result<(Vec<u8>, String, Vec<String>)> {
-    use rage_formats::pso;
-    if !pso::is_pso(bytes) {
-        bail!("not a PSO file (only PSO metadata can be edited with <pso>; resource metadata cannot yet)");
+    use rage_formats::{meta, pso};
+    let resource = bytes.starts_with(b"RSC7");
+    if !resource && !pso::is_pso(bytes) {
+        bail!("not a PSO file or metadata resource (only those can be edited with <pso>)");
     }
     // Hashes print as names only when the name is known: names the XPaths
     // compare with (`Item[Name = 'adder']`) are made known first, so they
@@ -435,13 +436,16 @@ fn edit_pso(bytes: &[u8], commands: &[XmlCmd]) -> Result<(Vec<u8>, String, Vec<S
         };
         quoted(xpath)
     }));
-    let file = pso::parse(bytes)?;
-    let (before, problems) = file.to_xml_with_limit(1 << 30);
+    let (before, problems) = if resource {
+        meta::parse(&rage_resource::Resource::from_rsc7(bytes)?)?.to_xml_with_limit(1 << 30)
+    } else {
+        pso::parse(bytes)?.to_xml_with_limit(1 << 30)
+    };
     if let Some(p) = problems.first() {
         bail!("parts of the file cannot be read ({p}), so it cannot be written back safely");
     }
     let (doc, notes) = xml::apply_all(&before, commands)?;
-    let data = file.from_xml(&doc).context("the edited XML does not fit the file's structure")?;
+    let data = crate::metadata::with_xml(bytes, &doc).context("the edited XML does not fit the file's structure")?;
     let (added, removed) = changed_lines(&before, &doc);
     let detail = format!("{} XML command(s) on the PSO data: {added} line(s) added, {removed} removed", commands.len());
     Ok((data, detail, notes))

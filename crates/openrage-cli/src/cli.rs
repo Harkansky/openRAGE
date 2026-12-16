@@ -117,8 +117,8 @@ pub(crate) enum Command {
         /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
         /// anew, and check that it reads back the same.
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
-        /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
-        /// that it comes out byte for byte the same or at least reads back to the same XML.
+        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
+        /// and back, and check that it comes out the same or at least holds the same data.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
         /// check that it matches the stored one byte for byte (nothing is written).
         /// RDR2 without --textures: edit a temporary copy of every archive (top-level ones up to
@@ -143,6 +143,21 @@ pub(crate) enum Command {
         /// Print the readable structure (as in the GUI) instead of the XML.
         #[arg(long, conflicts_with = "out")]
         tree: bool,
+    },
+    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
+    /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
+    /// can be used; fields left out of the XML become zero.
+    ImportXml {
+        /// Virtual path of the file the XML belongs to.
+        path: String,
+        /// The edited XML.
+        file: PathBuf,
+        /// Write the new game file to this file.
+        #[arg(short, long, required_unless_present = "mods")]
+        out: Option<PathBuf>,
+        /// Put the new file into the mods folder in place of the original (can be undone).
+        #[arg(long, conflicts_with = "out")]
+        mods: bool,
     },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).
