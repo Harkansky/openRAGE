@@ -182,7 +182,7 @@ pub(crate) fn show_folder_hint(ui: &AppWindow) {
     } else if let Some(name) = detect::game_name(&dir) {
         if detect::is_gta6_dir(&dir) {
             format!(
-                "Found {name}. RPF9 archives open read-only in recovery view: original names and encrypted files are unavailable. The first scan can take several minutes. Press Open to continue."
+                "Found {name}. Its archives open read-only, with their folders and names if OpenRAGE knows this build of the game. Otherwise only the files that can be recovered are listed, without names, and the first scan can take several minutes. Press Open to continue."
             )
         } else {
             format!("Found {name}. Press Open to continue.")

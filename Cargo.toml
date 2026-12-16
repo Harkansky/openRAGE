@@ -52,6 +52,11 @@ lto = "thin"
 opt-level = 3
 overflow-checks = false
 
+# The code Slint generates for the windows: nobody steps through it, and with
+# debug info compiling it takes 12.5 GB of memory instead of 9.
+[profile.dev.package.openrage-ui]
+debug = false
+
 # `cargo live` (.cargo/config.toml): for trying out changes. Some optimization,
 # so games open at a usable speed, and only what changed is compiled again.
 [profile.live]
