@@ -65,8 +65,8 @@ openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --mod
 - Every detail level gets the mesh; `--lod` gives further ones their own.
 
 Measured (`openrage verify --models --rebuild`): every one of the 26,711 files
-written anew with its own meshes. 45,556 drawables with 177,924 meshes read
-back the same, 117 were refused (several pieces), 82 were not compared because
+written anew with its own meshes. 46,765 drawables with 179,648 meshes read
+back the same, 128 were refused (several pieces), 82 were not compared because
 the game's own normals or texture coordinates are not numbers, 0 errors. With
 the vertices in another order, as an import has them, 3.1 % of 81 million get
 another colour, tangent or further texture coordinate than the original:

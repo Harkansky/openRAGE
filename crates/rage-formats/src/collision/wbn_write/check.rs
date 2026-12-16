@@ -1,12 +1,12 @@
 //! Checking the writer against the game's files.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rage_resource::{Resource, ResourceError};
 
 use super::shapes::{OwnShape, own_shapes};
 use super::*;
-use crate::ybn_write::{LEAF_ITEMS, SUBTREE_NODES};
+use crate::ybn_write::{LEAF_ITEMS, MAX_TRIANGLES, SUBTREE_NODES};
 
 /// What [`check_bound`] compared.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -32,16 +32,23 @@ impl std::ops::AddAssign for Checked {
 /// Writes one collision of the template anew with its own triangles and
 /// compares what is read back: every triangle must be there once, its corners
 /// in the same order and as exact as the file can store them, with the same
-/// material type. The structure of the original and of the written bounds is
-/// checked as well (neighbours, boxes, hierarchy).
-pub fn check_bound(template: &Resource, flags: u32, which: Which) -> Result<Checked, ResourceError> {
+/// material type. The structure of the written bounds is checked as well
+/// (neighbours, boxes, hierarchy). `None`: the four-sided polygons of the
+/// original are too many triangles for a bound.
+pub fn check_bound(template: &Resource, flags: u32, which: Which) -> Result<Option<Checked>, ResourceError> {
     let before = read(template, which)?;
+    if before.bounds == 1 && before.triangles.len() > MAX_TRIANGLES {
+        return Ok(None);
+    }
     let mesh = mesh_of(&before.triangles);
     let file = replace_collision(template, flags, which, &mesh)?;
-    let after = read(&Resource::from_rsc5(&file)?, which).map_err(|e| bad(format!("after writing: {e}")))?;
-    let mut checked = compared(&before.triangles, &after.triangles, before.step + after.step)?;
-    checked.bounds = before.bounds;
-    Ok(checked)
+    let back = Resource::from_rsc5(&file)?;
+    let after = read(&back, which)?;
+    for at in pieces_of(&back, bound_at(&back, which)?)? {
+        check_structure(&back, at)?;
+    }
+    let checked = compared(&before.triangles, &after.triangles, after.step)?;
+    Ok(Some(Checked { bounds: before.bounds, ..checked }))
 }
 
 /// Like [`check_bound`] for the shapes of a thing that moves, an entry of a
@@ -109,13 +116,8 @@ pub fn check_fragment(template: &Resource, flags: u32) -> Result<(Checked, usize
 fn same_shape((a, old): (&Resource, &OwnShape), (b, new): (&Resource, &OwnShape)) -> Result<Checked, ResourceError> {
     check_neighbours(a, old.0)?;
     check_shape(b, new.0)?;
-    let checked = compared(&old.1, &new.1, step(a, old.0)? + step(b, new.0)?)?;
+    let checked = compared(&old.1, &new.1, vec3(b, new.0 + 0x90)?)?;
     Ok(Checked { bounds: 1, ..checked })
-}
-
-/// The largest step of a bound's vertex grid.
-fn step(res: &Resource, at: u64) -> Result<f32, ResourceError> {
-    Ok(vec3(res, at + 0x90)?.into_iter().fold(0.0, f32::max))
 }
 
 /// Checks a written shape: its neighbours, and both lists of vertices inside its box.
@@ -145,14 +147,15 @@ fn mesh_of(triangles: &[Triangle]) -> CollisionMesh {
     mesh
 }
 
-/// Compares the triangles of a collision before and after. `step`: those of both grids.
-fn compared(before: &[Triangle], after: &[Triangle], step: f32) -> Result<Checked, ResourceError> {
+/// Compares the triangles of a collision before and after. `step`: that of
+/// the written vertices' grid.
+fn compared(before: &[Triangle], after: &[Triangle], step: [f32; 3]) -> Result<Checked, ResourceError> {
     let kept: Vec<&Triangle> =
         before.iter().filter(|t| normal_and_area(t.corners).is_some_and(|n| n.1 > 0.0)).collect();
     if kept.len() != after.len() {
         return Err(bad(format!("{} triangles became {}", kept.len(), after.len())));
     }
-    let flags = compare(&kept, after, step * 0.75 + 1e-4)?;
+    let flags = compare(&kept, after, step)?;
     Ok(Checked { bounds: 0, triangles: kept.len(), empty: before.len() - kept.len(), flags })
 }
 
@@ -165,57 +168,83 @@ pub fn check_written(res: &Resource, which: Which) -> Result<Checked, ResourceEr
         return Ok(Checked { bounds: shapes.len(), triangles, ..Default::default() });
     }
     let back = read(res, which)?;
+    pieces_of(res, bound_at(res, which)?)?.into_iter().try_for_each(|at| check_structure(res, at))?;
     Ok(Checked { bounds: back.bounds, triangles: back.triangles.len(), ..Default::default() })
 }
 
-/// Finds every triangle of `a` in `b`; gives how many have other material flags.
-fn compare(a: &[&Triangle], b: &[Triangle], slack: f32) -> Result<usize, ResourceError> {
+/// Finds a triangle of its own in `b` for every one of `a`; gives how many
+/// have other material flags.
+fn compare(a: &[&Triangle], b: &[Triangle], step: [f32; 3]) -> Result<usize, ResourceError> {
+    // Half a step, and what a float is off by a few kilometres out.
+    let slack = step.map(|s| s * 0.5 + 5e-4);
     // Cells much larger than the slack: a partner is in the same cell or in one next to it.
-    let size = (slack * 4.0).max(0.05);
+    let size = slack.into_iter().fold(0.05, |size: f32, s| size.max(s * 4.0));
     let cell = |p: [f32; 3]| p.map(|v| (v / size).floor() as i32);
     let mut cells: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
     for (i, t) in b.iter().enumerate() {
         cells.entry(cell(t.corners[0])).or_default().push(i);
     }
-    let mut flags = 0;
-    for t in a {
+    // The triangles of `b` that can be `t`, the nearest first; of several at the same place the
+    // one with the same flags.
+    let candidates = |t: &Triangle| -> Vec<usize> {
         let home = cell(t.corners[0]);
         let around = (0..27).map(|n| [home[0] + n % 3 - 1, home[1] + n / 3 % 3 - 1, home[2] + n / 9 - 1]);
-        let same = |i: &usize| {
-            let o = &b[*i];
-            o.entry as u8 == t.entry as u8
-                && o.corners.iter().flatten().zip(t.corners.iter().flatten()).all(|(x, y)| (x - y).abs() <= slack)
-        };
-        let found = around.filter_map(|c| {
-            let list = cells.get(&c)?;
-            // Of several at the same place the one with the same flags.
-            let exact = list.iter().position(|i| same(i) && b[*i].entry == t.entry);
-            exact.or_else(|| list.iter().position(same)).map(|k| (c, k))
-        });
-        let Some((c, k)) = found.min_by_key(|(c, k)| b[cells[c][*k]].entry != t.entry) else {
+        let mut found: Vec<(f32, bool, usize)> = Vec::new();
+        for &i in around.filter_map(|c| cells.get(&c)).flatten() {
+            let o = &b[i];
+            let corners = || o.corners.iter().zip(&t.corners);
+            let near = corners().all(|(x, y)| (0..3).all(|k| (x[k] - y[k]).abs() <= slack[k]));
+            if near && o.entry as u8 == t.entry as u8 {
+                let far = corners().map(|(x, y)| length(sub(*x, *y))).fold(0.0, f32::max);
+                found.push((far, o.entry != t.entry, i));
+            }
+        }
+        found.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+        found.into_iter().map(|f| f.2).collect()
+    };
+    let candidates: Vec<Vec<usize>> = a.iter().map(|t| candidates(t)).collect();
+    let mut owner: Vec<Option<usize>> = vec![None; b.len()];
+    for (i, t) in a.iter().enumerate() {
+        if !give_partner(i, &candidates, &mut owner, &mut HashSet::new()) {
             return Err(bad(format!("the triangle at {:?} is gone", t.corners[0])));
-        };
-        let partner = cells.get_mut(&c).map(|l| l.swap_remove(k)).unwrap_or_default();
-        flags += usize::from(b[partner].entry != t.entry);
+        }
     }
-    Ok(flags)
+    Ok(owner.iter().zip(b).filter(|(o, t)| o.is_some_and(|o| a[o].entry != t.entry)).count())
+}
+
+/// Gives triangle `i` one of its candidates. Tiny ones that lie almost on each
+/// other can take each other's: their owners then move on to another, if they can.
+fn give_partner(i: usize, candidates: &[Vec<usize>], owner: &mut [Option<usize>], tried: &mut HashSet<usize>) -> bool {
+    if let Some(&free) = candidates[i].iter().find(|&&c| owner[c].is_none()) {
+        owner[free] = Some(i);
+        return true;
+    }
+    for &c in &candidates[i] {
+        let Some(other) = owner[c] else { continue };
+        if tried.insert(c) && give_partner(other, candidates, owner, tried) {
+            owner[c] = Some(i);
+            return true;
+        }
+    }
+    false
 }
 
 struct ReadBack {
     bounds: usize,
     triangles: Vec<Triangle>,
-    /// The largest step of the vertices' grids.
-    step: f32,
+    /// The largest steps of the vertices' grids.
+    step: [f32; 3],
 }
 
-/// Reads a collision and checks its structure.
+/// Reads a collision and checks its neighbours.
 fn read(res: &Resource, which: Which) -> Result<ReadBack, ResourceError> {
     let pieces = pieces_of(res, bound_at(res, which)?)?;
-    let mut out = ReadBack { bounds: pieces.len(), triangles: Vec::new(), step: 0.0 };
+    let mut out = ReadBack { bounds: pieces.len(), triangles: Vec::new(), step: [0.0; 3] };
     for at in pieces {
-        check_structure(res, at)?;
+        check_neighbours(res, at)?;
         out.triangles.extend(polygons(res, at)?);
-        out.step = vec3(res, at + 0x90)?.into_iter().fold(out.step, f32::max);
+        let step = vec3(res, at + 0x90)?;
+        out.step = std::array::from_fn(|k| out.step[k].max(step[k]));
     }
     Ok(out)
 }
@@ -330,4 +359,26 @@ fn check_structure(res: &Resource, at: u64) -> Result<(), ResourceError> {
         return Err(bad(format!("{} subtree headers instead of {}", got.len(), want.len())));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sliver(x: f32, entry: u32) -> Triangle {
+        Triangle { corners: [[x, 0.0, 0.0], [x, 1.0, 0.0], [x, 0.0, 1.0]], entry }
+    }
+
+    #[test]
+    fn triangles_almost_on_each_other_each_find_their_own() {
+        // The first one's nearest is the only one the second can have.
+        let (a, b) = ([sliver(0.0, 1), sliver(0.009, 1)], [sliver(0.004, 1), sliver(-0.0045, 1)]);
+        let a: Vec<&Triangle> = a.iter().collect();
+        assert_eq!(compare(&a, &b, [0.01; 3]).unwrap(), 0);
+        // One is missing: the second of `b` is too far from both.
+        assert!(compare(&a, &[sliver(0.004, 1), sliver(0.1, 1)], [0.01; 3]).is_err());
+        // Another type is another triangle; other flags are counted.
+        assert!(compare(&a[..1], &[sliver(0.0, 2)], [0.01; 3]).is_err());
+        assert_eq!(compare(&a[..1], &[sliver(0.0, 0x101)], [0.01; 3]).unwrap(), 1);
+    }
 }

@@ -286,6 +286,10 @@ pub fn replace_fragment_parts(
         put_vec3(place, 0x00, shape.bound.1);
         put_vec3(place, 0x10, shape.bound.2);
     }
+    // Some fragments have a collision without any part.
+    if f.parts.iter().all(|(c, _)| c.bound == 0) {
+        return e.build();
+    }
     let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
     for (i, (c, _)) in (0..).zip(&f.parts).filter(|(_, (c, _))| c.bound != 0) {
         let (low, high) = (vec3(&e.resource, boxes + i * 32)?, vec3(&e.resource, boxes + i * 32 + 16)?);

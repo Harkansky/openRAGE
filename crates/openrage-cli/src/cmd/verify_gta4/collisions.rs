@@ -40,10 +40,11 @@ fn check(a: &Gta4Archive, id: Gta4EntryId, p: &str, s: &mut CollisionRebuildStat
         let which = if dictionary { Which::Entry(i) } else { Which::File };
         if w::can_replace(&r, which) {
             match w::check_bound(&r, flags, which) {
-                Ok(c) => {
+                Ok(Some(c)) => {
                     s.collisions += 1;
                     s.checked += c;
                 }
+                Ok(None) => s.refused += 1,
                 Err(err) => s.errors.push(format!("{p}: {which:?}: {err}")),
             }
         } else if dictionary {

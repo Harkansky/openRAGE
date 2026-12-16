@@ -208,3 +208,13 @@ fn shapes_that_cannot_be_written_are_refused() {
     assert!(replace_shapes(&areas, flags, 0, &[cube]).is_err());
     assert!(!has_shapes(&areas, 0));
 }
+
+#[test]
+fn a_fragment_whose_collision_has_no_parts_stays_as_it_is() {
+    let mut m = Maker::new();
+    let composite = m.0.add_system([0, 0, 0, 0, kind::COMPOSITE].into_iter().chain([0; COMPOSITE_SIZE - 5]).collect());
+    m.0.point(At::Kept(ROOT + 0xEC), composite);
+    let (mut res, flags) = m.build();
+    res.version = crate::wdr::TYPE_FRAGMENT;
+    assert_eq!(check_fragment(&res, flags).unwrap(), (Checked::default(), 0));
+}

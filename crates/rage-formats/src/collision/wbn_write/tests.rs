@@ -97,10 +97,10 @@ fn triangle(material: Option<u8>) -> CollisionMesh {
 #[test]
 fn collisions_with_their_own_triangles_read_back_the_same() {
     let (res, flags) = wbn();
-    let checked = check_bound(&res, flags, Which::File).unwrap();
+    let checked = check_bound(&res, flags, Which::File).unwrap().unwrap();
     assert_eq!(checked, Checked { bounds: 2, triangles: 64, empty: 0, flags: 0 });
     let (res, flags) = wbd();
-    let checked = check_bound(&res, flags, Which::Entry(0)).unwrap();
+    let checked = check_bound(&res, flags, Which::Entry(0)).unwrap().unwrap();
     assert_eq!(checked, Checked { bounds: 1, triangles: 18, empty: 0, flags: 0 });
 }
 
