@@ -278,7 +278,8 @@ fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask:
         w = w * (l + vec4<f32>(0.05));
     }
     let colour = terrain_layers(i, ux, uy, w);
-    if (i.shading.z < 0.98) {
+    // Not GTA V's with a mask, whose mark is below: it has no picture from afar.
+    if (i.shading.z >= 0.95 && i.shading.z < 0.98) {
         return colour * far_tint(i, w);
     }
     return colour;
