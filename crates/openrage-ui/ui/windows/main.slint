@@ -7,7 +7,7 @@ import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, Plug
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetFile, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
-import { ExportNames } from "export_names.slint";
+import { ExportNames, TextureExport } from "export_names.slint";
 import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
@@ -600,7 +600,7 @@ component FileItem inherits Rectangle {
                 icon: @image-url("../icons/menu/extract.svg");
                 activated => { root.action("extract"); }
             }
-            for export in root.multi ? [] : item.exports: MenuItem {
+            for export in root.multi && !root.texture-mode ? [] : item.exports: MenuItem {
                 title: ExportNames.title(export);
                 icon: ExportNames.icon(export);
                 activated => { root.action(export); }
@@ -633,11 +633,6 @@ component FileItem inherits Rectangle {
                     icon: @image-url("../icons/menu/export.svg");
                     activated => { root.action("extract-as:all"); }
                 }
-            }
-            if root.texture-mode: MenuItem {
-                title: @tr("Export to PNG…");
-                icon: @image-url("../icons/menu/image.svg");
-                activated => { root.action("png"); }
             }
             if root.archive-mode || root.texture-mode: MenuSeparator { }
             if root.archive-mode || root.texture-mode: MenuItem {
@@ -1068,7 +1063,6 @@ export component AppWindow inherits Window {
     callback show-changes();
     callback language-picked(int);
     callback extract-selected();
-    callback save-png();
     callback model-orbit(length, length);
     callback model-zoom(float);
     callback model-axis(int);
@@ -1636,7 +1630,13 @@ export component AppWindow inherits Window {
                 title: @tr("Export to PNG…");
                 icon: @image-url("../icons/menu/image.svg");
                 enabled: root.texture-mode && !root.busy;
-                activated => { root.save-png(); }
+                activated => { root.extract-as("png"); }
+            }
+            MenuItem {
+                title: @tr("Export to DDS…");
+                icon: @image-url("../icons/menu/image.svg");
+                enabled: root.texture-mode && !root.busy;
+                activated => { root.extract-as("dds"); }
             }
             MenuSeparator { }
             MenuItem {
@@ -2628,12 +2628,9 @@ export component AppWindow inherits Window {
                     if root.texture-mode && root.textures-locked: ContextBar {
                         title: root.textures-game != "" ? @tr("{} textures", root.textures-game) : @tr("Particle textures");
                         description: root.textures-game != "" ? @tr("View and extract them as DDS or PNG (changing them is not supported yet).") : @tr("The textures inside a particle dictionary: view and extract them (changing them is not supported yet).");
-                        Button {
-                            text: @tr("Export to PNG…");
-                            icon: @image-url("../icons/image.svg");
-                            colorize-icon: true;
+                        TextureExport {
                             enabled: !root.busy;
-                            clicked => { root.save-png(); }
+                            export(format) => { root.extract-as(format); }
                         }
                     }
                     if root.texture-mode && !root.textures-locked: ContextBar {
@@ -2643,12 +2640,9 @@ export component AppWindow inherits Window {
                             : root.write-in-game ? @tr("Changes go into this game file; its original is kept and can be restored in History.")
                             : @tr("Changes are copied to the {} folder; the game file stays untouched.", root.overlay-folder);
                         background: root.edit-mode && !root.in-mods ? Theme.warning.with-alpha(0.14) : Theme.accent-subtle;
-                        Button {
-                            text: @tr("Export to PNG…");
-                            icon: @image-url("../icons/image.svg");
-                            colorize-icon: true;
+                        TextureExport {
                             enabled: !root.busy;
-                            clicked => { root.save-png(); }
+                            export(format) => { root.extract-as(format); }
                         }
                         if !root.edit-mode: Button {
                             text: @tr("Unlock editing…");
@@ -3131,12 +3125,9 @@ export component AppWindow inherits Window {
                             enabled: !root.busy;
                             clicked => { root.export-gltf(); }
                         }
-                        if root.texture-mode: Button {
-                            text: @tr("Export to PNG…");
-                            icon: @image-url("../icons/image.svg");
-                            colorize-icon: true;
+                        if root.texture-mode: TextureExport {
                             enabled: !root.busy;
-                            clicked => { root.save-png(); }
+                            export(format) => { root.extract-as(format); }
                         }
                         Rectangle {
                             horizontal-stretch: 1;

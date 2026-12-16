@@ -8,9 +8,9 @@ use crate::*;
 /// A format a file can be exported to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Export {
-    /// The textures of a texture dictionary as PNG pictures.
+    /// Textures as PNG pictures: those of a dictionary, one of an opened dictionary, or a loose `.dds`.
     Png,
-    /// … as DDS files, as the game has them.
+    /// … as DDS files: the game's own format with all mipmaps, nothing is lost.
     Dds,
     /// A model as glTF (`.glb`).
     Gltf,
@@ -59,9 +59,12 @@ const ALL: [Export; 7] =
     [Export::Png, Export::Dds, Export::Gltf, Export::OpenFormats, Export::Xml, Export::Text, Export::Swf];
 
 /// What a file of the list can be exported to. Folders and archives have none of their own (their "Export to"
-/// menu converts what they hold); nor have files removed by a mod, the entries of an opened texture dictionary or
-/// audio container (they have their own export), or the history's packages.
+/// menu converts what they hold); nor have files removed by a mod, the entries of an opened audio container (they have
+/// their own export), or the history's packages.
 pub(crate) fn of(listing: &Listing, item: &Item) -> Vec<Export> {
+    if matches!(listing.location, Location::Textures { .. }) {
+        return vec![Export::Png, Export::Dds];
+    }
     if !has_exports(listing, item) {
         return Vec::new();
     }
@@ -70,7 +73,7 @@ pub(crate) fn of(listing: &Listing, item: &Item) -> Vec<Export> {
 
 /// Whether a row can have exports of its own at all.
 fn has_exports(listing: &Listing, item: &Item) -> bool {
-    let not_here = matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History);
+    let not_here = matches!(listing.location, Location::Audio { .. } | Location::History);
     !not_here && item.mark != Some(Mark::Removed) && !item.kind.is_container()
 }
 

@@ -134,7 +134,7 @@ fn conversion_names_are_parsed() {
 
 #[test]
 fn files_with_a_converter_are_known_by_their_extension() {
-    for name in ["a.ytd", "A.YTD", "x.wtd", "x.#td"] {
+    for name in ["a.ytd", "A.YTD", "x.wtd", "x.#td", "core.ypt", "Logo.DDS"] {
         assert_eq!(Kind::of(name), Some(Kind::Textures), "{name}");
     }
     for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt"] {
@@ -365,4 +365,51 @@ fn the_overlay_copy_of_a_file_is_extracted_when_asked_for() {
     extract_batch(&source, &vpaths, &s.out(), Conversions::default(), &AtomicBool::new(false), &mut |_| {})
         .expect("batch");
     assert_eq!(s.read("readme.txt"), b"modded");
+}
+
+/// A loose `.dds` of the game folder, with two mipmaps and bytes after the texture that a rewrite would lose.
+fn loose_dds(s: &Scratch, name: &str) -> Vec<u8> {
+    let t = Texture {
+        name: "logo".into(),
+        width: 4,
+        height: 4,
+        depth: 1,
+        levels: 2,
+        format: Format::B8G8R8A8_UNORM,
+        dimension: Dimension::Texture2D,
+        usage: 0,
+        data: Vec::new(),
+    };
+    let size = t.expected_size().expect("size");
+    let mut file = rage_formats::dds::to_dds(&Texture { data: vec![9; size], ..t });
+    file.extend(b"tail");
+    fs::write(s.game().join(name), &file).expect("loose texture");
+    file
+}
+
+#[test]
+fn a_loose_dds_becomes_a_png_and_stays_as_it_is_as_dds() {
+    let s = game();
+    let file = loose_dds(&s, "logo.dds");
+    let sum = s.run(&["logo.dds"], "dds");
+    assert_eq!(s.written(), ["logo.dds"]);
+    assert_eq!(s.read("logo.dds"), file);
+    assert_eq!((sum.converted, sum.unconverted), (1, 0));
+    fs::remove_dir_all(s.out()).expect("clean");
+    let sum = s.run(&["logo.dds"], "png");
+    assert_eq!(s.written(), ["logo.png"]);
+    assert!(s.read("logo.png").starts_with(b"\x89PNG"));
+    assert_eq!((sum.converted, sum.unconverted), (1, 0));
+}
+
+#[test]
+fn textures_that_cannot_be_read_stay_as_they_are() {
+    let s = game();
+    fs::write(s.game().join("bad.dds"), b"not a texture").expect("file");
+    fs::write(s.game().join("bad.ypt"), b"not a resource").expect("file");
+    for format in ["png", "dds"] {
+        let sum = s.run(&["bad.dds", "bad.ypt"], format);
+        assert_eq!(s.written(), ["bad.dds", "bad.ypt"], "{format}");
+        assert_eq!((sum.converted, sum.unconverted, sum.failures.len()), (0, 2, 2), "{format}");
+    }
 }

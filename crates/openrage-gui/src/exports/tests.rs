@@ -49,3 +49,31 @@ fn every_export_has_its_own_action() {
     }
     assert_eq!(Export::of_action("extract"), None);
 }
+
+#[test]
+fn every_kind_of_texture_exports_to_png_and_dds() {
+    for (name, kind) in [
+        ("props.wtd", ItemKind::Resource),
+        ("props.#td", ItemKind::Resource),
+        ("core.ypt", ItemKind::Resource),
+        ("logo.dds", ItemKind::File),
+    ] {
+        let exports = exports(name, kind);
+        assert!(exports.starts_with(&[Export::Png, Export::Dds]), "{name}: {exports:?}");
+    }
+    assert_eq!(exports("photo.png", ItemKind::File), [], "a picture is not a texture of the game");
+}
+
+#[test]
+fn a_texture_of_an_opened_dictionary_exports_to_png_and_dds() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    open_listing(&game_path(&s), "common.rpf/textures/test.ytd");
+    with_app(|a| {
+        let listing = a.listing.as_ref().expect("the dictionary");
+        assert!(matches!(listing.location, Location::Textures { .. }));
+        for item in &listing.items {
+            assert_eq!(of(listing, item), [Export::Png, Export::Dds], "{}", item.name);
+        }
+    });
+}

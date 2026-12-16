@@ -263,6 +263,9 @@ export component ViewerWindow inherits Window {
     callback look-along(int);
     callback export-gltf();
     callback save-png();
+    // The shown picture is a texture, which can be saved in the format the game has it in.
+    in property <bool> can-export-dds;
+    callback save-dds();
     callback close-viewer();
     callback copy-path();
     callback toggle-fly();
@@ -412,9 +415,14 @@ export component ViewerWindow inherits Window {
                         clicked => { root.export-open = true; }
                     }
                     if !root.model-mode: Button {
-                        text: @tr("Save PNG…");
+                        text: @tr("Export to PNG…");
                         icon: @image-url("../icons/image.svg");
                         clicked => { root.save-png(); }
+                    }
+                    if root.can-export-dds: Button {
+                        text: @tr("Export to DDS…");
+                        icon: @image-url("../icons/image.svg");
+                        clicked => { root.save-dds(); }
                     }
                     Button {
                         text: @tr("Details (F2)");
@@ -737,9 +745,14 @@ export component ViewerWindow inherits Window {
                                 activated => { root.export-open = true; }
                             }
                             if !root.model-mode: MenuItem {
-                                title: @tr("Save PNG…");
+                                title: @tr("Export to PNG…");
                                 icon: @image-url("../icons/menu/image.svg");
                                 activated => { root.save-png(); }
+                            }
+                            if root.can-export-dds: MenuItem {
+                                title: @tr("Export to DDS…");
+                                icon: @image-url("../icons/menu/image.svg");
+                                activated => { root.save-dds(); }
                             }
                             MenuItem {
                                 title: root.show-info ? @tr("Hide details") : @tr("Show details");

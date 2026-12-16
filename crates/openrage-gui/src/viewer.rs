@@ -12,6 +12,7 @@ use openrage_app::render::{self, Camera, View};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::fly::Fly;
+use crate::preview::image::TextureFile;
 use crate::{AppWindow, ClipRow, MaterialRow, ModelPreview, PaintChoice, PartRow, ViewerWindow};
 use openrage_app::anim::Binding;
 use rage_formats::clip::ClipDictionary;
@@ -50,7 +51,8 @@ impl AnimState {
 
 pub enum Content {
     Model(Arc<ModelPreview>),
-    Image(slint::Image),
+    /// A picture, and the texture it shows if it is one (that can be saved as DDS too).
+    Image(slint::Image, Option<TextureFile>),
 }
 
 /// What a row of the parts list stands for.
@@ -104,7 +106,7 @@ impl State {
     fn model(&self) -> Option<&Arc<ModelPreview>> {
         match &self.content {
             Content::Model(m) => Some(m),
-            Content::Image(_) => None,
+            Content::Image(..) => None,
         }
     }
 
@@ -193,7 +195,7 @@ pub fn open_posed(
     });
     let entries = match &content {
         Content::Model(m) => part_entries(&m.loaded),
-        Content::Image(_) => Vec::new(),
+        Content::Image(..) => Vec::new(),
     };
     if let Content::Model(m) = &content {
         win.set_software_rendering(crate::gpu::software());
@@ -245,6 +247,7 @@ pub fn open_posed(
     win.on_resized(move || render(&w, &s));
     wire_reset_view(&win, &state);
     wire_exports(ui, &win, &state);
+    wire_export_dds(ui, &win, &state);
     wire_animation(&win, &state);
     wire_options(&win, &state);
     wire_window_close(&win, id);
@@ -267,8 +270,9 @@ fn fill_window(ui: &AppWindow, win: &ViewerWindow, labels: Labels, content: &Con
     win.set_tint(labels.tint);
     win.set_rows(labels.rows);
     win.set_model_mode(matches!(content, Content::Model(_)));
-    if let Content::Image(img) = content {
+    if let Content::Image(img, texture) = content {
         win.set_image(img.clone());
+        win.set_can_export_dds(texture.is_some());
     }
 }
 
@@ -577,8 +581,19 @@ fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let s = Rc::clone(state);
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_save_png(move || {
-        if let (Content::Image(img), Some(win)) = (&s.borrow().content, w.upgrade()) {
+        if let (Content::Image(img, _), Some(win)) = (&s.borrow().content, w.upgrade()) {
             crate::save_png_image(img, win.get_heading().to_string(), main.clone());
+        }
+    });
+}
+
+/// "Export to DDS…" of a window that shows a texture.
+fn wire_export_dds(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
+    let s = Rc::clone(state);
+    let (main, w) = (ui.as_weak(), win.as_weak());
+    win.on_save_dds(move || {
+        if let (Content::Image(_, Some(texture)), Some(win)) = (&s.borrow().content, w.upgrade()) {
+            crate::save_dds_texture(texture.clone(), win.get_heading().to_string(), main.clone());
         }
     });
 }

@@ -4,7 +4,7 @@ use crate::*;
 
 mod texture_edit;
 
-/// Exports the selected texture, or all textures of the open dictionary, as DDS or PNG.
+/// Exports the selected textures, or all textures of the open dictionary, as DDS or PNG.
 pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     let Some((dict, selected, dict_name)) = with_app(|a| {
         let l = a.listing.as_ref()?;
@@ -16,11 +16,15 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let title = if png { "Save PNG to folder" } else { "Export DDS to folder" };
-        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
         let msg = write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png);
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });
+}
+
+/// The title of the folder dialog for exporting textures.
+pub(crate) fn export_title(png: bool) -> &'static str {
+    if png { "Export textures to PNG" } else { "Export textures to DDS" }
 }
 
 /// Writes textures of a dictionary into `out` as DDS or PNG files and says how that went. Without `picked`,

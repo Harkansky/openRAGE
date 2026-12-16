@@ -440,7 +440,8 @@ pub(crate) fn open_viewer(ui: &AppWindow) {
             return;
         }
     } else if ui.get_has_image() {
-        viewer::open(ui, viewer::Content::Image(ui.get_preview_image()));
+        let texture = with_app(|a| preview::image::TextureFile::selected(a));
+        viewer::open(ui, viewer::Content::Image(ui.get_preview_image(), texture));
         return;
     }
     if ui.get_preview_loading() {
@@ -539,19 +540,34 @@ pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWin
     let Some(pixels) = img.to_rgba8() else { return };
     let (w, h) = (pixels.width(), pixels.height());
     let rgba = pixels.as_bytes().to_vec();
+    save_picture(("Export to PNG", "PNG image", "png"), name, main, move || {
+        rage_formats::png(w, h, &rgba).map_err(|e| e.to_string())
+    });
+}
+
+/// Asks for a file name and saves the texture shown in a viewer as DDS: the game's format, with all its mipmaps.
+pub(crate) fn save_dds_texture(texture: preview::image::TextureFile, name: String, main: Weak<AppWindow>) {
+    save_picture(("Export to DDS", "DDS texture", "dds"), name, main, move || texture.dds());
+}
+
+/// Asks for a file name (dialog title, file type and extension in `kind`) and writes what `data` makes there.
+fn save_picture(
+    (title, file_type, extension): (&'static str, &'static str, &'static str),
+    name: String,
+    main: Weak<AppWindow>,
+    data: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+) {
     std::thread::spawn(move || {
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s).to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Save PNG")
-            .set_file_name(format!("{stem}.png"))
-            .add_filter("PNG image", &["png"])
+            .set_title(title)
+            .set_file_name(format!("{stem}.{extension}"))
+            .add_filter(file_type, &[extension])
             .save_file()
         else {
             return;
         };
-        let result = rage_formats::png(w, h, &rgba)
-            .map_err(|e| e.to_string())
-            .and_then(|png| std::fs::write(&path, png).map_err(|e| e.to_string()));
+        let result = data().and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
         let msg = match result {
             Ok(()) => format!("Saved {}", path.display()),
             Err(e) => failed(format!("Saving failed: {e}")),

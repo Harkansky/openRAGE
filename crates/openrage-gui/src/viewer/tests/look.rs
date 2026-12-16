@@ -78,7 +78,7 @@ fn a_changed_look_is_written_to_the_model() {
 
 #[test]
 fn changing_the_look_of_an_image_does_nothing() {
-    let state = state(Content::Image(slint::Image::default()));
+    let state = state(Content::Image(slint::Image::default(), None));
     let called = Cell::new(false);
     change_look(&state.borrow(), |_| called.set(true));
     set_tint(&state.borrow(), 0, Some([1.0; 3]));

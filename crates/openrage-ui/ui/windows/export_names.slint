@@ -1,3 +1,5 @@
+import { Button } from "../widgets.slint";
+
 // The titles and icons of the "Export to …" entries of a file's context menu. The entries a file has come from
 // `exports::of` in the explorer (crates/openrage-gui/src/exports.rs), by their action.
 export global ExportNames {
@@ -37,5 +39,36 @@ export global ExportNames {
             return @image-url("../icons/menu/text.svg");
         }
         return @image-url("../icons/menu/export.svg");
+    }
+}
+
+// One button for exporting textures: "Export to" with PNG and DDS, titled as in the context menu.
+export component TextureExport inherits Rectangle {
+    in property <bool> enabled: true;
+    // `png` or `dds`.
+    callback export(string);
+    horizontal-stretch: 0;
+    min-width: button.min-width;
+    preferred-width: button.preferred-width;
+    min-height: button.min-height;
+    preferred-height: button.preferred-height;
+    menu := ContextMenuArea {
+        button := Button {
+            width: 100%;
+            height: 100%;
+            text: @tr("Export to");
+            icon: @image-url("../icons/image.svg");
+            colorize-icon: true;
+            enabled: root.enabled;
+            clicked => { menu.show({ x: 0, y: root.height }); }
+        }
+        Menu {
+            for format in ["png", "dds"]: MenuItem {
+                title: ExportNames.title("export:" + format);
+                icon: ExportNames.icon("export:" + format);
+                enabled: root.enabled;
+                activated => { root.export(format); }
+            }
+        }
     }
 }

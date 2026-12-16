@@ -302,8 +302,7 @@ fn export(win: &TextureWindow, state: &Shared, all: bool) {
     let png = win.get_export_format() == 1;
     let weak = win.as_weak();
     std::thread::spawn(move || {
-        let title = if png { "Save PNG to folder" } else { "Export DDS to folder" };
-        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
         let one = picked.map(|i| [i]);
         let chosen = if all { None } else { one.as_ref().map(|i| i.as_slice()) };
         let msg = write_textures(&dict, chosen, &out, &container_window::stem(&vpath), png);

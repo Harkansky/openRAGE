@@ -63,6 +63,7 @@ pub fn hex_dump(data: &[u8]) -> String {
 }
 
 /// What the preview worker needs to load an item off the UI thread.
+#[derive(Clone)]
 pub(crate) enum PreviewSource {
     DiskFile(PathBuf),
     DiskArchive(PathBuf),

@@ -715,8 +715,6 @@ fn wire_sound(ui: &AppWindow) {
 /// Changing archives and textures, undo and where changes are written.
 pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
-    ui.on_save_png(move || with_ui(&w, |ui| export_textures(ui, true)));
-    let w = ui.as_weak();
     ui.on_archive_import(move || with_ui(&w, |ui| archive_import(ui, None)));
     let w = ui.as_weak();
     ui.on_files_dropped(move |data| {
@@ -996,7 +994,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
                 reveal_vpath(ui, &vpath, false);
             }
         }
-        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import" | "png" => {
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import" => {
             row_view_action(ui, row, action)
         }
         "xml-view" => {
@@ -1037,7 +1035,9 @@ fn focus_row(ui: &AppWindow, row: usize, action: &str) {
 /// Whether a context-menu action works on all rows selected together (removing textures works on one).
 fn on_selection(ui: &AppWindow, action: &str) -> bool {
     match action {
-        "extract" | "png" | "trash" => true,
+        "extract" | "trash" => true,
+        // The textures selected in an open dictionary; files selected together have the "Export to" menu instead.
+        "export:png" | "export:dds" => ui.get_texture_mode(),
         "delete" => !ui.get_texture_mode(),
         _ => action.starts_with("extract-as:"),
     }
@@ -1074,7 +1074,6 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
         "edit" | "system" => row_edit_action(ui, row, action),
         "extract" => ui.invoke_extract_selected(),
         "openformats-import" => openformats_ui::import(ui),
-        "png" => ui.invoke_save_png(),
         _ => {}
     }
 }

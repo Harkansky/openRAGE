@@ -49,13 +49,33 @@ fn convert_xml(ctx: &Context, path: &Path, vpath: &str) -> Result<()> {
     Ok(fs::remove_file(path)?)
 }
 
-/// A dictionary becomes a folder named after it, like OpenIV's export.
+/// A dictionary becomes a folder named after it, like OpenIV's export; a loose `.dds` stays a single file.
 fn convert_textures(ctx: &Context, format: TextureFormat, path: &Path, vpath: &str) -> Result<Vec<String>> {
+    if has_extension(path, "dds") {
+        return convert_dds(format, path).map(|()| Vec::new());
+    }
     let dict = load_dictionary(ctx, path, vpath)?;
     fs::remove_file(path)?;
     let folder = free_path(path.with_extension(""));
     fs::create_dir_all(&folder)?;
     Ok(dict.textures.iter().filter_map(|t| write_texture(&folder, t, format).err()).collect())
+}
+
+/// A loose `.dds` becomes a `.png`; as DDS it is already what is asked for.
+fn convert_dds(format: TextureFormat, path: &Path) -> Result<()> {
+    let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let texture = rage_formats::dds::from_dds(&name, &fs::read(path)?)?;
+    if format == TextureFormat::Dds {
+        return Ok(());
+    }
+    let png = png_of(&texture).map_err(anyhow::Error::msg)?;
+    let target = free_path(path.with_extension("png"));
+    fs::write(&target, png).with_context(|| format!("writing {}", target.display()))?;
+    Ok(fs::remove_file(path)?)
+}
+
+fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
 }
 
 /// The metadata file as XML. GTA VI resources lose their layout when
@@ -94,6 +114,9 @@ fn gta4_dictionary(path: &Path) -> Result<TextureDictionary> {
 
 fn gta5_dictionary(path: &Path) -> Result<TextureDictionary> {
     let res = Resource::from_rsc7(&fs::read(path)?)?;
+    if has_extension(path, "ypt") {
+        return rage_formats::ypt::parse(&res)?.textures.context("the particle dictionary has no textures");
+    }
     Ok(rage_formats::ytd::parse(&res)?)
 }
 
@@ -109,15 +132,18 @@ fn rdr2_dictionary(data: &[u8]) -> Result<TextureDictionary> {
     Ok(rage_formats::ytd::parse_rdr2(&res)?)
 }
 
+/// The texture's largest level as a PNG file; the error names the texture.
+fn png_of(t: &Texture) -> Result<Vec<u8>, String> {
+    let rgba = t.to_rgba().ok_or_else(|| format!("{}: no PNG decoder for {}", t.name, t.format.name()))?;
+    rage_formats::png(t.width, t.height, &rgba).map_err(|e| format!("{}: {e}", t.name))
+}
+
 /// Writes one texture into `folder`; the error names the texture.
 fn write_texture(folder: &Path, t: &Texture, format: TextureFormat) -> Result<(), String> {
     let name = vfs::safe_relative_path(&t.name).ok_or_else(|| format!("{}: unsafe name", t.name))?;
     let (ext, data) = match format {
         TextureFormat::Dds => ("dds", rage_formats::dds::to_dds(t)),
-        TextureFormat::Png => {
-            let rgba = t.to_rgba().ok_or_else(|| format!("{}: no PNG decoder for {}", t.name, t.format.name()))?;
-            ("png", rage_formats::png(t.width, t.height, &rgba).map_err(|e| format!("{}: {e}", t.name))?)
-        }
+        TextureFormat::Png => ("png", png_of(t)?),
     };
     fs::write(folder.join(name).with_extension(ext), data).map_err(|e| format!("{}: {e}", t.name))
 }

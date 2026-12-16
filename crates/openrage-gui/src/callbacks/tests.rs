@@ -213,7 +213,6 @@ fn wired(ui: &AppWindow) -> Calls {
         move || calls.borrow_mut().push(name.to_owned())
     };
     ui.on_extract_selected(log("extract", &calls));
-    ui.on_save_png(log("png", &calls));
     ui.on_archive_replace(log("replace", &calls));
     ui.on_archive_rename(log("rename", &calls));
     ui.on_archive_delete(log("delete", &calls));
@@ -236,12 +235,10 @@ fn context_menu_actions_reach_the_matching_callbacks() {
     show("a", disk(), vec![item("x.txt", ItemKind::File), item("y.txt", ItemKind::File)]);
     let ui = headless();
     let calls = wired(&ui);
-    for (action, row) in
-        [("open", 1), ("extract", 0), ("png", 0), ("replace", 0), ("rename", 0), ("delete", 0), ("uninstall", 0)]
-    {
+    for (action, row) in [("open", 1), ("extract", 0), ("replace", 0), ("rename", 0), ("delete", 0), ("uninstall", 0)] {
         act(&ui, row, action);
     }
-    assert_eq!(*calls.borrow(), ["open 1", "extract", "png", "replace", "rename", "delete", "uninstall"]);
+    assert_eq!(*calls.borrow(), ["open 1", "extract", "replace", "rename", "delete", "uninstall"]);
 }
 
 #[test]
@@ -338,4 +335,15 @@ fn actions_on_a_missing_row_do_nothing() {
     }
     assert_eq!(ui.get_status(), "");
     assert!(!ui.get_busy());
+}
+
+#[test]
+fn both_texture_exports_work_on_all_textures_selected_in_a_dictionary() {
+    let ui = headless();
+    for export in ["export:png", "export:dds"] {
+        ui.set_texture_mode(true);
+        assert!(on_selection(&ui, export), "{export}");
+        ui.set_texture_mode(false);
+        assert!(!on_selection(&ui, export), "{export}");
+    }
 }

@@ -715,7 +715,10 @@ fn textures_info(l: &Listing, dict: &rage_formats::ytd::TextureDictionary, name:
         vec![
             kv("Type", "Texture dictionary"),
             kv("Textures", dict.textures.len()),
-            note("Extract… exports DDS files like OpenIV; Save PNG… exports images."),
+            note(
+                "Export to DDS… saves the textures as the game has them, with all mipmaps (Extract… does the same); \
+                 Export to PNG… saves pictures.",
+            ),
         ],
         badges::icon(name, ItemKind::Resource),
     )
