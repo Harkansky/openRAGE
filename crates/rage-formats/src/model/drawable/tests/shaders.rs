@@ -243,6 +243,23 @@ fn gta5_terrain_shows_its_four_layers_side_by_side() {
 }
 
 #[test]
+fn legacy_gta5_terrain_is_known_by_the_names_of_its_samplers() {
+    // As `terrain_cb_w_4lyr_lod` binds them: colours and normals of each layer, then the mask.
+    let mut s = Shader::default();
+    for (k, p) in param::TERRAIN_LAYER_SAMPLERS.into_iter().enumerate() {
+        s.add_sampler(p, format!("cs_rsl_aa_dirttrack{k}"));
+        s.add_sampler(rage_core::hash::joaat(&format!("BumpSampler_layer{k}")), format!("cs_rsl_aa_dirttrack{k}_n"));
+    }
+    s.add_sampler(param::LOOKUP_SAMPLER, "cs_rsn_sl_cellmask".into());
+    s.lay_terrain();
+    let layers: Vec<String> = (0..4).map(|k| format!("cs_rsl_aa_dirttrack{k}")).collect();
+    let layers: [&str; 4] = std::array::from_fn(|k| layers[k].as_str());
+    assert_eq!(s.terrain().and_then(terrain_atlas_layers), Some(layers));
+    assert_eq!(s.terrain_mask(), Some("cs_rsn_sl_cellmask"));
+    assert_eq!(s.base_texture(), Some("cs_rsl_aa_dirttrack0"), "its first layer, though named like dirt");
+}
+
+#[test]
 fn gta5_terrain_mixes_its_layers_by_blue_within_pairs_and_green_between_them() {
     let mesh = |colour: [f32; 4]| Mesh { positions: vec![[0.0; 3]], layer_weights: vec![colour], ..Default::default() };
     let mut d = Drawable { shaders: vec![terrain_shader()], ..Default::default() };

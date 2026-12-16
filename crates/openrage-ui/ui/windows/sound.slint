@@ -47,6 +47,9 @@ export component SoundWindow inherits Window {
     in property <bool> loading;
     in property <string> error;
     in property <string> status;
+    // Why the sounds cannot be changed: 0 they can, 1 a stream, 2 not a GTA V container.
+    in property <int> locked;
+    property <bool> can-edit: root.locked == 0 && root.tracks.length > 0;
     callback pick(int);
     callback play-track(int);
     callback toggle();
@@ -57,6 +60,8 @@ export component SoundWindow inherits Window {
     callback options-changed();
     callback export-all();
     callback export-selected();
+    // "import", "replace" or "delete" (the last two: the picked track).
+    callback edit(string);
     callback close-window();
 
     changed theme-mode => { root.apply-theme(); }
@@ -97,6 +102,27 @@ export component SoundWindow inherits Window {
                 icon: @image-url("../icons/menu/export.svg");
                 enabled: root.picked >= 0;
                 activated => { root.export-selected(); }
+            }
+        }
+        Menu {
+            title: @tr("Edit");
+            MenuItem {
+                title: @tr("Import…");
+                icon: @image-url("../icons/menu/import.svg");
+                enabled: root.can-edit;
+                activated => { root.edit("import"); }
+            }
+            MenuItem {
+                title: @tr("Replace the selected track…");
+                icon: @image-url("../icons/menu/replace.svg");
+                enabled: root.can-edit && root.picked >= 0;
+                activated => { root.edit("replace"); }
+            }
+            MenuItem {
+                title: @tr("Delete the selected track");
+                icon: @image-url("../icons/menu/trash.svg");
+                enabled: root.can-edit && root.picked >= 0;
+                activated => { root.edit("delete"); }
             }
         }
         Menu {
@@ -165,12 +191,43 @@ export component SoundWindow inherits Window {
                         accessible-role: list-item;
                         accessible-label: t.name + ", " + t.rate + ", " + t.codec + ", " + t.length;
                         accessible-item-selected: i == root.picked;
-                        track-area := TouchArea {
-                            clicked => {
-                                keys.focus();
-                                root.pick(i);
+                        // Shown by the right click, after the track is picked.
+                        track-menu := ContextMenuArea {
+                            enabled: false;
+                            track-area := TouchArea {
+                                pointer-event(e) => {
+                                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                                        keys.focus();
+                                        root.pick(i);
+                                        track-menu.show({ x: self.mouse-x, y: self.mouse-y });
+                                    }
+                                }
+                                clicked => {
+                                    keys.focus();
+                                    root.pick(i);
+                                }
+                                double-clicked => { root.play-track(i); }
                             }
-                            double-clicked => { root.play-track(i); }
+                            Menu {
+                                MenuItem {
+                                    title: @tr("Replace…");
+                                    icon: @image-url("../icons/menu/replace.svg");
+                                    enabled: root.can-edit;
+                                    activated => { root.edit("replace"); }
+                                }
+                                MenuItem {
+                                    title: @tr("Import…");
+                                    icon: @image-url("../icons/menu/import.svg");
+                                    enabled: root.can-edit;
+                                    activated => { root.edit("import"); }
+                                }
+                                MenuItem {
+                                    title: @tr("Delete");
+                                    icon: @image-url("../icons/menu/trash.svg");
+                                    enabled: root.can-edit;
+                                    activated => { root.edit("delete"); }
+                                }
+                            }
                         }
                         HorizontalLayout {
                             padding-left: Theme.space-s;
@@ -245,6 +302,11 @@ export component SoundWindow inherits Window {
                 CopyText {
                     horizontal-stretch: 1;
                     text: root.status != "" ? root.status : root.summary;
+                    font-size: Theme.font-small;
+                    color: Theme.text-muted;
+                }
+                if root.locked != 0: Text {
+                    text: root.locked == 1 ? @tr("Streamed audio cannot be changed yet") : @tr("Only GTA V sounds can be changed");
                     font-size: Theme.font-small;
                     color: Theme.text-muted;
                 }

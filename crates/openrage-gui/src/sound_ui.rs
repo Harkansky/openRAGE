@@ -74,7 +74,7 @@ pub(crate) fn start_sound_preview(
             if counter.load(Ordering::SeqCst) != generation {
                 return;
             }
-            ui.set_preview_loading(false);
+            preview_loaded(&ui);
             let mut meta = info.clone();
             match result {
                 Ok(pcm) => {

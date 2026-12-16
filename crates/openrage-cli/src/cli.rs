@@ -59,8 +59,9 @@ pub(crate) enum Command {
         #[arg(long)]
         expand_archives: bool,
         /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
-        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `all` (png, xml and
-        /// glb). Other files are written as they are.
+        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `wav` (audio
+        /// containers as WAV files), `openformats` (GTA V models, texture dictionaries and audio as OpenIV's text
+        /// files), `all` (png, xml, glb and wav). Other files are written as they are.
         #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
         format: String,
     },
@@ -364,9 +365,10 @@ pub(crate) enum Command {
         #[arg(long, value_name = "OBJ")]
         collision: Option<PathBuf>,
     },
-    /// Export a model or texture dictionary as OpenIV openFormats text files: .ydr → .odr,
-    /// .yft → .oft, .ydd → .odd, .ytd → .otd, with meshes (.mesh), skeletons (.skel) and
-    /// textures (.otx + .dds) in a folder named after the file.
+    /// Export a model, texture dictionary or GTA V audio container as OpenIV openFormats text
+    /// files: .ydr → .odr, .yft → .oft, .ydd → .odd, .ytd → .otd, .awc → .oac, with meshes
+    /// (.mesh), skeletons (.skel), textures (.otx + .dds) or sounds (.wav, .yclip) in a folder
+    /// named after the file.
     ExportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,
@@ -556,10 +558,10 @@ pub(crate) enum Command {
     History,
     /// Undo the newest change to the mods folder.
     Undo,
-    /// GTA IV: where changes go, `update` (the update folder, default) or
-    /// `game` (the game's own files, originals kept). Without a value: show it.
+    /// Where changes go: `update` (the game's mods, update or lml/replace folder, default)
+    /// or `game` (the game's own files, originals kept). Without a value: show it.
     WriteTarget { target: Option<String> },
-    /// GTA IV: game files changed in place whose originals are kept.
+    /// Game files changed in place whose originals are kept.
     Originals {
         /// Put the original of this file back (path relative to the game folder).
         #[arg(long, value_name = "PATH")]

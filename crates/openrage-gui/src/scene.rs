@@ -461,9 +461,11 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
 
     let Some((game_dir, keys)) = crate::with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     let progress = watch_progress(&win);
+    let opening = crate::loading::file(ui, &cut_path);
     let weak = win.as_weak();
     std::thread::spawn(move || {
         let loaded = loader(&game_dir, keys, &progress);
+        drop(opening);
         let _ = weak.upgrade_in_event_loop(move |win| match loaded {
             Ok(loaded) => {
                 if let Some(state) =
@@ -1345,6 +1347,7 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     wire(&win, &state);
     wire_picture(&win, ui.as_weak());
     wire_map(&win, &state, ui.as_weak(), name);
+    crate::tour::map::wire(ui, &win);
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
         // Loading the map around the camera stops with the window.
@@ -1365,8 +1368,10 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     let Some((game_dir, keys)) = crate::with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     let episode = open_episode();
     let progress = watch_progress(&win);
+    let opening = (!vpath.is_empty()).then(|| crate::loading::file(ui, &vpath));
     let weak = win.as_weak();
     std::thread::spawn(move || {
+        let _opening = opening;
         let result = if vpath.is_empty() {
             load_whole(&game_dir, keys, &episode, &progress)
         } else {
@@ -1381,7 +1386,10 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
             };
             win.set_loading(false);
             match result {
-                Ok(loaded) => start_map(&win, &state, loaded),
+                Ok(loaded) => {
+                    start_map(&win, &state, loaded);
+                    crate::tour::map::offer(&win);
+                }
                 Err(e) => {
                     log::error!("Cannot show the map: {e:#}");
                     win.set_status(format!("Cannot show the map: {e:#}").into());
@@ -2232,6 +2240,11 @@ pub fn debug_pose(time: f32, free: bool) {
         win.set_cut_camera(st.cut_camera);
     }
     render_frame(&win, &state);
+}
+
+/// Whether an open scene window shows its guided tour.
+pub(crate) fn touring() -> bool {
+    OPEN.with(|o| o.borrow().iter().any(|(_, w, _)| !w.get_tour().is_empty()))
 }
 
 /// The most recently opened scene window (for debug snapshots).

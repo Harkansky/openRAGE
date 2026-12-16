@@ -9,6 +9,7 @@ mod archive_ops;
 mod asi_ui;
 mod assets_ui;
 mod audio;
+mod audio_replace_ui;
 mod audiodata_ui;
 mod backend;
 mod badges;
@@ -24,6 +25,7 @@ mod docs;
 mod drop_ui;
 mod duplicate_ui;
 mod editor;
+mod exports;
 mod extract_ui;
 mod favourites_ui;
 mod file_manager;
@@ -34,6 +36,7 @@ mod groups;
 mod history;
 mod i18n;
 mod legend;
+mod loading;
 mod logging;
 mod marks;
 mod mod_loader_ui;
@@ -44,6 +47,7 @@ mod names_ui;
 mod navigate;
 mod new_archive_ui;
 mod oiv_create_ui;
+mod oiv_install_ui;
 mod openformats_ui;
 mod os_events;
 mod player;
@@ -66,6 +70,7 @@ mod test_env;
 mod texture_window;
 mod thumb_shadow;
 mod tools_ui;
+mod tour;
 mod trash_ui;
 mod update_ui;
 mod util;
@@ -183,6 +188,11 @@ struct App {
     audio_data: Option<audiodata_ui::View>,
     /// Models for `suggest_ycd` are still being looked for.
     suggest_pending: bool,
+    /// The double-clicked clip dictionary whose models are still being looked for: it opens with the first one,
+    /// whatever is selected by then.
+    clip_opening: Option<model_ui::ClipOpening>,
+    /// The double-clicked file that opens once its preview has loaded.
+    preview_opening: Option<preview::PreviewOpening>,
     /// The game whose index is being updated, and how to stop that.
     index_running: Option<(PathBuf, Arc<AtomicBool>)>,
     /// Plugin package shown in the install dialog.
@@ -358,6 +368,8 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         suggest_awc: String::new(),
         audio_data: None,
         suggest_pending: false,
+        clip_opening: None,
+        preview_opening: None,
         index_running: None,
         plugin_package: None,
         pending_drop: None,
@@ -386,6 +398,9 @@ fn apply_settings(ui: &AppWindow) {
     ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     ui.set_x11_offered(backend::offers_x11());
     ui.set_x11_for_drops(with_app(|a| a.cfg.x11_for_drops.unwrap_or(false)));
+    ui.set_drop_hint(with_app(|a| {
+        !a.cfg.drop_hint_off.unwrap_or(false) && backend::drops_missing(a.cfg.x11_for_drops.unwrap_or(false))
+    }));
     let languages: Vec<SharedString> =
         std::iter::once("All languages".into()).chain(LANGUAGES.iter().map(|l| capitalize(l).into())).collect();
     ui.set_languages(ModelRc::new(VecModel::from(languages)));

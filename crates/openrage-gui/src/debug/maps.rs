@@ -69,6 +69,11 @@ fn debug_scene_look() {
         win.invoke_view_changed();
     }
     win.set_export_open(std::env::var("OPENRAGE_SCENE_EXPORT").is_ok());
+    // `OPENRAGE_TOUR=map:<step>`: the map's tour at that step.
+    if let Some(step) = std::env::var("OPENRAGE_TOUR").ok().and_then(|t| t.strip_prefix("map:")?.parse().ok()) {
+        win.invoke_start_tour();
+        win.set_tour_index(step);
+    }
 }
 
 /// Switches a row of "Load as well" as [`debug_map_snapshot`] reads it.

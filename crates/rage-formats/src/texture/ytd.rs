@@ -34,7 +34,7 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use crate::texture::{Dimension, Format, Texture};
+use crate::texture::{Dimension, Format, Texture, mip_side};
 
 /// Resource versions of texture dictionaries.
 pub const VERSION_LEGACY: u32 = 13;
@@ -126,7 +126,7 @@ pub fn parse_rdr2_at(res: &Resource, root: u64) -> Result<TextureDictionary, Res
     let list = res.u64(root + 0x30)?;
     let count = res.u16(root + 0x38)? as u64;
     let mut dict = new_dictionary(res, (root, 64), Layout::Rdr2, count)?;
-    read_textures(&mut dict, res, count, |i| res.u64(list + i * 8), read_rdr2);
+    read_textures(&mut dict, res, count, |i| res.u64(entry_pointer(list, i, 8)?), read_rdr2);
     Ok(dict)
 }
 
@@ -152,6 +152,12 @@ fn new_dictionary(
         root: res.bytes(root, root_size)?.to_vec(),
         stored: Vec::with_capacity(count as usize),
     })
+}
+
+/// Address of entry `i` of a pointer list at `list`, `stride` bytes apart. The
+/// list address and the count come from the file, so the sum may not fit.
+fn entry_pointer(list: u64, i: u64, stride: u64) -> Result<u64, ResourceError> {
+    i.checked_mul(stride).and_then(|at| list.checked_add(at)).ok_or(ResourceError::BadPointer(list))
 }
 
 /// Reads `count` textures into `dict` with `read`, texture `i` at the
@@ -190,7 +196,7 @@ pub fn parse_gta4_at(res: &Resource, root: u64) -> Result<TextureDictionary, Res
     let list = res.u32(root + 0x18)? as u64;
     let count = res.u16(root + 0x1C)? as u64;
     let mut dict = new_dictionary(res, (root, 32), Layout::Gta4, count)?;
-    read_textures(&mut dict, res, count, |i| res.u32(list + i * 4).map(u64::from), read_gta4);
+    read_textures(&mut dict, res, count, |i| res.u32(entry_pointer(list, i, 4)?).map(u64::from), read_gta4);
     Ok(dict)
 }
 
@@ -233,11 +239,11 @@ pub fn rdr2_level_grid(format: Format, width: u32, height: u32, levels: u32, lev
     let align = if block == 1 { 16 } else { 8 };
     let (mut w, mut h) = (width.max(1), height.max(1));
     if levels > 1 {
-        w = w.next_power_of_two();
-        h = h.next_power_of_two();
+        w = w.checked_next_power_of_two()?;
+        h = h.checked_next_power_of_two()?;
     }
-    let (lw, lh) = ((w >> level).max(1) as usize, (h >> level).max(1) as usize);
-    let (rw, rh) = ((width >> level).max(1) as usize, (height >> level).max(1) as usize);
+    let (lw, lh) = (mip_side(w, level) as usize, mip_side(h, level) as usize);
+    let (rw, rh) = (mip_side(width, level) as usize, mip_side(height, level) as usize);
     let (cols, rows, real_cols, real_rows) = if format.block_bytes().is_some() {
         (lw.div_ceil(4), lh.div_ceil(4), rw.div_ceil(4), rh.div_ceil(4))
     } else {
@@ -370,7 +376,8 @@ fn rdr2_tail(tex: &Texture) -> Option<u32> {
     if tex.levels < 2 || tex.depth > 1 || tex.format.block_bytes().is_none() {
         return None;
     }
-    let blocks = |side: u32, level: u32| (side.max(1).next_power_of_two() >> level).max(1).div_ceil(4);
+    let blocks =
+        |side: u32, level: u32| mip_side(side.max(1).checked_next_power_of_two().unwrap_or(1 << 31), level).div_ceil(4);
     (0..tex.levels).find(|l| blocks(tex.width, *l) < 8 || blocks(tex.height, *l) < 8)
 }
 
@@ -425,7 +432,7 @@ pub fn parse_at(res: &Resource, root: u64, enhanced: bool) -> Result<TextureDict
     let (layout, read): (_, ReadTexture) =
         if enhanced { (Layout::Enhanced, read_enhanced) } else { (Layout::Legacy, read_legacy) };
     let mut dict = new_dictionary(res, (root, 64), layout, count)?;
-    read_textures(&mut dict, res, count, |i| res.u64(list + i * 8), read);
+    read_textures(&mut dict, res, count, |i| res.u64(entry_pointer(list, i, 8)?), read);
     Ok(dict)
 }
 

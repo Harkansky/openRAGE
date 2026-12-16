@@ -2,6 +2,7 @@ use slint::Model;
 
 use super::super::*;
 use super::support::*;
+use crate::util::test_support::{game_folder, game_path, install_app, open_listing};
 
 const SPLASH: &str = "viewer_window_paint";
 
@@ -29,7 +30,7 @@ fn the_window_shows_the_labels_it_was_given() {
         tint: slint::Color::from_rgb_u8(1, 2, 3),
         rows: ModelRc::default(),
     };
-    fill_window(&h.main, &h.win, labels, &Content::Image(slint::Image::default()));
+    fill_window(&h.main, &h.win, labels, &Content::Image(slint::Image::default(), None));
     assert_eq!((h.win.get_heading().as_str(), h.win.get_path().as_str()), ("Heading", "a/b/c.ydr"));
     assert_eq!(h.win.get_icon_name().as_str(), "model");
     assert_eq!(h.win.get_tint(), slint::Color::from_rgb_u8(1, 2, 3));
@@ -61,7 +62,7 @@ fn an_image_window_shows_the_image() {
         tint: slint::Color::default(),
         rows: ModelRc::default(),
     };
-    fill_window(&h.main, &h.win, labels, &Content::Image(slint::Image::from_rgba8(buffer)));
+    fill_window(&h.main, &h.win, labels, &Content::Image(slint::Image::from_rgba8(buffer), None));
     let size = h.win.get_image().size();
     assert_eq!((size.width, size.height), (3, 2));
 }
@@ -266,4 +267,26 @@ fn one_click_chooses_what_to_export() {
     click_label(&h.win, &["3D model", "3D-Modell"]);
     assert_eq!(h.win.get_export_kind(), 0, "the model after one click");
     h.win.hide().unwrap();
+}
+
+#[test]
+fn only_a_texture_offers_the_export_to_dds() {
+    let h = image_harness();
+    let labels = || Labels {
+        heading: String::new(),
+        path: String::new(),
+        icon: String::new(),
+        tint: slint::Color::default(),
+        rows: ModelRc::default(),
+    };
+    fill_window(&h.main, &h.win, labels(), &Content::Image(slint::Image::default(), None));
+    assert!(!h.win.get_can_export_dds());
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    open_listing(&game_path(&s), "common.rpf/textures/test.ytd");
+    crate::with_app(|a| a.selected = Some(0));
+    let texture = crate::with_app(|a| TextureFile::selected(a));
+    assert!(texture.is_some());
+    fill_window(&h.main, &h.win, labels(), &Content::Image(slint::Image::default(), texture));
+    assert!(h.win.get_can_export_dds());
 }

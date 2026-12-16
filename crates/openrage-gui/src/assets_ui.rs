@@ -1,15 +1,15 @@
 //! The navigation bar's areas and the asset explorer: the vehicles, weapons,
 //! peds and props of a GTA V game as cards with preview pictures, filters by
-//! class and a detail column. Pictures come ready-made (shipped with the
-//! program, or made on this computer into the cache folder); none is
-//! rendered while browsing.
+//! class and a detail column. Pictures come ready-made (from the picture pack
+//! downloaded for the game, or made on this computer into the cache folder);
+//! none is rendered while browsing.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
 
 use anyhow::Context as _;
 use openrage_app::assets::paint::{self, Kinds};
@@ -21,21 +21,19 @@ use crate::*;
 
 mod cards;
 mod modded;
+mod pack;
 mod paths;
 mod pictures;
 #[cfg(test)]
 mod tests;
 
-use cards::{CardModel, cached_names, embedded, picture};
+use cards::{CardModel, cached_names, in_pack, picture};
 use modded::{ModState, check_mods, current_mods, mod_time, modded_file, picture_state, refresh_cards, stale};
 
 #[cfg(test)]
 use pictures::thumbs_args;
 pub(crate) use pictures::thumbs_command;
 use pictures::{load, make_pictures, start_pictures};
-
-/// The pictures that come with the program: path below `thumbs/`, WebP.
-static EMBEDDED: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/thumbs.rs"));
 
 /// The game folder name of pictures.
 const GAME: &str = "gta5";
@@ -51,8 +49,8 @@ const STATE_READING: i32 = 1;
 const STATE_NO_MATCH: i32 = 2;
 const STATE_UNAVAILABLE: i32 = 3;
 
-/// The categories whose pictures ship with the program (the props are too
-/// many: their pictures are made on this computer).
+/// The categories whose pictures go into the downloadable picture pack (the
+/// props are too many: their pictures are made on this computer).
 const SHIPPED: [Category; 3] = [Category::Vehicles, Category::Weapons, Category::Peds];
 
 /// The asset category of a section of the navigation bar.
@@ -153,6 +151,7 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_asset_picture_original(move |on| with_ui(&w, |ui| modded::switch_picture(ui, on)));
     paths::wire_paths(ui);
+    pack::wire_pack(ui);
     ui.set_asset_games(assets::SUPPORTED_GAMES.join(", ").into());
 }
 
@@ -180,6 +179,8 @@ fn section_chosen(ui: &AppWindow, section: i32) {
         ui.set_asset_state(STATE_UNAVAILABLE);
         return;
     };
+    crate::tour::assets::offer(ui);
+    pack::shown(ui);
     let (fresh, reading) = with_shelf(|s| (s.game.as_deref() == Some(dir.as_path()), s.reading));
     check_mods(ui, dir.clone());
     if fresh {
@@ -341,9 +342,7 @@ fn missing(list: &[Asset], shown: &[usize]) -> Vec<Asset> {
     shown
         .iter()
         .map(|&i| &list[i])
-        .filter(|a| {
-            a.model_path.is_some() && !cached.contains(&file_name(&a.name)) && embedded(a.category, &a.name).is_none()
-        })
+        .filter(|a| a.model_path.is_some() && !cached.contains(&file_name(&a.name)) && !in_pack(a.category, &a.name))
         .cloned()
         .collect()
 }
@@ -441,9 +440,11 @@ fn open_3d(ui: &AppWindow) {
     let Some(v) = selected_asset().filter(|v| v.model_path.is_some()) else { return };
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     ui.set_status(format!("Opening {} …", v.name).into());
+    let loading = crate::loading::work(ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = load(&game_dir, keys, &v);
+        drop(loading);
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
             Ok(preview) => show_in_3d(&ui, &v, preview),
             Err(e) => crate::show_error(&ui, format!("Cannot open {}: {e:#}", v.name)),
