@@ -1715,13 +1715,41 @@ fn gta4_parts(
     bail!("{name} is not a GTA IV model (.wdr, .wdd, .wft) or collision file (.wbn, .wbd)");
 }
 
+/// What a fragment's children look like once they are damaged, hidden at first.
+/// Their names are those `replace-model` takes.
+fn add_damaged_parts(
+    damaged: Vec<drawable::FragmentChild>,
+    skeleton: &drawable::Skeleton,
+    drawables: &mut Vec<(String, Drawable)>,
+    parts: &mut Vec<Part>,
+) {
+    let world = skeleton.world_transforms();
+    for child in damaged {
+        let bone = skeleton.find_tag(child.bone_tag);
+        let name = bone.map_or_else(|| format!("part_{:04x}", child.bone_tag), |b| skeleton.bones[b].name.clone());
+        parts.push(Part {
+            name: format!("{name}_damaged"),
+            group: "Damaged".into(),
+            drawable: drawables.len(),
+            transform: bone.and_then(|b| world.get(b)).copied().unwrap_or(math::IDENTITY),
+            visible: false,
+            bone,
+        });
+        drawables.push((format!("{name}_damaged"), child.drawable));
+    }
+}
+
 fn gta4_fragment_parts(
     archive: &rage_rpf::Gta4Archive,
     res: &rage_resource::Resource,
     stem: &str,
 ) -> Result<Assembled> {
     use rage_formats::wdr;
-    let (mut drawables, mut parts) = fragment_parts(wdr::parse_wft(res)?, stem);
+    let fragment = wdr::parse_wft(res)?;
+    let damaged = wdr::parse_wft_damaged(res, &fragment.drawable).unwrap_or_default();
+    let skeleton = fragment.drawable.skeleton.clone().unwrap_or_default();
+    let (mut drawables, mut parts) = fragment_parts(fragment, stem);
+    add_damaged_parts(damaged, &skeleton, &mut drawables, &mut parts);
     // The collision, hidden at first (switch it on under Parts).
     if let Some(at) = wdr::fragment_bound(res)
         && let Ok((collision, stats)) = rage_formats::wbn::parse_bound(res, at)

@@ -30,7 +30,7 @@ undone.
 |---|---|---|---|---|---|---|---|
 | `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, PNG, DDS | – | look: window, `model`; textures: window; meshes: `replace-model` | 22,471 read back the same; 68 refused, 64 not compared (see below) |
 | `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | with `.wft`: 23,085 drawables read back the same; 49 refused, 18 not compared |
-| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body and of its pieces | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdd` |
+| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdd` |
 | `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove | ✅ PNG, DDS | – | window, `textures` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
@@ -74,12 +74,17 @@ several vertices at one place cannot always be told apart.
 
 Refused with a message, because it cannot be written yet:
 
-- models of several rigid pieces that each sit on a bone of their own,
 - more detail levels than the model has,
 - vertex components of an unknown kind.
 
-Not changed: skeletons, collisions (unless given, see below), how a fragment
-breaks, and the "damaged" models of breakable objects.
+Models of several rigid pieces (a scaffold's planks, gulls over a dock) keep
+each piece on its bone: parts are named after the bones, others go to the
+first piece. Pieces that are not given are gone. What a thing looks like once
+damaged is a model of its own, `<bone>_damaged` (in the window under Parts,
+hidden at first).
+
+Not changed: skeletons, collisions (unless given, see below) and how a
+fragment breaks.
 
 ## Replacing a collision
 
@@ -115,10 +120,9 @@ nothing but spheres and capsules.
 
 ## What is missing, in order of value
 
-1. Models of several rigid pieces, and the "damaged" models of fragments.
-2. Animations (`.wad`).
-3. Sounds: a player, then replacing them.
-4. Effect lists (`.wpfl`).
-5. Navigation meshes and path nodes, not read yet.
-6. Scripts (`.sco`): only worth it with an assembler whose output matches the
+1. Animations (`.wad`).
+2. Sounds: a player, then replacing them.
+3. Effect lists (`.wpfl`).
+4. Navigation meshes and path nodes, not read yet.
+5. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.

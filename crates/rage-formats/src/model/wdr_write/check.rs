@@ -2,8 +2,8 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use super::source::{COLOUR, INDICES, LAST_UV, NORMAL, Original, POSITION, TANGENT, UV, originals};
-use super::{Part, bad, drawable_at, replace_parts};
+use super::source::{COLOUR, INDICES, LAST_UV, NORMAL, Original, POSITION, TANGENT, UV};
+use super::{Part, bad, drawable_at, originals_at, replace_parts};
 use crate::ydr_write::{Blend, NewMesh, Place};
 
 /// Where the graphics memory of a resource starts.
@@ -39,10 +39,11 @@ fn own_mesh(o: &Original) -> NewMesh {
     let count = o.positions.len();
     NewMesh {
         shader: o.shader,
-        positions: o.positions.clone(),
-        normals: (0..count).filter_map(|i| o.layout.floats(o.vertex(i), NORMAL)).collect(),
+        positions: o.placed(),
+        normals: o.placed_normals(),
         uvs: (0..count).filter_map(|i| o.layout.floats(o.vertex(i), UV)).collect(),
         indices: o.indices.iter().map(|&i| i.into()).collect(),
+        bones: if o.bones.is_none() { vec![o.site.bone as u16; count] } else { Vec::new() },
         blend: (0..count).filter_map(blend).collect(),
         ..Default::default()
     }
@@ -55,6 +56,7 @@ fn reversed(mut m: NewMesh) -> NewMesh {
     m.normals.reverse();
     m.uvs.reverse();
     m.blend.reverse();
+    m.bones.reverse();
     m.indices.iter_mut().for_each(|i| *i = last - *i);
     m
 }
@@ -66,13 +68,13 @@ fn reversed(mut m: NewMesh) -> NewMesh {
 /// is counted).
 pub fn check_place(template: &Resource, flags: u32, place: Place) -> Result<Checked, ResourceError> {
     let root = drawable_at(template, place)?;
-    let before = originals(template, root)?;
+    let before = originals_at(template, place)?;
     if before.is_empty() {
         return Ok(Checked::default());
     }
     let own = own_meshes(&before);
     let back = written(template, flags, place, &own)?;
-    let after = originals(&back, root)?;
+    let after = originals_at(&back, place)?;
     same_frame(template, &back, root)?;
     if before.len() != after.len() {
         return Err(bad(format!("{} meshes became {}", before.len(), after.len())));
@@ -81,12 +83,13 @@ pub fn check_place(template: &Resource, flags: u32, place: Place) -> Result<Chec
     for (i, (a, b)) in before.iter().zip(&after).enumerate() {
         checked.vertices += a.positions.len();
         let same = a.shader == b.shader && a.indices == b.indices && a.layout == b.layout && a.sphere == b.sphere;
+        let same = same && a.site.number == b.site.number;
         if !same || (0..a.positions.len()).any(|k| !same_vertex(a, k, b, k)) {
             return Err(bad(format!("mesh {i} differs after writing")));
         }
     }
     let turned: Vec<Vec<NewMesh>> = own.into_iter().map(|l| l.into_iter().map(reversed).collect()).collect();
-    let after = originals(&written(template, flags, place, &turned)?, root)?;
+    let after = originals_at(&written(template, flags, place, &turned)?, place)?;
     for (i, (a, b)) in before.iter().zip(&after).enumerate() {
         checked.guessed += compare_turned(a, b).ok_or_else(|| bad(format!("mesh {i} differs in another order")))?;
     }
@@ -105,7 +108,7 @@ fn check_pages(file: &[u8], place: Place) -> Result<(), ResourceError> {
     let (_, flags) = rage_resource::rsc5_header(file).ok_or_else(|| bad("not a resource"))?;
     let pages = rage_resource::rsc5::Pages::graphics(flags);
     let res = Resource::from_rsc5(file)?;
-    for o in originals(&res, drawable_at(&res, place)?)? {
+    for o in originals_at(&res, place)? {
         for (buffer, size) in [(o.vertex_buffer, o.vertices.len()), (o.index_buffer, o.indices.len() * 2)] {
             let at = u64::from(res.u32(buffer + 0x08)?).saturating_sub(GRAPHICS) as usize;
             if !pages.contain(at..at + size) {
@@ -145,7 +148,11 @@ fn moving(o: &Original, i: usize) -> Vec<(u16, u8)> {
 /// vertices with guessed components that differ; `None` when anything else does.
 fn compare_turned(a: &Original, b: &Original) -> Option<usize> {
     let count = a.positions.len();
-    if count != b.positions.len() || a.shader != b.shader || a.indices.len() != b.indices.len() {
+    if count != b.positions.len()
+        || a.site.number != b.site.number
+        || a.shader != b.shader
+        || a.indices.len() != b.indices.len()
+    {
         return None;
     }
     let mut guessed = 0;

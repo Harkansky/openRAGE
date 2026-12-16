@@ -3,6 +3,9 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::bad;
+use super::rigid::Site;
+use crate::math;
+use crate::model::wdr::pieces::Pieces;
 use crate::model::wdr::{pointer_list, ptr};
 
 /// The component types every vertex declaration of the game has (4 bits each).
@@ -88,6 +91,8 @@ pub(super) struct Original {
     pub(super) layout: Layout,
     /// Skinned: the skeleton bones its blend indices stand for.
     pub(super) bones: Option<Vec<u16>>,
+    /// The piece it belongs to (models that are not skinned).
+    pub(super) site: Site,
     /// Its bounding sphere (models that are not skinned).
     pub(super) sphere: Option<[f32; 4]>,
     pub(super) positions: Vec<[f32; 3]>,
@@ -96,7 +101,12 @@ pub(super) struct Original {
 }
 
 impl Original {
-    fn read(res: &Resource, (level, model): (usize, u64), shader: u16, geometry: u64) -> Result<Self, ResourceError> {
+    fn read(
+        res: &Resource,
+        (level, model, site): (usize, u64, Site),
+        shader: u16,
+        geometry: u64,
+    ) -> Result<Self, ResourceError> {
         let vertex_buffer = ptr(res, geometry + 0x0C)?;
         let index_buffer = ptr(res, geometry + 0x1C)?;
         let declaration = ptr(res, vertex_buffer + 0x10)?;
@@ -121,6 +131,7 @@ impl Original {
             declaration,
             bones: read_bones(res, model, geometry, &layout)?,
             layout,
+            site,
             sphere: None,
             positions,
             vertices,
@@ -130,6 +141,23 @@ impl Original {
 
     pub(super) fn vertex(&self, i: usize) -> &[u8] {
         &self.vertices[i * self.layout.stride..][..self.layout.stride]
+    }
+
+    /// The positions in the drawable's space.
+    pub(super) fn placed(&self) -> Vec<[f32; 3]> {
+        match &self.site.place {
+            Some(to) => self.positions.iter().map(|p| math::transform_point(to, *p)).collect(),
+            None => self.positions.clone(),
+        }
+    }
+
+    /// The normals in the drawable's space (none, if the vertices have none).
+    pub(super) fn placed_normals(&self) -> Vec<[f32; 3]> {
+        let normals = (0..self.positions.len()).filter_map(|i| self.layout.floats(self.vertex(i), NORMAL));
+        match &self.site.place {
+            Some(to) => normals.map(|n| math::transform_dir(to, n)).collect(),
+            None => normals.collect(),
+        }
     }
 
     /// The bones and weights of vertex `i`.
@@ -170,22 +198,17 @@ pub(super) fn level_count(res: &Resource, root: u64) -> Result<usize, ResourceEr
 }
 
 /// Every geometry of the drawable at `root`, level after level.
-pub(super) fn originals(res: &Resource, root: u64) -> Result<Vec<Original>, ResourceError> {
+pub(super) fn originals(res: &Resource, root: u64, pieces: &Pieces) -> Result<Vec<Original>, ResourceError> {
     let mut out = Vec::new();
     for level in 0..level_count(res, root)? {
         let models = pointer_list(res, ptr(res, root + 0x40 + level as u64 * 4)?)?;
-        let mut rigid = 0;
-        for model in models {
+        for (nth, model) in models.into_iter().enumerate() {
             if model == 0 {
                 return Err(bad("the model has an empty entry"));
             }
-            rigid += usize::from(res.u8(model + 0x15)? == 0);
-            read_model(res, (level, model), &mut out)?;
-        }
-        if rigid > 1 {
-            return Err(bad(format!(
-                "its meshes are {rigid} pieces, each on a bone of its own; such models cannot be written yet"
-            )));
+            let number = res.u8(model + 0x17)?;
+            let site = Site { number, bone: pieces.bone(number, nth), place: pieces.place(number) };
+            read_model(res, (level, model, site), &mut out)?;
         }
     }
     if out.iter().any(|o| o.bones.is_some() != out[0].bones.is_some()) {
@@ -194,7 +217,11 @@ pub(super) fn originals(res: &Resource, root: u64) -> Result<Vec<Original>, Reso
     Ok(out)
 }
 
-fn read_model(res: &Resource, (level, model): (usize, u64), out: &mut Vec<Original>) -> Result<(), ResourceError> {
+fn read_model(
+    res: &Resource,
+    (level, model, site): (usize, u64, Site),
+    out: &mut Vec<Original>,
+) -> Result<(), ResourceError> {
     let geometries = pointer_list(res, model + 0x04)?;
     let mapping = ptr(res, model + 0x10)?;
     let spheres = ptr(res, model + 0x0C)?;
@@ -202,7 +229,7 @@ fn read_model(res: &Resource, (level, model): (usize, u64), out: &mut Vec<Origin
     let first = u64::from(geometries.len() > 1);
     for (i, &geometry) in geometries.iter().enumerate() {
         let shader = if mapping != 0 { res.u16(mapping + i as u64 * 2)? } else { 0 };
-        let mut o = Original::read(res, (level, model), shader, geometry)?;
+        let mut o = Original::read(res, (level, model, site), shader, geometry)?;
         if spheres != 0 {
             o.sphere = Some(crate::drawable::floats(res, spheres + (first + i as u64) * 16)?);
         }

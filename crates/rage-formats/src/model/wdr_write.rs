@@ -13,7 +13,7 @@
 //! * drawable: `0x10` centre, `0x20`/`0x30` box (`w` kept), `0x40..0x50`
 //!   detail levels, `0x60..0x70` render masks (one bit per shader bucket in
 //!   use), `0x70` radius around the centre;
-//! * model (0x1C): `0x04` geometries (pointer, count, capacity), `0x0C`
+//! * model (0x1C): `0x17` the bone of a rigid piece ([`rigid`]), `0x04` geometries (pointer, count, capacity), `0x0C`
 //!   bounding spheres (one per geometry, after one around all of them when
 //!   there are several; none when skinned), `0x10` shader index per geometry,
 //!   `0x1A` number of geometries;
@@ -40,13 +40,15 @@ use rage_resource::{Resource, ResourceError};
 
 use crate::drawable::{Drawable, Skeleton};
 use crate::math::{self, Mat4};
-use crate::model::wdr::{TYPE_FRAGMENT, pointer_list, ptr, read_drawable, valid};
+use crate::model::wdr::pieces::{Pieces, is_skinned};
+use crate::model::wdr::{TYPE_FRAGMENT, pointer_list, ptr, read_drawable_on, read_skeleton, valid};
 use crate::texture::Texture;
 use crate::ydr_write::{ChildModel, MAX_VERTICES, NewMaterial, NewMesh, Place, ShaderInfo, bounds};
 use crate::ytd_write::Edit;
 
 mod check;
 mod nearest;
+mod rigid;
 mod shaders;
 mod source;
 mod vertices;
@@ -112,7 +114,7 @@ fn drawable_at(res: &Resource, place: Place) -> Result<u64, ResourceError> {
         }
         Place::Main => Ok(Resource::ROOT),
         Place::Child(i) => {
-            children(res)?.get(i).map(|(d, _)| *d).ok_or_else(|| bad(format!("the fragment has no child model {i}")))
+            children(res)?.get(i).map(|c| c.drawable).ok_or_else(|| bad(format!("the fragment has no child model {i}")))
         }
         Place::Entry(i) => {
             entries(res)?.get(i).map(|(_, d)| *d).ok_or_else(|| bad(format!("the dictionary has no drawable {i}")))
@@ -130,21 +132,55 @@ fn entries(res: &Resource) -> Result<Vec<(u32, u64)>, ResourceError> {
     (0..).zip(drawables).map(|(i, d)| Ok((res.u32(hashes + i * 4)?, d))).collect()
 }
 
-/// (drawable, skeleton index of its bone) of every child of a `.wft` with meshes.
-fn children(res: &Resource) -> Result<Vec<(u64, u16)>, ResourceError> {
+/// A drawable of a fragment's child.
+struct Child {
+    drawable: u64,
+    /// The child's bone.
+    bone: u16,
+    /// Shown once the child is damaged.
+    damaged: bool,
+}
+
+/// The drawables with meshes of a `.wft`'s children: what they look like
+/// whole, then what those few look like that have a model for being damaged.
+fn children(res: &Resource) -> Result<Vec<Child>, ResourceError> {
     let list = ptr(res, Resource::ROOT + 0xD4)?;
     if res.version != TYPE_FRAGMENT || !valid(res, list) {
         return Ok(Vec::new());
     }
-    let mut out: Vec<(u64, u16)> = Vec::new();
-    for i in 0..u64::from(res.u8(Resource::ROOT + 0x1F3)?) {
-        let child = ptr(res, list + i * 4)?;
-        let drawable = if valid(res, child) { ptr(res, child + 0x90)? } else { 0 };
-        if valid(res, drawable) && level_count(res, drawable)? > 0 && !out.iter().any(|(d, _)| *d == drawable) {
-            out.push((drawable, res.u16(child + 0x0E)?));
+    let mut out: Vec<Child> = Vec::new();
+    for (field, damaged) in [(0x90, false), (0x94, true)] {
+        for i in 0..u64::from(res.u8(Resource::ROOT + 0x1F3)?) {
+            let child = ptr(res, list + i * 4)?;
+            let drawable = if valid(res, child) { ptr(res, child + field)? } else { 0 };
+            let new = valid(res, drawable) && !out.iter().any(|c| c.drawable == drawable);
+            if new && level_count(res, drawable)? > 0 {
+                out.push(Child { drawable, bone: res.u16(child + 0x0E)?, damaged });
+            }
         }
     }
     Ok(out)
+}
+
+/// How the rigid pieces of the drawable at `place` are placed.
+fn pieces_at(res: &Resource, place: Place) -> Result<Pieces, ResourceError> {
+    let root = drawable_at(res, place)?;
+    let owner = group_owner(res, place).unwrap_or(root);
+    let child = match place {
+        Place::Child(i) => children(res)?.get(i).map(|c| usize::from(c.bone)),
+        _ => None,
+    };
+    let named = !is_skinned(res, owner)?;
+    let skeleton = [root, owner].into_iter().find_map(|d| {
+        let at = ptr(res, d + 0x0C).ok().filter(|&at| valid(res, at))?;
+        read_skeleton(res, at).ok()
+    });
+    Ok(Pieces::new(skeleton.as_ref(), child, named))
+}
+
+/// Every geometry of the drawable at `place`.
+fn originals_at(res: &Resource, place: Place) -> Result<Vec<Original>, ResourceError> {
+    originals(res, drawable_at(res, place)?, &pieces_at(res, place)?)
 }
 
 /// The drawable whose shaders the meshes at `place` use: a fragment child's is the main one.
@@ -158,28 +194,48 @@ pub fn entry_hashes(template: &Resource) -> Result<Vec<u32>, ResourceError> {
 }
 
 fn main_skeleton(res: &Resource) -> Option<Skeleton> {
-    read_drawable(res, drawable_at(res, Place::Main).ok()?).ok()?.skeleton
+    let at = ptr(res, drawable_at(res, Place::Main).ok()? + 0x0C).ok()?;
+    if valid(res, at) { read_skeleton(res, at).ok() } else { None }
 }
 
 /// The pieces of a fragment with a model of their own ([`Place::Child`]): a
-/// vehicle's doors, its wheel. Empty for other models.
+/// vehicle's doors, its wheel. Then those with a model for being damaged, as
+/// `<bone>_damaged`. Empty for other models.
 pub fn child_models(template: &Resource) -> Vec<ChildModel> {
     let Ok(children) = children(template) else { return Vec::new() };
     let skeleton = main_skeleton(template).unwrap_or_default();
     let world = skeleton.world_transforms();
-    children
-        .into_iter()
-        .enumerate()
-        .map(|(i, (_, bone))| ChildModel {
-            bone: skeleton.bones.get(bone as usize).map_or_else(|| format!("part_{i}"), |b| b.name.clone()),
-            transform: world.get(bone as usize).copied().unwrap_or(math::IDENTITY),
-        })
-        .collect()
+    let mut out: Vec<ChildModel> = Vec::new();
+    for (i, c) in children.into_iter().enumerate() {
+        let bone = usize::from(c.bone);
+        let name = skeleton.bones.get(bone).map_or_else(|| format!("part_{i}"), |b| b.name.clone());
+        let name = if c.damaged { format!("{name}_damaged") } else { name };
+        let before = out.iter().filter(|o| o.bone.split('#').next() == Some(&name)).count();
+        out.push(ChildModel {
+            bone: if before > 0 { format!("{name}#{}", before + 1) } else { name },
+            transform: world.get(bone).copied().unwrap_or(math::IDENTITY),
+        });
+    }
+    out
+}
+
+/// The bones (index into the skeleton, name) the rigid pieces of the model at
+/// `place` sit on, when there are several: [`NewMesh::bones`] says which one a
+/// triangle belongs to.
+pub fn rigid_pieces_at(template: &Resource, place: Place) -> Result<Vec<(u16, String)>, ResourceError> {
+    let all = originals_at(template, place)?;
+    let sites = rigid::sites(&all, 0);
+    if sites.len() < 2 || all[0].bones.is_some() {
+        return Ok(Vec::new());
+    }
+    let own = read_at(template, place)?.skeleton.or_else(|| main_skeleton(template)).unwrap_or_default();
+    let name = |bone: usize| own.bones.get(bone).map_or_else(|| format!("piece_{bone}"), |b| b.name.clone());
+    Ok(sites.iter().map(|s| (s.bone as u16, name(s.bone))).collect())
 }
 
 /// The shader indices meshes at `place` can use: those the template's meshes there use.
 pub fn usable_shaders_at(template: &Resource, place: Place) -> Result<Vec<u16>, ResourceError> {
-    let mut out: Vec<u16> = originals(template, drawable_at(template, place)?)?.iter().map(|o| o.shader).collect();
+    let mut out: Vec<u16> = originals_at(template, place)?.iter().map(|o| o.shader).collect();
     out.sort_unstable();
     out.dedup();
     Ok(out)
@@ -207,13 +263,18 @@ pub fn levels_at(template: &Resource, place: Place) -> Result<usize, ResourceErr
 
 /// Whether the meshes at `place` are skinned ([`NewMesh::bones`], [`NewMesh::blend`]).
 pub fn is_skinned_at(template: &Resource, place: Place) -> Result<bool, ResourceError> {
-    Ok(originals(template, drawable_at(template, place)?)?.iter().any(|o| o.bones.is_some()))
+    Ok(originals_at(template, place)?.iter().any(|o| o.bones.is_some()))
 }
 
 /// Reads the drawable at `place` (a fragment child's meshes in the space of
 /// its bone, without shaders of its own).
 pub fn read_at(res: &Resource, place: Place) -> Result<Drawable, ResourceError> {
-    read_drawable(res, drawable_at(res, place)?)
+    let named = !is_skinned(res, group_owner(res, place).or_else(|_| drawable_at(res, place))?)?;
+    let child = match place {
+        Place::Child(i) => children(res)?.get(i).map(|c| usize::from(c.bone)),
+        _ => None,
+    };
+    read_drawable_on(res, drawable_at(res, place)?, child, named)
 }
 
 /// `template` (its RSC5 header has `flags`) with new meshes at the places of
@@ -390,29 +451,51 @@ fn write_part(
     inside: bool,
 ) -> Result<(), ResourceError> {
     let root = drawable_at(template, part.place)?;
-    let all = originals(template, root)?;
+    let all = originals_at(template, part.place)?;
+    let mut closest: Vec<Vec<[f32; 3]>> = Vec::new();
     for level in 0..level_count(template, root)? {
         let meshes = part.lods[level.min(part.lods.len() - 1)];
-        let mut written = Vec::new();
+        let mut models: Vec<(u8, Vec<Geometry>)> = Vec::new();
         let mut mask = 0;
-        for m in meshes {
+        for (i, m) in meshes.iter().enumerate() {
             let used = used_shader(e, template, (part, m.shader), group, inside)?;
             mask |= 1u32.checked_shl(used.bucket.into()).unwrap_or(0);
-            // Those of the same level first: their vertices are the closest.
-            let mut sources: Vec<&Original> = all.iter().filter(|o| o.shader == used.source).collect();
-            sources.sort_by_key(|o| o.level != level);
-            for piece in pieces(m, &sources)? {
-                written.push((write_geometry(e, template, sources[0], &piece)?, used.index, piece));
+            let split = rigid::split(m, &all, level).map_err(|e| bad(format!("level {level}, mesh {i} {e}")))?;
+            for (site, m) in split {
+                // Those of the same piece and level first: their vertices are the closest.
+                let mut sources: Vec<&Original> = all.iter().filter(|o| o.shader == used.source).collect();
+                if sources.iter().any(|o| o.site.bone == site.bone) {
+                    sources.retain(|o| o.site.bone == site.bone);
+                }
+                sources.sort_by_key(|o| o.level != level);
+                let model = match models.iter().position(|(number, _)| *number == site.number) {
+                    Some(k) => k,
+                    None => {
+                        models.push((site.number, Vec::new()));
+                        models.len() - 1
+                    }
+                };
+                for piece in pieces(&m, &sources)? {
+                    let geometry = write_geometry(e, template, sources[0], &piece)?;
+                    models[model].1.push((geometry, used.index, piece));
+                }
+                if level == 0 {
+                    closest.push(m.positions);
+                }
             }
         }
-        let first = all.iter().find(|o| o.level == level).map_or(all[0].model, |o| o.model);
-        let model = write_model(e, template, first, &written)?;
-        point_level(e, root, level, model)?;
+        let mut blocks = Vec::new();
+        for (number, written) in &models {
+            let source = all.iter().min_by_key(|o| (o.site.number != *number, o.level != level));
+            let source = source.map_or(all[0].model, |o| o.model);
+            blocks.push(write_model(e, template, (source, *number), written)?);
+        }
+        point_level(e, root, level, &blocks)?;
         let old = template.u32(root + 0x60 + level as u64 * 4)?;
         let kept = if old == NO_LEVEL { 0 } else { old & !BUCKETS };
         put_u32(e.resource.bytes_mut(root + 0x60 + level as u64 * 4, 4)?, 0, kept | mask);
     }
-    write_bounds(e, template, root, &all, part.lods[0])?;
+    write_bounds(e, template, root, &all, &closest)?;
     if template.version == TYPE_FRAGMENT {
         let transform = match part.place {
             Place::Child(i) => child_models(template).get(i).map_or(math::IDENTITY, |c| c.transform),
@@ -422,6 +505,9 @@ fn write_part(
     }
     Ok(())
 }
+
+/// A written geometry, the index of its shader, and what is in it.
+type Geometry = (Block, u16, Piece);
 
 /// A geometry with its buffers, copied from `source`.
 fn write_geometry(
@@ -461,18 +547,20 @@ fn write_geometry(
     Ok(geometry)
 }
 
-/// The model of one detail level, copied from `source`, with (geometry, shader index, its data).
+/// A model of one detail level, copied from `source`, on bone `number` of
+/// the geometries `written`.
 fn write_model(
     e: &mut Rsc5Editor,
     template: &Resource,
-    source: u64,
-    written: &[(Block, u16, Piece)],
+    (source, number): (u64, u8),
+    written: &[Geometry],
 ) -> Result<Block, ResourceError> {
     let count = u16::try_from(written.len()).map_err(|_| bad("too many meshes"))?;
     let mut model = template.bytes(source, MODEL_SIZE)?.to_vec();
     put_u16(&mut model, 0x08, count);
     put_u16(&mut model, 0x0A, count);
     put_u16(&mut model, 0x1A, count);
+    model[0x17] = number;
     let has_spheres = ptr(template, source + 0x0C)? != 0;
     let model = e.add_system(model);
 
@@ -495,13 +583,16 @@ fn write_model(
     Ok(model)
 }
 
-/// Makes `model` the only one of detail level `level`.
-fn point_level(e: &mut Rsc5Editor, root: u64, level: usize, model: Block) -> Result<(), ResourceError> {
-    let list = e.add_system(vec![0; 4]);
-    e.point(At::In(list, 0), model);
+/// Makes `models` those of detail level `level`.
+fn point_level(e: &mut Rsc5Editor, root: u64, level: usize, models: &[Block]) -> Result<(), ResourceError> {
+    let count = u16::try_from(models.len()).map_err(|_| bad("too many pieces"))?;
+    let list = e.add_system(vec![0; models.len() * 4]);
+    for (i, model) in models.iter().enumerate() {
+        e.point(At::In(list, i * 4), *model);
+    }
     let mut header = vec![0; 8];
-    put_u16(&mut header, 4, 1);
-    put_u16(&mut header, 6, 1);
+    put_u16(&mut header, 4, count);
+    put_u16(&mut header, 6, count);
     let header = e.add_system(header);
     e.point(At::In(header, 0), list);
     e.point(At::Kept(root + 0x40 + level as u64 * 4), header);
@@ -530,7 +621,8 @@ fn put_floats(e: &mut Rsc5Editor, at: u64, values: &[f32]) -> Result<(), Resourc
     Ok(())
 }
 
-/// The box, centre and radius of a drawable. Meshes with the same box as the
+/// The box, centre and radius of a drawable: around the vertices as they are
+/// stored, rigid pieces in their own space (as the game has it). Meshes with the same box as the
 /// old ones keep them; where the old box was larger than its meshes (room for
 /// animations), the new one is by as much.
 fn write_bounds(
@@ -538,10 +630,10 @@ fn write_bounds(
     template: &Resource,
     root: u64,
     originals: &[Original],
-    meshes: &[NewMesh],
+    meshes: &[Vec<[f32; 3]>],
 ) -> Result<(), ResourceError> {
     let old_points = || originals.iter().filter(|o| o.level == 0).flat_map(|o| &o.positions);
-    let new_points = || meshes.iter().flat_map(|m| &m.positions);
+    let new_points = || meshes.iter().flatten();
     let (old, new) = (bounds(old_points()), bounds(new_points()));
     if old == new {
         return Ok(());

@@ -65,8 +65,8 @@ pub(crate) fn cmd_verify_gta4_models_rebuild(game_dir: &Path, within: &str) -> R
     let (t, errors) = check_gta4_entries(&starts, open_errors, not_dir, check);
     print_failures(&errors, 50);
     outln!(
-        "{} model files: {} drawables with {} meshes ({} vertices) written and read back the same, {} refused \
-         (pieces on bones of their own), {} not compared (the game's values are not numbers), {} errors ({:.1}s)",
+        "{} model files: {} drawables with {} meshes ({} vertices) written and read back the same, {} refused, \
+         {} not compared (the game's values are not numbers), {} errors ({:.1}s)",
         t.files,
         t.drawables,
         t.checked.meshes,

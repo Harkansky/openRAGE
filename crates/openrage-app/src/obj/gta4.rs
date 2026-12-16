@@ -41,6 +41,10 @@ pub struct Imported {
 fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Target> {
     let t = Target::new(place, names, w::usable_shaders_at(template, place)?)
         .with_shader_info(w::shader_infos_at(template, place)?);
+    let pieces = w::rigid_pieces_at(template, place)?;
+    if !pieces.is_empty() {
+        return Ok(t.with_bones(bones_of_pieces(&pieces)));
+    }
     if place != Place::Main || !w::is_skinned_at(template, place)? {
         return Ok(t);
     }
@@ -51,6 +55,20 @@ fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Targe
     }
     let own = bones_with_own_models(template, &names);
     Ok(t.with_bones(Bones::new(names).with_own_models(own)))
+}
+
+/// The bones of a model's rigid pieces: parts go to the one they are named
+/// after, the others to the first.
+fn bones_of_pieces(pieces: &[(u16, String)]) -> Bones {
+    // Bones without a piece get a name no part has.
+    let last = pieces.iter().map(|(b, _)| usize::from(*b)).max().unwrap_or(0);
+    let mut names = vec!["\0".to_owned(); last + 1];
+    for (bone, name) in pieces {
+        names[usize::from(*bone)].clone_from(name);
+    }
+    let mut bones = Bones::new(names);
+    bones.body = pieces[0].0;
+    bones
 }
 
 /// The bones whose meshes the fragment's pieces have: the body must not draw
@@ -113,9 +131,15 @@ pub fn targets_of(template: &Resource, vpath: &str, drawable: Option<&str>) -> R
         bail!("--drawable is for drawable dictionaries (.wdd)");
     }
     let mut targets = vec![target(template, Place::Main, Vec::new())?];
-    for (i, child) in w::child_models(template).into_iter().enumerate() {
-        // Pieces the writer cannot fill keep their models.
-        if let Ok(t) = target(template, Place::Child(i), vec![child.bone]) {
+    let children = w::child_models(template);
+    let all: Vec<String> = children.iter().map(|c| c.bone.clone()).collect();
+    for (i, child) in children.into_iter().enumerate() {
+        // The child's own name, and those of further pieces in its model.
+        let mut names = vec![child.bone];
+        let pieces = w::rigid_pieces_at(template, Place::Child(i)).unwrap_or_default();
+        names.extend(pieces.into_iter().map(|(_, n)| n).filter(|n| !all.contains(n)));
+        // Children the writer cannot fill keep their models.
+        if let Ok(t) = target(template, Place::Child(i), names) {
             targets.push(t.in_bone_space(&child.transform));
         }
     }

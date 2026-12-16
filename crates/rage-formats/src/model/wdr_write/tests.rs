@@ -344,7 +344,7 @@ fn a_fragment_names_its_textures_and_keeps_its_levels() {
     assert_eq!(fragment.drawable.meshes[0].bone_indices[0][2], 1);
 
     // Each of the three levels has buffers of its own.
-    let all = originals(&back, drawable_at(&back, Place::Main).unwrap()).unwrap();
+    let all = originals_at(&back, Place::Main).unwrap();
     assert_eq!(all.iter().map(|o| o.level).collect::<Vec<_>>(), [0, 1, 2]);
     assert!(all.iter().all(|o| o.positions == body[0].positions));
     assert!(all[0].vertex_buffer != all[1].vertex_buffer && all[0].declaration != all[1].declaration);
@@ -381,7 +381,7 @@ fn a_mesh_with_many_bones_is_split() {
         mesh.indices.extend((0..3).map(|k| u32::from(i) * 3 + k));
     }
     let back = write_one(&template, Place::Main, std::slice::from_ref(&mesh));
-    let all = originals(&back, drawable_at(&back, Place::Main).unwrap()).unwrap();
+    let all = originals_at(&back, Place::Main).unwrap();
     let pieces: Vec<&Original> = all.iter().filter(|o| o.level == 0).collect();
     assert_eq!(pieces.iter().map(|o| o.bones.as_ref().unwrap().len()).collect::<Vec<_>>(), [48, 48, 4]);
     let d = read_at(&back, Place::Main).unwrap();
@@ -412,20 +412,9 @@ fn what_cannot_be_written_is_refused() {
 
     // Vertex components of a kind the game's files do not have.
     let mut odd = template.clone();
-    let declaration = originals(&odd.0, ROOT).unwrap()[0].declaration;
+    let declaration = originals_at(&odd.0, Place::Main).unwrap()[0].declaration;
     put_u32(odd.0.bytes_mut(declaration + 8, 4).unwrap(), 0, 0x5599_6993);
     assert!(refused(&odd, part(&[&mesh])).contains("unknown kind"));
-
-    // Several pieces, each on a bone of its own.
-    let mut pieces = template.clone();
-    let header = ptr(&pieces.0, ROOT + 0x40).unwrap();
-    let model = ptr(&pieces.0, ptr(&pieces.0, header).unwrap()).unwrap();
-    let spare = ROOT + 0x300;
-    put_u32(pieces.0.bytes_mut(spare, 4).unwrap(), 0, model as u32);
-    put_u32(pieces.0.bytes_mut(spare + 4, 4).unwrap(), 0, model as u32);
-    put_u32(pieces.0.bytes_mut(header, 4).unwrap(), 0, spare as u32);
-    put_u16(pieces.0.bytes_mut(header + 4, 2).unwrap(), 0, 2);
-    assert!(refused(&pieces, part(&[&mesh])).contains("cannot be written yet"));
 }
 
 #[test]
@@ -441,4 +430,92 @@ fn shaders_and_places_are_listed() {
     assert!(is_skinned_at(&res, Place::Main).unwrap());
     assert!(!is_skinned_at(&res, Place::Child(0)).unwrap());
     assert_eq!(child_models(&res)[0].transform[12], 10.0);
+}
+
+/// A scaffold: planks on bones 1 and 2, the first 10 m along x, the second 20 m.
+fn with_pieces() -> (Resource, u32) {
+    let mut m = Maker::new(TYPE_DRAWABLE);
+    m.skeleton(ROOT, &["scaffold", "plank_a", "plank_b"].map(String::from));
+    m.group(ROOT);
+    m.drawable(ROOT, 1, None);
+    let header = m.add(8, &[]);
+    let pieces: Vec<Block> = (1..3)
+        .map(|bone| {
+            let model = m.model(None);
+            m.0.set_u32(model, 0x14, bone << 24);
+            model
+        })
+        .collect();
+    m.list(At::In(header, 0), &pieces);
+    m.0.point(At::Kept(ROOT + 0x40), header);
+    m.build()
+}
+
+#[test]
+fn rigid_pieces_are_read_and_written_on_their_bones() {
+    let (res, flags) = with_pieces();
+    let checked = check_place(&res, flags, Place::Main).unwrap();
+    assert_eq!((checked.meshes, checked.guessed), (4, 0));
+    let names: Vec<(u16, String)> = rigid_pieces_at(&res, Place::Main).unwrap();
+    assert_eq!(names, [(1, "plank_a".to_owned()), (2, "plank_b".to_owned())]);
+    let d = read_at(&res, Place::Main).unwrap();
+    assert_eq!(d.meshes.iter().map(|m| m.positions[0][0]).collect::<Vec<_>>(), [10.0; 4]);
+    assert_eq!((d.meshes[0].bone_indices[0][0], d.meshes[2].bone_indices[0][0]), (1, 2));
+
+    // One mesh over both planks: each gets its triangle, in its own space.
+    let (one, two) = (triangle(0), triangle(0));
+    let mesh = NewMesh {
+        positions: one.positions.iter().chain(&two.positions).map(|p| [p[0] + 10.0, p[1], p[2]]).collect(),
+        uvs: [one.uvs, two.uvs].concat(),
+        indices: (0..6).collect(),
+        bones: vec![2, 2, 2, 1, 1, 1],
+        ..Default::default()
+    };
+    let back = write_one(&(res.clone(), flags), Place::Main, std::slice::from_ref(&mesh));
+    let all = originals_at(&back, Place::Main).unwrap();
+    assert_eq!(all.iter().map(|o| o.site.number).collect::<Vec<_>>(), [2, 1]);
+    assert!(all.iter().all(|o| o.positions == triangle(0).positions), "in the bone's space");
+    let d = read_at(&back, Place::Main).unwrap();
+    assert_eq!(d.meshes.iter().map(|m| m.positions.clone()).collect::<Vec<_>>().concat(), mesh.positions);
+    assert_eq!(d.bounds_max, [4.0, 6.0, 2.0], "the box is around the pieces as they are stored");
+
+    let elsewhere = [NewMesh { bones: vec![0; 3], ..triangle(0) }];
+    let part = Part { place: Place::Main, lods: &[&elsewhere], materials: None };
+    assert!(refused(&(res, flags), part).contains("no piece"));
+}
+
+#[test]
+fn damaged_models_are_written_like_the_others() {
+    let mut m = Maker::new(TYPE_FRAGMENT);
+    m.word(ROOT + 0xB4, FIRST as u32);
+    m.word(ROOT + 0x1C, 1.5f32.to_bits());
+    let child = m.add(0xA0, &[(0x90, SECOND as u32), (0x94, (ROOT + 0x380) as u32)]);
+    m.list(At::Kept(ROOT + 0xD4), &[child]);
+    m.word(ROOT + 0x1F0, 1 << 24 | 1 << 16);
+    m.skeleton(FIRST, &["can", "can_dam"].map(String::from));
+    m.group(FIRST);
+    m.drawable(SECOND, 1, None);
+    m.drawable(ROOT + 0x380, 1, None);
+    let template = m.build();
+    let names: Vec<String> = child_models(&template.0).into_iter().map(|c| c.bone).collect();
+    assert_eq!(names, ["can", "can_damaged"]);
+    check_place(&template.0, template.1, Place::Child(1)).unwrap();
+    let back = write_one(&template, Place::Child(1), &[triangle(1)]);
+    let main = crate::wdr::parse_wft(&back).unwrap();
+    assert_eq!(main.children[0].drawable.triangle_count(), 4, "the whole one stays");
+    let damaged = crate::wdr::parse_wft_damaged(&back, &main.drawable).unwrap();
+    assert_eq!(damaged[0].drawable.meshes[0].positions, triangle(1).positions);
+}
+
+#[test]
+fn a_wheel_keeps_its_number_and_its_space() {
+    let (mut res, flags) = wft(3);
+    let header = ptr(&res, SECOND + 0x40).unwrap();
+    let first = ptr(&res, ptr(&res, header).unwrap()).unwrap();
+    res.bytes_mut(first + 0x17, 1).unwrap()[0] = 1;
+    // A vehicle's numbers are no bones: the wheel is in the space of its own.
+    assert_eq!(read_at(&res, Place::Child(0)).unwrap().meshes[0].positions[0], [0.0; 3]);
+    let back = write_one(&(res, flags), Place::Child(0), &[triangle(0)]);
+    let all = originals_at(&back, Place::Child(0)).unwrap();
+    assert_eq!((all[0].site.number, all[0].positions[1]), (1, [4.0, 0.0, 0.0]));
 }
