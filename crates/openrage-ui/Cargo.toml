@@ -11,7 +11,7 @@ license.workspace = true
 [features]
 # The windows are read from the `.slint` files when the program starts instead
 # of being compiled in: a change to them takes seconds, not minutes. For
-# development (`cargo live`) and for CI's coverage run, never for a release.
+# development (`cargo live`), never for a release.
 live = ["slint/live-preview"]
 
 [dependencies]
