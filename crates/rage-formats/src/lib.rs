@@ -26,7 +26,7 @@ pub use anim::{clip, clip6, expression, motion6, wad};
 pub use audio::{awc, ivaud, oac, wav};
 pub use collision::{bn6, wbn, ybn, ybn_write};
 pub use meta::{names, psin, pso, rbf, xml};
-pub use model::{drawable, drawable6, geometry, gltf, model_textures, shaders, wdr, ydr_write};
+pub use model::{drawable, drawable6, geometry, gltf, model_textures, shaders, wdr, wdr_write, ydr_write};
 pub use script::{sco, script6, ysc};
 pub use text::{gxt, gxt2, ldb};
 pub use texture::{alias, bcpack, dds, td6, ttpf, wtd_write, ytd, ytd_write};

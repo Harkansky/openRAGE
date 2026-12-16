@@ -28,6 +28,10 @@ use crate::texture::Texture;
 use crate::ytd::{Layout, TextureDictionary};
 use crate::ytd_write::{Edit, EditResult, check_pixel_data, find_texture, name_hash, overwrite_pixels};
 
+mod embed;
+
+pub use embed::add_embedded;
+
 fn bad(msg: impl Into<String>) -> ResourceError {
     ResourceError::Format(msg.into())
 }

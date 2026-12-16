@@ -279,6 +279,9 @@ fn run() -> Result<()> {
             }
             cmd_verify(&game_dir, &path, keys)
         }
+        Command::Verify { path, models: true, rebuild: true, .. } if gta4 => {
+            cmd_verify_gta4_models_rebuild(&game_dir, &path)
+        }
         Command::Verify { path, models: true, .. } if gta4 => cmd_verify_gta4_models(&game_dir, &path),
         Command::Verify { path, models: true, openformats: true, .. } => cmd_verify_openformats(&game_dir, &path, keys),
         Command::Verify { path, models: true, rebuild: true, .. } => cmd_verify_model_writer(&game_dir, &path, keys),

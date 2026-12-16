@@ -15,6 +15,7 @@ use rage_formats::ydr_write::{Blend, MAX_VERTICES, NewMaterial, NewMesh, Place, 
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
+pub mod gta4;
 mod place;
 
 /// Triangles of one material.

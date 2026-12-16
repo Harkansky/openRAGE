@@ -183,7 +183,8 @@ pub struct Rsc5Editor {
     keep_graphics: bool,
     system: Vec<Vec<u8>>,
     graphics: Vec<Vec<u8>>,
-    pointers: Vec<(At, Block)>,
+    /// Where, the block pointed at, bytes into it.
+    pointers: Vec<(At, Block, usize)>,
 }
 
 /// Structures, names and lists: the game's are 16-byte aligned.
@@ -228,9 +229,20 @@ impl Rsc5Editor {
         Block { graphics: true, index: self.graphics.len() - 1 }
     }
 
+    /// Stores `value` in an added system block.
+    pub fn set_u32(&mut self, block: Block, offset: usize, value: u32) {
+        debug_assert!(!block.graphics);
+        self.system[block.index][offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
     /// Stores the address of `to` at `at` (when the file is written).
     pub fn point(&mut self, at: At, to: Block) {
-        self.pointers.push((at, to));
+        self.point_into(at, to, 0);
+    }
+
+    /// Like [`Self::point`], to the byte `offset` of `to`.
+    pub fn point_into(&mut self, at: At, to: Block, offset: usize) {
+        self.pointers.push((at, to, offset));
     }
 
     /// The RSC5 file.
@@ -245,12 +257,12 @@ impl Rsc5Editor {
         let mut graphics = if self.keep_graphics { std::mem::take(&mut self.resource.graphics) } else { Vec::new() };
         fill(&mut graphics, gfx_pages, &self.graphics, &gfx_at);
         fill(&mut self.resource.system, sys_pages, &self.system, &sys_at);
-        for &(at, to) in &self.pointers {
+        for &(at, to, into) in &self.pointers {
             let at = match at {
                 At::Kept(a) => a,
                 At::In(b, offset) => address(b) + offset as u64,
             };
-            self.resource.bytes_mut(at, 4)?.copy_from_slice(&(address(to) as u32).to_le_bytes());
+            self.resource.bytes_mut(at, 4)?.copy_from_slice(&(address(to) as u32 + into as u32).to_le_bytes());
         }
         write_rsc5(self.kind, flags(sys_pages, gfx_pages, self.flags), &self.resource.system, &graphics)
     }

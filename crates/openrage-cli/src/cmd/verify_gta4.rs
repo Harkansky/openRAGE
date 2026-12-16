@@ -5,10 +5,12 @@ use rage_rpf::{Gta4Archive, Gta4EntryId};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 mod cutscene;
+mod models;
 mod text;
 mod textures;
 
 pub(crate) use cutscene::*;
+pub(crate) use models::*;
 pub(crate) use text::*;
 pub(crate) use textures::*;
 

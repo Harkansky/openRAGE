@@ -2,6 +2,8 @@
 
 use crate::*;
 
+mod gta4_model;
+
 pub(crate) fn cmd_repack(
     game_dir: &Path,
     archive: &str,
@@ -231,8 +233,10 @@ pub(crate) fn cmd_replace_model(
     o: ReplaceOptions,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let Node::ArchiveFile(rpf, id) = rage_mods::resolve(game_dir, vpath, keys.clone())?.0 else {
-        bail!("{vpath} is not a file inside an archive")
+    let (rpf, id) = match rage_mods::resolve(game_dir, vpath, keys.clone())?.0 {
+        Node::ArchiveFile(rpf, id) => (rpf, id),
+        Node::Gta4File(a, id) => return gta4_model::replace(game_dir, vpath, &a.read(id)?, obj, &o),
+        _ => bail!("{vpath} is not a file inside an archive"),
     };
     let lower = vpath.to_ascii_lowercase();
     if lower.ends_with(".ybn") {
@@ -351,19 +355,19 @@ fn material_texture(
 /// Reports what the import did; returns the written model read back.
 fn report_import(imported: &openrage_app::obj::Imported) -> Result<rage_resource::Resource> {
     let several = imported.targets.len() > 1;
-    print_imported(imported, several);
+    print_imported(&imported.targets, &imported.unplaced, several);
     let back = rage_resource::Resource::from_rsc7(&imported.file)?;
     print_closest_levels(&back, &imported.targets, several)?;
     outln!("{} detail level(s), {}", imported.levels, human(imported.file.len() as u64));
     Ok(back)
 }
 
-fn print_imported(imported: &openrage_app::obj::Imported, several: bool) {
-    for t in &imported.targets {
+fn print_imported(targets: &[openrage_app::obj::Target], unplaced: &[String], several: bool) {
+    for t in targets {
         print_target(t, several);
     }
-    if !imported.unplaced.is_empty() {
-        outln!("left out (named after no drawable; --drawable picks one for them): {}", imported.unplaced.join(", "));
+    if !unplaced.is_empty() {
+        outln!("left out (named after no drawable; --drawable picks one for them): {}", unplaced.join(", "));
     }
 }
 

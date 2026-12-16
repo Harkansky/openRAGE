@@ -111,7 +111,7 @@ pub(crate) enum Command {
         cutscenes: bool,
         /// With --textures: also rebuild every dictionary and check that it reads back identically.
         /// With --models: write every GTA V Enhanced drawable (.ydr, .yft, .ydd) anew with its own
-        /// meshes and check that it reads back identically.
+        /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
         /// With --collisions: write every GTA V Enhanced collision (.ybn, and those of .ydr) anew
         /// from its own triangles and check that it reads back the same.
         /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
@@ -335,6 +335,11 @@ pub(crate) enum Command {
     /// named after a drawable (`uppr_000_u`) replace it. Models blended between bones take the
     /// weights of the original's nearest vertex. A collision file (.ybn) gets the OBJ as its
     /// collision.
+    ///
+    /// GTA IV: the same for drawables (.wdr), fragments (.wft) and drawable dictionaries (.wdd).
+    /// What an OBJ has no place for (vertex colours, bone weights) comes from the original's
+    /// nearest vertex. New textures go into a .wdr itself; those of a .wft or .wdd into the
+    /// texture dictionary (.wtd) the model uses. Not tried in the running game yet.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
