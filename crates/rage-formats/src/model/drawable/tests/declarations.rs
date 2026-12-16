@@ -27,6 +27,7 @@ fn base_texture_by_parameter() {
         name_hash: 0,
         textures: samplers.iter().map(|(_, n)| n.to_string()).collect(),
         samplers: samplers.iter().map(|(h, n)| (*h, n.to_string())).collect(),
+        ..Default::default()
     };
     // The livery in DiffuseTex2 is not the base colour.
     let paint = s(&[
@@ -81,6 +82,7 @@ fn shader(samplers: &[(&str, &str)]) -> Shader {
         name_hash: 0,
         textures: samplers.iter().map(|(_, n)| n.to_string()).collect(),
         samplers: samplers.iter().map(|(p, n)| (hash(p), n.to_string())).collect(),
+        ..Default::default()
     }
 }
 

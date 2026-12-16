@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use rage_core::hash::joaat;
+use rage_formats::drawable::{MaskDecal, Shader};
 use rage_formats::shaders;
 
 use super::support::{dictionary, drawable, shader, texture, triangle};
@@ -149,4 +150,17 @@ fn a_part_pointing_past_the_drawables_is_not_shown() {
     let mut model = painted();
     model.parts[0].drawable = 5;
     assert_eq!(model.shown(&[true, true]).count(), 1);
+}
+
+#[test]
+fn a_decal_that_only_shines_is_off_and_dirt_is_shown() {
+    let decals = [Some(MaskDecal::Gloss), Some(MaskDecal::Dirt([1.0, 0.0, 0.0])), None];
+    let names = ["decal_spec_only", "decal_dirt", "decal_glue"];
+    let shaders = names.iter().zip(decals).map(|(n, decal)| Shader { decal, ..shader(joaat(n), &["stain"]) }).collect();
+    let mut d = drawable(shaders, (0..3).map(triangle).collect());
+    d.textures = Some(dictionary(vec![texture("stain", 1, 1, &[255, 0, 0, 255])]));
+    let model = LoadedModel::from_drawables(vec![("m".into(), d)]);
+    let look = model.default_look();
+    let tints: Vec<_> = (0..3).map(|s| model.tint(&look, 0, s)).collect();
+    assert_eq!(tints, [None, Some([1.0; 4]), Some([1.0; 4])]);
 }

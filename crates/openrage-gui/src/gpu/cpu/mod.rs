@@ -1,3 +1,4 @@
+mod decals;
 mod lighting;
 mod support;
 mod terrain;

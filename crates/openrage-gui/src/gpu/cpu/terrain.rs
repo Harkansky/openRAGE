@@ -5,11 +5,10 @@ use openrage_app::render::Materials;
 use rage_formats::drawable::{Drawable, Mesh, Shader, param, terrain_atlas_name};
 use rage_formats::texture::{Dimension, Format, Texture};
 
-use super::super::*;
 use super::support::*;
 use crate::ModelPreview;
 
-fn plain(name: &str, pixel: [u8; 4]) -> Arc<Texture> {
+pub(super) fn plain(name: &str, pixel: [u8; 4]) -> Arc<Texture> {
     Arc::new(Texture {
         name: name.into(),
         width: 4,
@@ -30,7 +29,8 @@ fn masked_terrain(layer: [u8; 4]) -> Arc<ModelPreview> {
         (param::TERRAIN_ATLAS, terrain_atlas_name(["snow"; 4])),
         (param::LOOKUP_SAMPLER, "lookup".to_owned()),
     ];
-    let shader = Shader { name_hash: 0, textures: vec!["snow".into(), "lookup".into()], samplers };
+    let shader =
+        Shader { name_hash: 0, textures: vec!["snow".into(), "lookup".into()], samplers, ..Default::default() };
     let mesh = Mesh {
         positions: vec![[-9.0, 3.0, -9.0], [9.0, 3.0, -9.0], [9.0, 3.0, 9.0], [-9.0, 3.0, 9.0]],
         normals: vec![[0.0, -1.0, 0.0]; 4],
@@ -51,18 +51,12 @@ fn masked_terrain(layer: [u8; 4]) -> Arc<ModelPreview> {
 /// Machines without a graphics adapter (CI) have nothing to check.
 #[test]
 fn gta5_terrain_with_a_mask_keeps_the_colour_of_its_layers() {
-    if !usable() {
-        return;
-    }
     let grey = [200, 200, 200, 255];
     let preview = masked_terrain(grey);
     assert!(preview.materials.terrain(0, 0) && !preview.materials.far(0, 0));
-    let look = preview.loaded.default_look();
-    let item = SceneItem { preview: &preview, look: &look, model: math::IDENTITY, skin: None };
-    let around = Around { shading: Shading::Unlit, ..Around::default() };
-    let picture = render_scene_pixels(&[item], &around, &camera(), 16, 16).expect("a picture");
-    let middle = picture.as_slice()[8 * 16 + 8];
-    let [r, g, b] = [middle.r, middle.g, middle.b];
+    let Some([r, g, b]) = seen(&preview) else {
+        return;
+    };
     // Once tinted by GTA VI's picture from afar, which it has not: the stand-in of a normal map, violet.
     assert!(r.abs_diff(b) <= 2 && g.abs_diff(b) <= 2 && b.abs_diff(grey[2]) <= 3, "{:?}", [r, g, b]);
 }
