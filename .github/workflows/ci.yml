@@ -119,6 +119,35 @@ jobs:
           rustup component add llvm-tools
           dev/check-windows-imports.sh target/debug/openrage.exe target/debug/openrage-gui.exe
 
+  # The fuzz targets (fuzz/) build with a nightly toolchain and still run
+  # cleanly on their seed inputs. This only replays the seeds, so it is quick
+  # and gives the same answer every time; real fuzzing runs locally (fuzz/README.md).
+  fuzz:
+    if: >-
+      (github.event_name != 'pull_request' || github.head_ref != 'develop'
+      || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.changes.outputs.code == 'true'
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz@0.13.2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fuzz
+          workspaces: fuzz -> target
+      - run: cargo +nightly fuzz build -O
+        working-directory: fuzz
+      - name: Replay the seed inputs
+        working-directory: fuzz
+        run: |
+          for target in $(cargo +nightly fuzz list); do
+            cargo +nightly fuzz run -O "$target" "seeds/$target" -- -runs=0
+          done
+
   # Test coverage (Linux), reported to Codacy. Runs the same tests as `test`
   # with coverage instrumentation; the upload needs the CODACY_PROJECT_TOKEN
   # secret, which pull requests from forks do not get, so it is skipped there.

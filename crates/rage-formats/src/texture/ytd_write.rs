@@ -371,8 +371,8 @@ fn gen9_block_count(t: &Texture) -> u32 {
     let depth = t.depth.max(1);
     (0..t.levels)
         .map(|l| {
-            let w = (t.width >> l).max(1);
-            let h = (t.height >> l).max(1);
+            let w = crate::texture::mip_side(t.width, l);
+            let h = crate::texture::mip_side(t.height, l);
             w.div_ceil(per_block) * h.div_ceil(per_block) * depth
         })
         .sum()
