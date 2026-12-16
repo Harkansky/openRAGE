@@ -25,7 +25,7 @@ pub fn parse_wft(res: &Resource) -> Result<Fragment, ResourceError> {
     let root = Resource::ROOT;
     let mut fragment = Fragment { drawable: read_wft_main(res)?, ..Default::default() };
     let list = ptr(res, root + 0xD4)?;
-    let count = res.u8(root + 0x1F2)? as u64;
+    let count = res.u8(root + 0x1F3)? as u64;
     if !valid(res, list) {
         return Ok(fragment);
     }

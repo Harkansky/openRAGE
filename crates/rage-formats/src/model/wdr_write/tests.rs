@@ -210,7 +210,7 @@ fn wft(bones: usize) -> (Resource, u32) {
     m.word(ROOT + 0x1C, 1.5f32.to_bits());
     let child = m.add(0xA0, &[(0x0C, (bones as u32 - 1) << 16), (0x90, SECOND as u32)]);
     m.list(At::Kept(ROOT + 0xD4), &[child]);
-    m.word(ROOT + 0x1F0, 1 << 16);
+    m.word(ROOT + 0x1F0, 1 << 24 | 1 << 16);
     let mut names: Vec<String> = (0..bones).map(|i| format!("misc_{i}")).collect();
     names[0] = "chassis".into();
     names[bones - 1] = "wheel_lf".into();

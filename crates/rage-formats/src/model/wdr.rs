@@ -21,7 +21,8 @@
 //! * drawable dictionary: `0x10` name hashes, `0x18` drawables;
 //! * fragment: `0xB0` name, `0xB4` main drawable, `0xD4` children (each with
 //!   its skeleton bone index at `0x0E` and its drawable at `0x90`), collision
-//!   bound at `0xEC`, child count at `0x1F2`.
+//!   bound at `0xEC` (a composite of one part per child), count of the groups
+//!   that break off as one at `0x1F2`, child count at `0x1F3`.
 
 use rage_resource::{Resource, ResourceError};
 

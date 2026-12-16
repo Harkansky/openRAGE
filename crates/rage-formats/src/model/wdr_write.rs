@@ -137,7 +137,7 @@ fn children(res: &Resource) -> Result<Vec<(u64, u16)>, ResourceError> {
         return Ok(Vec::new());
     }
     let mut out: Vec<(u64, u16)> = Vec::new();
-    for i in 0..u64::from(res.u8(Resource::ROOT + 0x1F2)?) {
+    for i in 0..u64::from(res.u8(Resource::ROOT + 0x1F3)?) {
         let child = ptr(res, list + i * 4)?;
         let drawable = if valid(res, child) { ptr(res, child + 0x90)? } else { 0 };
         if valid(res, drawable) && level_count(res, drawable)? > 0 && !out.iter().any(|(d, _)| *d == drawable) {
