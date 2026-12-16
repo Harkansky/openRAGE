@@ -3027,8 +3027,10 @@ export component AppWindow inherits Window {
                     dragged(d) => { root.preview-width = max(280px, min(root.width / 2, root.preview-width - d)); }
                 }
 
-                // Info + preview
+                // Info + preview. It never makes the window's content taller than the window: hidden it has no
+                // width, so the path would wrap after every letter, push the status bar out and dialogs down.
                 VerticalLayout {
+                    min-height: 0px;
                     visible: root.preview-visible;
                     width: root.preview-visible ? root.preview-width : 0px;
                     padding: root.preview-visible ? Theme.space-l : 0px;
@@ -3146,14 +3148,21 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if root.audio-mode: Rectangle {
-                        height: 50px;
+                    if root.audio-mode: player-bar := Rectangle {
+                        // What the buttons take (fixed cells, see below). The time is beside them, or below them in
+                        // a narrow pane; in a very narrow one the 5-second steps go as well.
+                        property <length> buttons-width: (root.video-mode ? 182px : 284px) + 2 * Theme.space-s;
+                        property <bool> time-below: self.width < self.buttons-width + time-text.preferred-width + Theme.space-s;
+                        property <bool> five-seconds: self.width >= self.buttons-width;
+                        height: self.time-below ? 50px + time-text.preferred-height + 4px : 50px;
                         border-radius: Theme.radius-l;
                         background: Theme.card;
                         border-width: 1px;
                         border-color: Theme.card-outline;
                         // Every control sits centred in a cell spanning the row's height.
                         HorizontalLayout {
+                            y: 0;
+                            height: 50px;
                             padding-left: Theme.space-s;
                             padding-right: Theme.space-s;
                             spacing: 2px;
@@ -3168,7 +3177,7 @@ export component AppWindow inherits Window {
                                     clicked => { root.audio-step(-1); }
                                 }
                             }
-                            Rectangle {
+                            if player-bar.five-seconds: Rectangle {
                                 width: 32px;
                                 IconButton {
                                     x: (parent.width - self.width) / 2;
@@ -3207,7 +3216,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            Rectangle {
+                            if player-bar.five-seconds: Rectangle {
                                 width: 32px;
                                 IconButton {
                                     x: (parent.width - self.width) / 2;
@@ -3238,14 +3247,9 @@ export component AppWindow inherits Window {
                                     clicked => { root.audio-stop(); }
                                 }
                             }
-                            Text {
+                            // Where the time goes when it fits.
+                            time-cell := Rectangle {
                                 horizontal-stretch: 1;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                text: root.audio-time;
-                                font-family: root.mono-font;
-                                font-size: Theme.font-small;
-                                color: Theme.text-muted;
                             }
                             if !root.video-mode: Rectangle {
                                 width: 32px;
@@ -3269,6 +3273,18 @@ export component AppWindow inherits Window {
                                     clicked => { root.audio-save-wav(); }
                                 }
                             }
+                        }
+                        time-text := Text {
+                            x: player-bar.time-below ? 0px : time-cell.x;
+                            y: player-bar.time-below ? 46px : 0px;
+                            width: player-bar.time-below ? parent.width : time-cell.width;
+                            height: player-bar.time-below ? self.preferred-height : 50px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            text: root.audio-time;
+                            font-family: root.mono-font;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
                         }
                     }
                     preview-area := Rectangle {
@@ -3554,12 +3570,12 @@ export component AppWindow inherits Window {
 
             // Status bar
             Rectangle {
+                height: 30px;
                 background: Theme.surface;
                 HorizontalLayout {
                     padding-left: Theme.space-m;
                     padding-right: Theme.space-m;
                     spacing: Theme.space-m;
-                    height: 30px;
                     Text {
                         text: @tr("{} items shown", root.files.length);
                         font-size: Theme.font-small;
