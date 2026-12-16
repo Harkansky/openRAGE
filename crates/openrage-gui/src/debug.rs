@@ -263,7 +263,7 @@ fn save_snapshot_and_quit<E>(snap: Option<Result<slint::SharedPixelBuffer<slint:
 /// The part of [`debug_snapshot`] after selecting a file.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_snapshot_rest(ui: &AppWindow, path: String) {
-    if debug_tool(ui, &path) || debug_asi(ui, &path) {
+    if debug_tool(ui, &path) || debug_asi(ui, &path) || debug_oiv(ui, &path) {
         return;
     }
     // A file selected by `OPENRAGE_SELECT` opens in the viewer only now.
@@ -292,6 +292,57 @@ fn debug_tool(ui: &AppWindow, path: &str) -> bool {
     let path = path.to_owned();
     slint::Timer::single_shot(Duration::from_millis(2500), move || {
         save_snapshot_and_quit(newest_tool_window().map(|w| w.window().take_snapshot()), &path);
+    });
+    true
+}
+
+/// `OPENRAGE_OIV=<file.oiv>`: the window that installs that package instead of the explorer.
+/// `OPENRAGE_OIV_TAB=<0-2>` picks its tab, `OPENRAGE_OIV_SIZE=<w>x<h>` its size, `OPENRAGE_OIV_TECHNICAL=1` shows
+/// the technical details, `OPENRAGE_OIV_FOLD=<n>` unfolds the n-th archive and `OPENRAGE_OIV_INSTALL=1` installs
+/// the package into the game that is open (use a test copy!) and shows the result.
+#[cfg(debug_assertions)]
+fn debug_oiv(ui: &AppWindow, path: &str) -> bool {
+    let Ok(file) = std::env::var("OPENRAGE_OIV") else { return false };
+    open_package(ui, file.into());
+    let (path, waiting, started) = (path.to_owned(), std::rc::Rc::new(slint::Timer::default()), Instant::now());
+    let (weak, timer) = (ui.as_weak(), std::rc::Rc::clone(&waiting));
+    let mut installing = false;
+    waiting.start(slint::TimerMode::Repeated, Duration::from_millis(300), move || {
+        let (Some(ui), Some(win)) = (weak.upgrade(), oiv_install_ui::window()) else {
+            if started.elapsed() > Duration::from_secs(60) {
+                timer.stop();
+                let _ = slint::quit_event_loop();
+            }
+            return;
+        };
+        let stage = win.get_view().stage;
+        if !installing {
+            if let Some((w, h)) = std::env::var("OPENRAGE_OIV_SIZE")
+                .ok()
+                .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+            {
+                win.window().set_size(slint::LogicalSize::new(w, h));
+            }
+            if let Some(n) = std::env::var("OPENRAGE_OIV_FOLD").ok().and_then(|n| n.parse().ok()) {
+                win.invoke_action("group".into(), n);
+            }
+            win.set_technical(std::env::var("OPENRAGE_OIV_TECHNICAL").is_ok());
+            win.set_tab(std::env::var("OPENRAGE_OIV_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0));
+            if std::env::var("OPENRAGE_OIV_INSTALL").is_ok() {
+                ui.set_edit_mode(true);
+                win.set_edit_mode(true);
+                win.invoke_action("install".into(), 0);
+                installing = true;
+                return;
+            }
+        } else if stage < 2 {
+            return;
+        }
+        timer.stop();
+        let path = path.clone();
+        slint::Timer::single_shot(Duration::from_millis(800), move || {
+            save_snapshot_and_quit(oiv_install_ui::window().map(|w| w.window().take_snapshot()), &path);
+        });
     });
     true
 }

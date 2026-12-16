@@ -306,6 +306,18 @@ fn game_kind(game_dir: &Path) -> GameKind {
 /// Files dropped on the file list (from the `DropArea` or from another application): asks where to copy them.
 pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     let Some(game_dir) = game_dir() else { return ui.set_status("Open a game first.".into()) };
+    // One package on its own is meant to be installed, as when the program opens it.
+    if let [path] = paths.as_slice()
+        && path.is_file()
+        && let Some(extension) = path.extension()
+    {
+        if extension.eq_ignore_ascii_case("oiv") {
+            return open_package(ui, path.clone());
+        }
+        if extension.eq_ignore_ascii_case("orp") {
+            return offer_plugin_package(ui, path.clone());
+        }
+    }
     let overlay = overlay_name();
     let place = with_app(|a| a.listing.as_ref().map(|l| place_of(l, overlay)));
     let place = match place {

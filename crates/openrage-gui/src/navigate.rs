@@ -14,6 +14,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     );
     ui.set_overlay_folder(overlay_name().into());
     show_write_target(ui);
+    ui.set_installed_notice(SharedString::new());
     let mods = with_app(|a| a.game_dir.as_deref().and_then(rage_mods::mods_dir).is_some());
     with_app(|a| a.overlay = mods);
     ui.set_mods_available(mods);

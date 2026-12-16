@@ -567,6 +567,7 @@ fn wire_settings(ui: &AppWindow) {
         legend::set_accent();
         dlc_pack_ui::set_accent();
         oiv_create_ui::set_accent();
+        oiv_install_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
@@ -587,6 +588,7 @@ fn wire_settings(ui: &AppWindow) {
         legend::set_accent();
         dlc_pack_ui::set_accent();
         oiv_create_ui::set_accent();
+        oiv_install_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
@@ -607,6 +609,7 @@ fn wire_settings(ui: &AppWindow) {
         legend::set_accent();
         dlc_pack_ui::set_accent();
         oiv_create_ui::set_accent();
+        oiv_install_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_reduce_motion_changed(move |on| {
@@ -627,6 +630,7 @@ fn wire_settings(ui: &AppWindow) {
         legend::set_accent();
         dlc_pack_ui::set_accent();
         oiv_create_ui::set_accent();
+        oiv_install_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
@@ -659,10 +663,14 @@ fn wire_settings(ui: &AppWindow) {
         legend::set_theme(mode);
         dlc_pack_ui::set_theme(mode);
         oiv_create_ui::set_theme(mode);
+        oiv_install_ui::set_theme(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {
         editor::set_editable(on);
+        asi_ui::set_edit_mode(on);
+        dlc_pack_ui::set_edit_mode(on);
+        oiv_install_ui::set_edit_mode(on);
         if let Some(ui) = w.upgrade() {
             history::refresh(&ui);
         }
@@ -836,14 +844,20 @@ fn wire_mods(ui: &AppWindow) {
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
+    ui.on_drop_hint_dismiss(move || {
+        with_app(|a| a.cfg.drop_hint_off = Some(true));
+        with_ui(&w, |ui| {
+            ui.set_drop_hint(false);
+            save_settings(ui);
+        });
+    });
+    let w = ui.as_weak();
     ui.on_keep_originals_changed(move |on| {
         with_app(|a| a.cfg.keep_originals = Some(on));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
-    let w = ui.as_weak();
-    ui.on_oiv_confirm(move || with_ui(&w, install_package));
     let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
 }

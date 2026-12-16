@@ -44,6 +44,7 @@ mod names_ui;
 mod navigate;
 mod new_archive_ui;
 mod oiv_create_ui;
+mod oiv_install_ui;
 mod openformats_ui;
 mod os_events;
 mod player;
@@ -386,6 +387,9 @@ fn apply_settings(ui: &AppWindow) {
     ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     ui.set_x11_offered(backend::offers_x11());
     ui.set_x11_for_drops(with_app(|a| a.cfg.x11_for_drops.unwrap_or(false)));
+    ui.set_drop_hint(with_app(|a| {
+        !a.cfg.drop_hint_off.unwrap_or(false) && backend::drops_missing(a.cfg.x11_for_drops.unwrap_or(false))
+    }));
     let languages: Vec<SharedString> =
         std::iter::once("All languages".into()).chain(LANGUAGES.iter().map(|l| capitalize(l).into())).collect();
     ui.set_languages(ModelRc::new(VecModel::from(languages)));

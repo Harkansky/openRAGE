@@ -439,6 +439,7 @@ pub(crate) fn start_undo(ui: &AppWindow) {
         return;
     };
     set_busy(ui, true, "Undoing…".into());
+    ui.set_installed_notice(SharedString::new());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = install::undo_last(&game_dir);

@@ -65,6 +65,8 @@ pub struct Config {
     /// Linux: open the window on X11 in a Wayland session, where files dropped from other
     /// applications arrive (default: no, the window is opened on Wayland).
     pub x11_for_drops: Option<bool>,
+    /// Whether the hint that Wayland takes no file drops was dismissed.
+    pub drop_hint_off: Option<bool>,
     /// Whether the navigation bar on the left is folded to its icons (default: no).
     pub nav_collapsed: Option<bool>,
     /// Games whose hint "ASI mods will not load under Proton" was dismissed.
@@ -152,6 +154,7 @@ impl Config {
         opt_line(&mut text, "group_by", self.group_by.as_deref());
         opt_line(&mut text, "keep_originals", self.keep_originals);
         opt_line(&mut text, "x11_for_drops", self.x11_for_drops);
+        opt_line(&mut text, "drop_hint_off", self.drop_hint_off);
         opt_line(&mut text, "nav_collapsed", self.nav_collapsed);
         opt_line(&mut text, "gta6_names", self.gta6_names.as_deref().map(Path::display));
         opt_line(&mut text, "gta6_names_asked", self.gta6_names_asked);
@@ -201,6 +204,7 @@ const KEYS: &[(&str, Setter)] = &[
     ("write_in_game", |c, v| c.write_in_game.push(PathBuf::from(v))),
     ("keep_originals", |c, v| c.keep_originals = Some(v == "true")),
     ("x11_for_drops", |c, v| c.x11_for_drops = Some(v == "true")),
+    ("drop_hint_off", |c, v| c.drop_hint_off = Some(v == "true")),
     ("nav_collapsed", |c, v| c.nav_collapsed = Some(v == "true")),
     ("asi_hint_off", |c, v| c.asi_hint_off.push(PathBuf::from(v))),
     ("mod_loader_hint_off", |c, v| c.mod_loader_hint_off.push(PathBuf::from(v))),
@@ -270,7 +274,7 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\nui_language=de\naccent=#ff8800\n\
-             history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\nreduce_motion=true\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nviewer_shading=3\nviewer_background=2\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
+             history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\nreduce_motion=true\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nviewer_shading=3\nviewer_background=2\nx11_for_drops=true\ndrop_hint_off=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
              update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
@@ -295,6 +299,7 @@ mod tests {
         assert_eq!(cfg.viewer_grid, Some(false));
         assert_eq!((cfg.viewer_shading, cfg.viewer_background), (Some(3), Some(2)));
         assert_eq!(cfg.x11_for_drops, Some(true));
+        assert_eq!(cfg.drop_hint_off, Some(true));
         assert_eq!(cfg.asi_hint_off, [PathBuf::from("/g/two")]);
         assert_eq!(cfg.mod_loader_hint_off, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.gta6_names.as_deref(), Some(std::path::Path::new("/n/list.txt")));
@@ -322,7 +327,7 @@ mod tests {
         let text = "game_dir=/g/one\ngame=/g/two\ngame=/g/one\ndefault_game=/g/two\nmagic_path=/k/magic.dat\n\
                     theme=dark\nui_language=de\naccent=#ff8800\nhistory_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\n\
                     track_hash=true\npreview_pane=false\nviewer_grid=false\ntext_size=125\n\
-                    file_view=icons\nicon_style=line\nreduce_motion=true\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
+                    file_view=icons\nicon_style=line\nreduce_motion=true\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ndrop_hint_off=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
                     write_in_game=/g/two\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nupdate_check=false\n\
                     update_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\
                     plugin=strings:read-game+write-mods\nplugin=bare:\n";

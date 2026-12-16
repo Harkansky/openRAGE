@@ -709,7 +709,7 @@ export component SettingsWindow inherits Window {
                                 }
                             }
                             CheckBox {
-                                text: @tr("Show the game as it sees itself with mods (mods overlay)");
+                                text: @tr("Preview the game with mods (only changes what OpenRAGE shows)");
                                 enabled: root.mods-available;
                                 checked: root.mods-overlay;
                                 toggled => {

@@ -1,6 +1,7 @@
 // Building blocks used by more than one window.
 // All user-visible strings go through @tr() so the UI can be translated.
 
+import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { GizmoAxis } from "types.slint";
 import { Button, AccentButton, IconButton } from "components/buttons.slint";
@@ -307,14 +308,22 @@ export component Dialog inherits Rectangle {
     in property <string> subtitle;
     in property <length> panel-width: 520px;
     in property <length> panel-height: 400px;
+    // As tall as the content needs (in place of `panel-height`), up to the window.
+    in property <bool> fit-content;
     in property <bool> closable: true;
     callback close();
+    // The dialog covers exactly the window. Without these, the content's minimum height would
+    // stretch it (and the panel centred in it) beyond the window: low windows pushed it down.
+    min-width: 0px;
+    min-height: 0px;
     // Fades in with the scrim while the panel rises the last few pixels (Theme.motion).
     property <bool> shown;
     background: root.shown ? Theme.scrim : Theme.scrim.transparentize(1);
     animate background { duration: Theme.motion; easing: ease-out; }
     TouchArea { }
     scope := FocusScope {
+        width: root.width;
+        height: root.height;
         KeyBinding {
             keys: @keys(Escape);
             enabled: root.closable;
@@ -322,7 +331,7 @@ export component Dialog inherits Rectangle {
         }
         panel := Rectangle {
             width: min(root.panel-width, root.width - 48px);
-            height: min(root.panel-height, root.height - 48px);
+            height: min(root.fit-content ? content.preferred-height : root.panel-height, root.height - 48px);
             y: (parent.height - self.height) / 2 + (root.shown ? 0px : 12px);
             opacity: root.shown ? 1 : 0;
             animate y, opacity { duration: Theme.motion; easing: ease-out; }
@@ -335,7 +344,7 @@ export component Dialog inherits Rectangle {
             drop-shadow-color: Theme.shadow;
             accessible-role: groupbox;
             accessible-label: root.title;
-            VerticalLayout {
+            content := VerticalLayout {
                 padding: Theme.space-xl;
                 spacing: Theme.space-m;
                 HorizontalLayout {
@@ -347,7 +356,7 @@ export component Dialog inherits Rectangle {
                             text: root.title;
                             font-size: Theme.font-heading;
                             font-weight: 700;
-                            overflow: elide;
+                            wrap: word-wrap;
                             color: Theme.text;
                         }
                         if root.subtitle != "": Text {
@@ -540,99 +549,112 @@ export component StepMark inherits HorizontalLayout {
 }
 
 // Asks before unlocking edit mode (used by the main window and editor windows).
-export component UnlockDialog {
+export component UnlockDialog inherits Dialog {
     /// The folder changes go to: `mods`, or `update` for GTA IV.
     in property <string> folder: "mods";
     /// GTA IV: whether changes may go into the game's own files instead.
     in property <bool> can-choose;
     /// Changes go into the game's own files (originals kept).
     in property <bool> in-game;
+    property <bool> advanced;
     callback choose(bool);
     callback confirm();
     callback cancel();
-    Dialog {
-        width: root.width;
-        height: root.height;
-        title: @tr("Unlock editing?");
-        panel-width: 540px;
-        panel-height: root.can-choose ? (root.in-game ? 450px : 395px) : 360px;
-        close => { root.cancel(); }
-        Text {
-            wrap: word-wrap;
-            color: Theme.text;
-            text: @tr("Edit mode lets OpenRAGE change archives, textures and text files, and install packages.");
-        }
-        Rectangle {
-            border-radius: Theme.radius;
-            background: Theme.warning.with-alpha(0.14);
-            border-width: 1px;
-            border-color: Theme.warning.with-alpha(0.5);
-            HorizontalLayout {
-                padding: Theme.space-m;
-                spacing: Theme.space-m;
-                Image {
-                    y: Theme.space-xs;
-                    width: 22px;
-                    height: 22px;
-                    source: @image-url("icons/warning.svg");
-                    colorize: Theme.warning;
-                }
-                VerticalLayout {
-                    spacing: Theme.space-xs;
-                    Text {
-                        text: @tr("Do not play online with modified files.");
-                        font-weight: 700;
-                        wrap: word-wrap;
-                        color: Theme.warning;
-                    }
-                    Text {
-                        text: @tr("Rockstar can ban accounts that join GTA Online with changed game files. Use mods only in story mode.");
-                        wrap: word-wrap;
-                        color: Theme.text;
-                    }
-                }
-            }
-        }
-        VerticalLayout {
-            spacing: Theme.space-xs;
+    title: @tr("Unlock editing?");
+    panel-width: 540px;
+    fit-content: true;
+    close => { root.cancel(); }
+    // The texts scroll in a low window; the buttons stay in place.
+    ScrollView {
+        preferred-height: texts.preferred-height;
+        min-height: 0px;
+        content-width: self.visible-width;
+        content-height: texts.preferred-height;
+        texts := VerticalLayout {
+            y: 0px;
+            width: parent.visible-width;
+            spacing: Theme.space-m;
             Text {
                 wrap: word-wrap;
-                color: Theme.text-muted;
-                text: root.in-game
-                    ? @tr("• Changes go into the game's own files. The original of each file is kept first and can be put back from History.")
-                    : @tr("• Game files are never changed: an archive is copied to the {} folder before its first change.", root.folder);
+                color: Theme.text;
+                text: @tr("Edit mode lets OpenRAGE change archives, textures and text files, and install packages.");
             }
-            Text {
-                wrap: word-wrap;
-                color: Theme.text-muted;
-                text: @tr("• Every change is recorded in History and can be undone.");
+            Rectangle {
+                border-radius: Theme.radius;
+                background: Theme.warning.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Theme.warning.with-alpha(0.5);
+                HorizontalLayout {
+                    padding: Theme.space-m;
+                    spacing: Theme.space-m;
+                    Image {
+                        y: Theme.space-xs;
+                        width: 22px;
+                        height: 22px;
+                        source: @image-url("icons/warning.svg");
+                        colorize: Theme.warning;
+                    }
+                    VerticalLayout {
+                        spacing: Theme.space-xs;
+                        Text {
+                            text: @tr("Do not play online with modified files.");
+                            font-weight: 700;
+                            wrap: word-wrap;
+                            color: Theme.warning;
+                        }
+                        Text {
+                            text: @tr("Rockstar can ban accounts that join GTA Online with changed game files. Use mods only in story mode.");
+                            wrap: word-wrap;
+                            color: Theme.text;
+                        }
+                    }
+                }
             }
-            if root.can-choose: CheckBox {
-                text: @tr("Write directly into the game files (instead of the {} folder)", root.folder);
-                checked: root.in-game;
-                toggled => { root.choose(self.checked); }
-            }
-            if root.can-choose && root.in-game: Text {
-                wrap: word-wrap;
-                color: Theme.warning;
-                text: @tr("Game updates and file checks in the launcher can undo these changes or break the game. Never play online with changed game files.");
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                Text {
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                    text: root.in-game
+                        ? @tr("• Changes go into the game's own files. The original of each file is kept first and can be put back from History.")
+                        : @tr("• Game archives stay untouched: an archive is copied to the {} folder before its first change. Files lying loose in the game folder are changed directly.", root.folder);
+                }
+                Text {
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                    text: @tr("• Changes to files are recorded in History and can be undone. Renaming, new folders and moving to the trash on disk are not.");
+                }
+                if root.can-choose && !root.in-game && !root.advanced: HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: @tr("Advanced options");
+                        clicked => { root.advanced = true; }
+                    }
+                }
+                if root.can-choose && (root.in-game || root.advanced): CheckBox {
+                    text: @tr("Write directly into the game files (instead of the {} folder)", root.folder);
+                    checked: root.in-game;
+                    toggled => { root.choose(self.checked); }
+                }
+                if root.can-choose && root.in-game: Text {
+                    wrap: word-wrap;
+                    color: Theme.warning;
+                    text: @tr("Game updates and file checks in the launcher can undo these changes or break the game. Never play online with changed game files.");
+                }
             }
         }
-        Rectangle {
-            vertical-stretch: 1;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-s;
+        Button {
+            text: @tr("Cancel");
+            clicked => { root.cancel(); }
         }
-        HorizontalLayout {
-            alignment: end;
-            spacing: Theme.space-s;
-            Button {
-                text: @tr("Cancel");
-                clicked => { root.cancel(); }
-            }
-            AccentButton {
-                text: @tr("Unlock editing");
-                icon: @image-url("icons/unlock.svg");
-                clicked => { root.confirm(); }
-            }
+        AccentButton {
+            text: @tr("Unlock editing");
+            icon: @image-url("icons/unlock.svg");
+            clicked => { root.confirm(); }
         }
     }
 }
