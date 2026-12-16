@@ -23,9 +23,9 @@
 //!   `0x90` count and capacity (u16).
 //!
 //! Like the model writer, nothing of the structures is invented: new bounds
-//! are copies of one of the template's. Boxes, spheres and the shapes of
-//! objects that move (types 4 and 5: with mass, inertia and a second, shrunk
-//! shape) are refused.
+//! are copies of one of the template's. The shapes of things that move are
+//! written by [`replace_shapes`] and [`replace_fragment_parts`]; a wheel
+//! (type 5) is refused.
 
 use rage_resource::rsc5::{At, Block, Pages, Rsc5Editor, flags as page_flags};
 use rage_resource::{Resource, ResourceError};
@@ -35,10 +35,14 @@ use crate::ybn_write::geometry::{Built, build_geometry, sub};
 use crate::ybn_write::{CollisionMesh, check_mesh};
 
 mod check;
+mod shapes;
 mod surface;
 
-pub use check::{Checked, check_bound, check_written};
-use surface::{Surfaces, polygons};
+pub use check::{Checked, check_bound, check_fragment, check_shapes, check_written};
+pub use shapes::{
+    FragmentPart, MAX_SHAPE_TRIANGLES, fragment_parts, has_shapes, replace_fragment_parts, replace_shapes,
+};
+use surface::{Surfaces, Triangle, polygons};
 
 const BVH_BOUND_SIZE: usize = 0xF0;
 const BVH_SIZE: usize = 0x60;
@@ -84,6 +88,8 @@ pub enum Which {
     File,
     /// An entry of a `.wbd`.
     Entry(usize),
+    /// A part of a fragment (`.wft`).
+    Part(usize),
 }
 
 /// The name hashes of a `.wbd`'s bounds, in order.
@@ -100,6 +106,7 @@ fn slot(res: &Resource, which: Which) -> Result<u64, ResourceError> {
         Which::File => Ok(root + 0x08),
         Which::Entry(i) if i < res.u16(root + 0x1C)? as usize => Ok(ptr(res, root + 0x18)? + i as u64 * 4),
         Which::Entry(i) => Err(bad(format!("the dictionary has no bound {i}"))),
+        Which::Part(_) => Err(unsupported()),
     }
 }
 
@@ -128,9 +135,7 @@ fn pieces_of(res: &Resource, at: u64) -> Result<Vec<u64>, ResourceError> {
 }
 
 fn unsupported() -> ResourceError {
-    bad(
-        "this is the collision of an object that can move, or a simple shape (box, sphere); such ones cannot be written yet",
-    )
+    bad("this collision is none of a map area: it has no hierarchy")
 }
 
 /// Whether the collision can be replaced.
@@ -152,14 +157,18 @@ pub fn replace_collision(
     let at = bound_at(template, which)?;
     let pieces = pieces_of(template, at)?;
     let composite = template.u8(at + 0x04)? == kind::COMPOSITE;
-    let (mesh, entries) = with_materials(template, &pieces, mesh)?;
+    let mut originals = Vec::new();
+    for &p in &pieces {
+        originals.extend(polygons(template, p)?);
+    }
+    let (mesh, entries) = with_materials(&originals, mesh)?;
     let parts = if composite { split(mesh, PIECE_TRIANGLES) } else { vec![mesh] };
     let built: Vec<Built> = parts.iter().map(|m| build_geometry(m, 0)).collect::<Result<_, _>>()?;
 
     let slot = slot(template, which)?;
     let mut e = match which {
         Which::File => only_root(template)?,
-        Which::Entry(_) => Rsc5Editor::new(template, flags)?,
+        Which::Entry(_) | Which::Part(_) => Rsc5Editor::new(template, flags)?,
     };
     let slot = At::Kept(slot);
     let structure = Structure::read(template, pieces[0])?;
@@ -170,7 +179,8 @@ pub fn replace_collision(
     match bounds.as_slice() {
         [(one, ..)] => e.point(slot, *one),
         _ => {
-            let composite = write_composite(&mut e, template.bytes(at, COMPOSITE_SIZE)?.to_vec(), &bounds);
+            let composite = template.bytes(at, COMPOSITE_SIZE)?.to_vec();
+            let composite = write_composite(&mut e, composite, &bounds, box_of(&bounds).2);
             e.point(slot, composite);
         }
     }
@@ -193,16 +203,8 @@ fn only_root(template: &Resource) -> Result<Rsc5Editor, ResourceError> {
 
 /// The mesh without triangles that have no surface, its materials as indices
 /// into the list of material entries given back.
-fn with_materials(
-    template: &Resource,
-    pieces: &[u64],
-    mesh: &CollisionMesh,
-) -> Result<(CollisionMesh, Vec<u32>), ResourceError> {
-    let mut originals = Vec::new();
-    for &p in pieces {
-        originals.extend(polygons(template, p)?);
-    }
-    let surfaces = Surfaces::new(&originals);
+fn with_materials(originals: &[Triangle], mesh: &CollisionMesh) -> Result<(CollisionMesh, Vec<u32>), ResourceError> {
+    let surfaces = Surfaces::new(originals);
     let mut entries: Vec<u32> = Vec::new();
     let mut out = CollisionMesh { positions: mesh.positions.clone(), ..Default::default() };
     for (i, t) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
@@ -291,9 +293,27 @@ fn length(v: [f32; 3]) -> f32 {
     v.iter().map(|x| x * x).sum::<f32>().sqrt()
 }
 
-fn write_bound(e: &mut Rsc5Editor, structure: &Structure, g: &Built, entries: &[u32]) -> Written {
-    let min: [f32; 3] = std::array::from_fn(|k| g.min[k] - structure.margin[k]);
-    let max: [f32; 3] = std::array::from_fn(|k| g.max[k] + structure.margin[k]);
+/// What bounds with polygons have in common, written.
+struct Body {
+    min: [f32; 3],
+    max: [f32; 3],
+    /// The centre of the surface.
+    gravity: [f32; 3],
+    /// Offsets of pointers in the bound, and what they point at.
+    lists: [(usize, Block); 3],
+}
+
+impl Body {
+    fn point_from(&self, e: &mut Rsc5Editor, bound: Block) {
+        self.lists.iter().for_each(|&(at, to)| e.point(At::In(bound, at), to));
+    }
+}
+
+/// Writes vertices, polygons and materials, and fills in the bound's bytes.
+/// Its box is that of the vertices and `grown` more on every side.
+fn write_polyhedron(e: &mut Rsc5Editor, bound: &mut [u8], g: &Built, entries: &[u32], grown: [f32; 3]) -> Body {
+    let min: [f32; 3] = std::array::from_fn(|k| g.min[k] - grown[k]);
+    let max: [f32; 3] = std::array::from_fn(|k| g.max[k] + grown[k]);
     let centre: [f32; 3] = std::array::from_fn(|k| (min[k] + max[k]) / 2.0);
     let place = |i: u16| -> [f32; 3] {
         std::array::from_fn(|k| f32::from(g.vertices[i as usize][k]) * g.quantum[k] + g.centre[k])
@@ -319,28 +339,32 @@ fn write_bound(e: &mut Rsc5Editor, structure: &Structure, g: &Built, entries: &[
     }
     let gravity: [f32; 3] = if surface > 0.0 { weighted.map(|w| (w / surface) as f32) } else { centre };
 
-    let mut bound = structure.bound.clone();
-    put_u32(&mut bound, 0x08, radius.to_bits());
-    put_vec3(&mut bound, 0x10, max);
-    put_vec3(&mut bound, 0x20, min);
-    put_vec3(&mut bound, 0x30, centre);
-    put_vec3(&mut bound, 0x50, gravity);
-    put_vec3(&mut bound, 0x90, g.quantum);
-    put_vec3(&mut bound, 0xA0, g.centre);
-    put_u32(&mut bound, 0xC8, g.vertices.len() as u32);
-    put_u32(&mut bound, 0xCC, g.polygons.len() as u32);
-    put_u32(&mut bound, 0xD8, g.materials.len() as u32);
+    put_u32(bound, 0x08, radius.to_bits());
+    put_vec3(bound, 0x10, max);
+    put_vec3(bound, 0x20, min);
+    put_vec3(bound, 0x30, centre);
+    put_vec3(bound, 0x50, gravity);
+    put_vec3(bound, 0x90, g.quantum);
+    put_vec3(bound, 0xA0, g.centre);
+    put_u32(bound, 0xC8, g.vertices.len() as u32);
+    put_u32(bound, 0xCC, g.polygons.len() as u32);
+    put_u32(bound, 0xD8, g.materials.len() as u32);
     let materials = g.materials.iter().flat_map(|&m| entries[m as usize].to_le_bytes()).collect();
 
     let vertices = e.add_system(g.vertices.iter().flatten().flat_map(|v| v.to_le_bytes()).collect());
     let polys = e.add_system(polys);
     let materials = e.add_system(materials);
-    let bvh = write_hierarchy(e, structure.bvh.clone(), g, (min, max));
+    Body { min, max, gravity, lists: [(0x8C, polys), (0xB0, vertices), (0xD0, materials)] }
+}
+
+fn write_bound(e: &mut Rsc5Editor, structure: &Structure, g: &Built, entries: &[u32]) -> Written {
+    let mut bound = structure.bound.clone();
+    let body = write_polyhedron(e, &mut bound, g, entries, structure.margin);
+    let bvh = write_hierarchy(e, structure.bvh.clone(), g, (body.min, body.max));
     let bound = e.add_system(bound);
-    for (at, to) in [(0x8C, polys), (0xB0, vertices), (0xD0, materials), (0xE0, bvh)] {
-        e.point(At::In(bound, at), to);
-    }
-    (bound, min, max)
+    body.point_from(e, bound);
+    e.point(At::In(bound, 0xE0), bvh);
+    (bound, body.min, body.max)
 }
 
 fn write_hierarchy(e: &mut Rsc5Editor, mut bvh: Vec<u8>, g: &Built, (min, max): ([f32; 3], [f32; 3])) -> Block {
@@ -380,11 +404,16 @@ fn write_hierarchy(e: &mut Rsc5Editor, mut bvh: Vec<u8>, g: &Built, (min, max): 
     bvh
 }
 
-/// A composite of `bounds`, all in place, from the bytes of one.
-fn write_composite(e: &mut Rsc5Editor, mut composite: Vec<u8>, bounds: &[Written]) -> Block {
+/// The box around all bounds, and its middle.
+fn box_of(bounds: &[Written]) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let min: [f32; 3] = std::array::from_fn(|k| bounds.iter().map(|b| b.1[k]).fold(f32::MAX, f32::min));
     let max: [f32; 3] = std::array::from_fn(|k| bounds.iter().map(|b| b.2[k]).fold(f32::MIN, f32::max));
-    let centre: [f32; 3] = std::array::from_fn(|k| (min[k] + max[k]) / 2.0);
+    (min, max, std::array::from_fn(|k| (min[k] + max[k]) / 2.0))
+}
+
+/// A composite of `bounds`, all in place, from the bytes of one.
+fn write_composite(e: &mut Rsc5Editor, mut composite: Vec<u8>, bounds: &[Written], gravity: [f32; 3]) -> Block {
+    let (min, max, centre) = box_of(bounds);
     let mut children = Vec::new();
     let (mut matrices, mut boxes) = (Vec::new(), Vec::new());
     for (_, low, high) in bounds {
@@ -400,7 +429,7 @@ fn write_composite(e: &mut Rsc5Editor, mut composite: Vec<u8>, bounds: &[Written
     put_vec3(&mut composite, 0x10, max);
     put_vec3(&mut composite, 0x20, min);
     put_vec3(&mut composite, 0x30, centre);
-    put_vec3(&mut composite, 0x50, centre);
+    put_vec3(&mut composite, 0x50, gravity);
     put_u16(&mut composite, 0x90, bounds.len() as u16);
     put_u16(&mut composite, 0x92, bounds.len() as u16);
     let children = e.add_system(children);

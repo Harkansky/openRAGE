@@ -36,8 +36,8 @@ undone.
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window; `text` only shows them | all 5,498 tables (671,627 texts) go to text and back unchanged |
 | `.ide`, `.ipl`, `.dat`, `.cut` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
 | `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | two archives so far (64 collisions, 396,812 triangles): written with their own triangles and read back the same |
-| `.wbd` collision dictionaries | 347 | ✅ | ◐ fixed things yes; things that move and simple shapes no | ◐ OBJ | – | look: window, `model`; new: `replace-model --drawable` | see `.wbn` |
-| collisions inside `.wft` | 1,828 | ✅ | ❌ | ❌ | ❌ | look: window, `model` | kept unchanged when meshes are replaced |
+| `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | one archive so far: all 132 with polygons (216 shapes) written with their own triangles and read back the same |
+| collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, named parts | – | look: window, `model`; new: `replace-model --collision` | all 135 vehicles (2,003 parts, 51,535 triangles): written with their own triangles and read back the same |
 | `.wad` animations | 1,772 | ✅ | ❌ | ❌ | ❌ | window, `clips` | |
 | `.wpfl` effect lists | 5 | ✅ | ❌ | ❌ | ❌ | `particles`, cutscenes | |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
@@ -78,8 +78,8 @@ Refused with a message, because it cannot be written yet:
 - more detail levels than the model has,
 - vertex components of an unknown kind.
 
-Not changed: collisions, skeletons, how a fragment breaks, and the "damaged"
-models of breakable objects.
+Not changed: skeletons, collisions (unless given, see below), how a fragment
+breaks, and the "damaged" models of breakable objects.
 
 ## Replacing a collision
 
@@ -93,21 +93,33 @@ openrage replace-model pc/data/maps/props/roadside/rubbish.img/rubbish.wbd box.o
 - OBJ materials named like one of `common/data/materials/materials.dat` get
   it. The others get the material of the original's nearest surface.
 - Map areas are written in pieces of up to 8,000 triangles, as the game does.
+- Things that move (the game has them in `.wbd` without a hierarchy): every
+  OBJ object becomes a shape of its own, of up to 1,088 triangles. The game's
+  own are closed and nearly convex; model them like that.
 - Four-sided polygons become two triangles.
 
-Refused, because it cannot be written yet: collisions of objects that can move
-and of vehicles (they have a mass, an inertia and a second, shrunk shape), and
-those made of boxes, spheres and capsules.
+A vehicle or another fragment gets its collision together with its model:
+
+```
+openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --collision car_col.obj --mods
+```
+
+- The objects of the collision are named after the original's parts
+  (`chassis`, `door_dside_f`, `bonnet`; the second part on a bone is
+  `name#2`). A wrong name is refused with the list of the right ones. Parts
+  that are not given stay.
+- A part keeps its mass, its centre of gravity and its inertia.
+
+Refused, because it cannot be written yet: wheels, and dictionaries that have
+nothing but spheres and capsules.
 
 ## What is missing, in order of value
 
-1. Collisions of objects that can move and of vehicles (in `.wbd` and
-   `.wft`): a new vehicle keeps the old one's collision.
-2. Models of several rigid pieces, and the "damaged" models of fragments.
-3. Animations (`.wad`).
-4. Sounds: a player, then replacing them.
-5. Effect lists (`.wpfl`).
-6. `.gxt` on the command line (`text --import` takes only `.wpl`).
-7. Navigation meshes and path nodes, not read yet.
-8. Scripts (`.sco`): only worth it with an assembler whose output matches the
+1. Models of several rigid pieces, and the "damaged" models of fragments.
+2. Animations (`.wad`).
+3. Sounds: a player, then replacing them.
+4. Effect lists (`.wpfl`).
+5. `.gxt` on the command line (`text --import` takes only `.wpl`).
+6. Navigation meshes and path nodes, not read yet.
+7. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.

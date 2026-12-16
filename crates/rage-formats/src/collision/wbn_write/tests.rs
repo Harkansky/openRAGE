@@ -3,6 +3,8 @@
 use super::*;
 use crate::wbn::{parse_wbd, parse_wbn};
 
+mod moving;
+
 const ROOT: u64 = Resource::ROOT;
 const COLLISIONS: u32 = 32;
 
@@ -33,7 +35,7 @@ impl Maker {
     fn composite(&mut self, bounds: &[Written]) -> Block {
         let mut composite = vec![0; COMPOSITE_SIZE];
         composite[0x04] = kind::COMPOSITE;
-        write_composite(&mut self.0, composite, bounds)
+        write_composite(&mut self.0, composite, bounds, box_of(bounds).2)
     }
 
     fn build(self) -> (Resource, u32) {
@@ -169,7 +171,7 @@ fn one_collision_of_a_dictionary_is_replaced() {
 fn what_cannot_be_written_is_refused() {
     let (res, flags) = wbd();
     let error = |which, mesh: &CollisionMesh| replace_collision(&res, flags, which, mesh).unwrap_err().to_string();
-    assert!(error(Which::Entry(1), &triangle(None)).contains("cannot be written yet"));
+    assert!(error(Which::Entry(1), &triangle(None)).contains("no hierarchy"));
     assert!(error(Which::Entry(2), &triangle(None)).contains("no bound 2"));
     assert!(can_replace(&res, Which::Entry(0)) && !can_replace(&res, Which::Entry(1)));
     let line = CollisionMesh { positions: vec![[0.0; 3], [1.0; 3], [2.0; 3]], ..triangle(None) };

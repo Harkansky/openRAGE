@@ -255,7 +255,8 @@ fn collision_entry(template: &Resource, bound: Option<&str>) -> Result<Which> {
 }
 
 /// Writes OBJ meshes as the collision of a `.wbn`, or as the one of a `.wbd`
-/// that `bound` names. `names` are the game's collision materials by type.
+/// that `bound` names: for a thing that moves, one shape per OBJ object.
+/// `names` are the game's collision materials by type.
 pub fn import_collision(
     (template, flags): (&Resource, u32),
     vpath: &str,
@@ -269,7 +270,105 @@ pub fn import_collision(
         false => Which::File,
     };
     let (mesh, materials) = super::collision_mesh(meshes, names);
-    let file = c::replace_collision(template, flags, which, &mesh)?;
+    let file = match which {
+        Which::Entry(i) if !c::can_replace(template, which) => {
+            let shapes: Vec<_> = objects(meshes).iter().map(|(_, o)| super::collision_mesh(o, names).0).collect();
+            c::replace_shapes(template, flags, i, &shapes)?
+        }
+        _ => c::replace_collision(template, flags, which, &mesh)?,
+    };
     let written = c::check_written(&Resource::from_rsc5(&file)?, which).context("the written collision")?;
     Ok(ImportedCollision { file, materials, bounds: written.bounds, triangles: written.triangles })
+}
+
+/// The meshes of each OBJ object with its name, in the order they first appear.
+/// [`ObjMesh`]es are one per material and can belong to several objects.
+fn objects(meshes: &[ObjMesh]) -> Vec<(String, Vec<ObjMesh>)> {
+    let mut out: Vec<(String, Vec<ObjMesh>)> = Vec::new();
+    for m in meshes {
+        let part = |corner: u32| m.parts.get(corner as usize).copied().unwrap_or(0);
+        let mut used: Vec<u16> = Vec::new();
+        for t in m.indices.as_chunks::<3>().0 {
+            if !used.contains(&part(t[0])) {
+                used.push(part(t[0]));
+            }
+        }
+        for p in used {
+            let of_part = m.indices.as_chunks::<3>().0.iter().filter(|t| part(t[0]) == p);
+            let mesh = ObjMesh { indices: of_part.flatten().copied().collect(), ..m.clone() };
+            let name = m.part_names.get(usize::from(p)).cloned().unwrap_or_default();
+            match out.iter_mut().find(|(n, _)| *n == name) {
+                Some((_, o)) => o.push(mesh),
+                None => out.push((name, vec![mesh])),
+            }
+        }
+    }
+    out
+}
+
+/// The names of the parts of a fragment's collision that can be replaced:
+/// their bones'; the second one on a bone is `name#2`.
+pub fn collision_parts(template: &Resource) -> Result<Vec<(usize, String)>> {
+    let skeleton = w::read_at(template, Place::Main)?.skeleton.unwrap_or_default();
+    let mut on_bone: HashMap<usize, usize> = HashMap::new();
+    let mut out = Vec::new();
+    for (i, part) in c::fragment_parts(template)?.into_iter().enumerate() {
+        let before = on_bone.entry(part.bone).or_default();
+        *before += 1;
+        let bone = skeleton.bones.get(part.bone).map_or_else(|| format!("part_{}", part.bone), |b| b.name.clone());
+        if part.replaceable {
+            out.push((i, if *before > 1 { format!("{bone}#{before}") } else { bone }));
+        }
+    }
+    Ok(out)
+}
+
+/// Writes OBJ meshes as parts of a fragment's (`.wft`) collision: an object
+/// named like one of [`collision_parts`] replaces it, the others stay.
+pub fn import_fragment_collision(
+    (template, flags): (&Resource, u32),
+    meshes: &[ObjMesh],
+    names: &[String],
+) -> Result<ImportedCollision> {
+    let parts = collision_parts(template)?;
+    let all = || parts.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ");
+    let mut shapes: Vec<(usize, Vec<ObjMesh>)> = Vec::new();
+    for (name, object) in objects(meshes) {
+        let Some(&(i, _)) = parts.iter().find(|(_, part)| part.eq_ignore_ascii_case(&name)) else {
+            bail!("the collision's object {name:?} is named after no part of the original's, which are {}", all());
+        };
+        match shapes.iter_mut().find(|(part, _)| *part == i) {
+            Some((_, o)) => o.extend(object),
+            None => shapes.push((i, object)),
+        }
+    }
+    let materials = super::collision_mesh(meshes, names).1;
+    let shapes: Vec<_> = shapes.into_iter().map(|(i, o)| (i, super::collision_mesh(&o, names).0)).collect();
+    let file = c::replace_fragment_parts(template, flags, &shapes)?;
+    let back = Resource::from_rsc5(&file)?;
+    let mut triangles = 0;
+    for (i, _) in &shapes {
+        triangles += c::check_written(&back, Which::Part(*i)).context("the written collision")?.triangles;
+    }
+    Ok(ImportedCollision { file, materials, bounds: shapes.len(), triangles })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn objects_are_split_where_they_share_a_material() {
+        let text =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\no door\nusemtl A\nf 1 2 3\no body\nf 1 2 4\nusemtl B\nf 2 3 4\n";
+        let objects = objects(&super::super::read(text).unwrap());
+        let found: Vec<(&str, Vec<(&str, usize)>)> = objects
+            .iter()
+            .map(|(n, o)| (n.as_str(), o.iter().map(|m| (m.material.as_str(), m.indices.len())).collect()))
+            .collect();
+        assert_eq!(found, [("door", vec![("A", 3)]), ("body", vec![("A", 3), ("B", 3)])]);
+        // Corners of other objects do not come along.
+        let (mesh, _) = super::super::collision_mesh(&objects[0].1, &[]);
+        assert_eq!(mesh.indices.len(), 3);
+    }
 }

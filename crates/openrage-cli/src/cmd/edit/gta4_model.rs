@@ -16,15 +16,23 @@ pub(super) fn replace(game_dir: &Path, vpath: &str, raw: &[u8], obj: &Path, o: &
             "{vpath} is not a drawable (.wdr), fragment (.wft), drawable dictionary (.wdd) or collision (.wbn, .wbd)"
         );
     }
-    if o.collision.is_some() {
-        bail!("--collision is for GTA V's drawables (.ydr); GTA IV models keep theirs");
+    if o.collision.is_some() && !vpath.to_ascii_lowercase().ends_with(".wft") {
+        bail!("--collision: only a GTA IV fragment (.wft) has a collision; that of other models is in a .wbd or .wbn");
     }
     let (_, flags) = rage_resource::rsc5_header(raw).with_context(|| format!("{vpath} is not a resource"))?;
     let template = rage_resource::Resource::from_rsc5(raw)?;
     let (levels, textures) = read_levels(obj, o)?;
     let options = ImportOptions { shader: o.shader, drawable: o.drawable };
-    let imported = gta4::import((&template, flags), vpath, levels, &textures, options)?;
+    let mut imported = gta4::import((&template, flags), vpath, levels, &textures, options)?;
     report(&imported)?;
+    if let Some(collision) = o.collision {
+        let (_, flags) = rage_resource::rsc5_header(&imported.file).context("the written model is not a resource")?;
+        let template = rage_resource::Resource::from_rsc5(&imported.file)?;
+        let names = openrage_app::models::gta4_collision_material_names(game_dir);
+        let done = gta4::import_fragment_collision((&template, flags), &read_obj(collision)?, &names)?;
+        report_collision(&done);
+        imported.file = done.file;
+    }
     // Found before anything is written: without it the model would show no texture.
     let dictionary = if imported.outside.is_empty() {
         None
@@ -49,10 +57,19 @@ fn replace_collision(game_dir: &Path, vpath: &str, raw: &[u8], obj: &Path, o: &R
     }
     let (_, flags) = rage_resource::rsc5_header(raw).with_context(|| format!("{vpath} is not a resource"))?;
     let template = rage_resource::Resource::from_rsc5(raw)?;
-    let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
-    let meshes = openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))?;
+    let meshes = read_obj(obj)?;
     let names = openrage_app::models::gta4_collision_material_names(game_dir);
     let done = gta4::import_collision((&template, flags), vpath, &meshes, &names, o.drawable)?;
+    report_collision(&done);
+    save_model(game_dir, vpath, obj, done.file, o, None)
+}
+
+fn read_obj(obj: &Path) -> Result<Vec<openrage_app::obj::ObjMesh>> {
+    let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
+    openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))
+}
+
+fn report_collision(done: &gta4::ImportedCollision) {
     for (material, name) in &done.materials {
         match name {
             Some(n) => outln!("collision material {material:<20} → {n}"),
@@ -60,7 +77,6 @@ fn replace_collision(game_dir: &Path, vpath: &str, raw: &[u8], obj: &Path, o: &R
         }
     }
     outln!("collision: {} triangles in {} bounds, {}", done.triangles, done.bounds, human(done.file.len() as u64));
-    save_model(game_dir, vpath, obj, done.file, o, None)
 }
 
 fn is_dictionary(vpath: &str) -> bool {

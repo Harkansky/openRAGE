@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use rage_resource::{Resource, ResourceError};
 
-use super::surface::{Triangle, polygons};
+use super::shapes::{OwnShape, own_shapes};
 use super::*;
 use crate::ybn_write::{LEAF_ITEMS, SUBTREE_NODES};
 
@@ -36,29 +36,134 @@ impl std::ops::AddAssign for Checked {
 /// checked as well (neighbours, boxes, hierarchy).
 pub fn check_bound(template: &Resource, flags: u32, which: Which) -> Result<Checked, ResourceError> {
     let before = read(template, which)?;
+    let mesh = mesh_of(&before.triangles);
+    let file = replace_collision(template, flags, which, &mesh)?;
+    let after = read(&Resource::from_rsc5(&file)?, which).map_err(|e| bad(format!("after writing: {e}")))?;
+    let mut checked = compared(&before.triangles, &after.triangles, before.step + after.step)?;
+    checked.bounds = before.bounds;
+    Ok(checked)
+}
+
+/// Like [`check_bound`] for the shapes of a thing that moves, an entry of a
+/// `.wbd`. `None`: it cannot be replaced, or is round and has no triangles to
+/// compare.
+pub fn check_shapes(template: &Resource, flags: u32, entry: usize) -> Result<Option<Checked>, ResourceError> {
+    let which = Which::Entry(entry);
+    if !has_shapes(template, entry) {
+        return Ok(None);
+    }
+    let Some(shapes) = own_shapes(template, which)? else { return Ok(None) };
+    let meshes: Vec<CollisionMesh> = shapes.iter().map(|(_, t)| mesh_of(t)).collect();
+    let back = Resource::from_rsc5(&replace_shapes(template, flags, entry, &meshes)?)?;
+    let after = own_shapes(&back, which)?.ok_or_else(|| bad("the written shapes are gone"))?;
+    if after.len() != shapes.len() {
+        return Err(bad(format!("{} shapes became {}", shapes.len(), after.len())));
+    }
+    let mut checked = Checked::default();
+    for (old, new) in shapes.iter().zip(&after) {
+        checked += same_shape((template, old), (&back, new))?;
+    }
+    Ok(Some(checked))
+}
+
+/// Writes all parts of a fragment's collision that have triangles anew at
+/// once and compares them. Also gives the number of parts left out (wheels, round ones).
+pub fn check_fragment(template: &Resource, flags: u32) -> Result<(Checked, usize), ResourceError> {
+    let parts = fragment_parts(template)?;
+    let mut shapes = Vec::new();
+    for i in 0..parts.len() {
+        if let Some(mut own) = own_shapes(template, Which::Part(i))? {
+            shapes.extend(own.pop().map(|s| (i, s)));
+        }
+    }
+    let left_out = parts.len() - shapes.len();
+    let meshes: Vec<(usize, CollisionMesh)> = shapes.iter().map(|(i, (_, t))| (*i, mesh_of(t))).collect();
+    let back = Resource::from_rsc5(&replace_fragment_parts(template, flags, &meshes)?)?;
+    let mut checked = Checked::default();
+    for (i, old) in &shapes {
+        let new = own_shapes(&back, Which::Part(*i))?.and_then(|mut s| s.pop());
+        let new = new.ok_or_else(|| bad(format!("part {i} is gone")))?;
+        checked += same_shape((template, old), (&back, &new)).map_err(|e| bad(format!("part {i}: {e}")))?;
+        // Centre of gravity, inertia and volume.
+        if template.bytes(old.0 + 0x50, 0x20)? != back.bytes(new.0 + 0x50, 0x20)? {
+            return Err(bad(format!("the mass of part {i} changed")));
+        }
+    }
+    let composite = |r: &Resource| {
+        let at = crate::wdr::fragment_bound(r).ok_or_else(|| bad("the collision is gone"))?;
+        Ok::<_, ResourceError>([vec3(r, at + 0x20)?, vec3(r, at + 0x10)?])
+    };
+    // A simple box has no room around its vertices; as a shape with polygons it gets 0.041
+    // on every side, and up to √3 times that where it is turned.
+    let simple = shapes.iter().any(|(_, (at, _))| template.u8(at + 0x04).is_ok_and(|k| k == kind::BOX));
+    let grown = if simple { 0.08 } else { 5e-3 };
+    let (old, new) = (composite(template)?, composite(&back)?);
+    let fits = |less: f32, more: f32| less - more >= -5e-3 && less - more <= grown;
+    if !(0..3).all(|k| fits(old[0][k], new[0][k]) && fits(new[1][k], old[1][k])) {
+        return Err(bad(format!("the box of the collision changed from {old:?} to {new:?}")));
+    }
+    Ok((checked, left_out))
+}
+
+/// Checks a written shape against the one it was made from.
+fn same_shape((a, old): (&Resource, &OwnShape), (b, new): (&Resource, &OwnShape)) -> Result<Checked, ResourceError> {
+    check_neighbours(a, old.0)?;
+    check_shape(b, new.0)?;
+    let checked = compared(&old.1, &new.1, step(a, old.0)? + step(b, new.0)?)?;
+    Ok(Checked { bounds: 1, ..checked })
+}
+
+/// The largest step of a bound's vertex grid.
+fn step(res: &Resource, at: u64) -> Result<f32, ResourceError> {
+    Ok(vec3(res, at + 0x90)?.into_iter().fold(0.0, f32::max))
+}
+
+/// Checks a written shape: its neighbours, and both lists of vertices inside its box.
+fn check_shape(res: &Resource, at: u64) -> Result<(), ResourceError> {
+    check_neighbours(res, at)?;
+    let count = u64::from(res.u32(at + 0xC8)?);
+    let (low, high) = (vec3(res, at + 0x20)?, vec3(res, at + 0x10)?);
+    let grid = (vec3(res, at + 0x90)?, vec3(res, at + 0xA0)?);
+    for list in [0xB0, 0x84] {
+        let places = crate::ybn::quantized_vertices(res, (ptr(res, at + list)?, count), grid.0, grid.1)?;
+        if !places.iter().all(|p| (0..3).all(|k| p[k] >= low[k] && p[k] <= high[k])) {
+            return Err(bad("a vertex lies outside its box"));
+        }
+    }
+    Ok(())
+}
+
+/// The triangles as a mesh, each with corners of its own.
+fn mesh_of(triangles: &[Triangle]) -> CollisionMesh {
     let mut mesh = CollisionMesh::default();
-    for t in &before.triangles {
+    for t in triangles {
         let first = mesh.positions.len() as u32;
         mesh.positions.extend(t.corners);
         mesh.indices.extend([first, first + 1, first + 2]);
         mesh.materials.push(Some(t.entry as u8));
     }
-    let file = replace_collision(template, flags, which, &mesh)?;
-    let after = read(&Resource::from_rsc5(&file)?, which).map_err(|e| bad(format!("after writing: {e}")))?;
+    mesh
+}
+
+/// Compares the triangles of a collision before and after. `step`: those of both grids.
+fn compared(before: &[Triangle], after: &[Triangle], step: f32) -> Result<Checked, ResourceError> {
     let kept: Vec<&Triangle> =
-        before.triangles.iter().filter(|t| normal_and_area(t.corners).is_some_and(|n| n.1 > 0.0)).collect();
-    let mut checked =
-        Checked { bounds: before.bounds, triangles: kept.len(), empty: before.triangles.len() - kept.len(), flags: 0 };
-    if kept.len() != after.triangles.len() {
-        return Err(bad(format!("{} triangles became {}", kept.len(), after.triangles.len())));
+        before.iter().filter(|t| normal_and_area(t.corners).is_some_and(|n| n.1 > 0.0)).collect();
+    if kept.len() != after.len() {
+        return Err(bad(format!("{} triangles became {}", kept.len(), after.len())));
     }
-    let slack = (before.step + after.step) * 0.75 + 1e-4;
-    checked.flags = compare(&kept, &after.triangles, slack)?;
-    Ok(checked)
+    let flags = compare(&kept, after, step * 0.75 + 1e-4)?;
+    Ok(Checked { bounds: 0, triangles: kept.len(), empty: before.len() - kept.len(), flags })
 }
 
 /// Reads a written collision back and checks its structure.
 pub fn check_written(res: &Resource, which: Which) -> Result<Checked, ResourceError> {
+    if matches!(which, Which::Part(_)) || !can_replace(res, which) {
+        let shapes = own_shapes(res, which)?.ok_or_else(|| bad("the written shapes are gone"))?;
+        shapes.iter().try_for_each(|(at, _)| check_shape(res, *at))?;
+        let triangles = shapes.iter().map(|(_, t)| t.len()).sum();
+        return Ok(Checked { bounds: shapes.len(), triangles, ..Default::default() });
+    }
     let back = read(res, which)?;
     Ok(Checked { bounds: back.bounds, triangles: back.triangles.len(), ..Default::default() })
 }
@@ -122,17 +227,18 @@ fn node(res: &Resource, nodes: u64, i: usize) -> Result<([u16; 6], usize, usize)
     Ok(([s(0), s(2), s(4), s(6), s(8), s(10)], s(12) as usize, b[14] as usize))
 }
 
-/// Checks the hierarchy of a bound as the game builds them: leaves of at most
-/// four polygons that cover all of them in order, boxes around them, sizes
-/// that add up, subtree headers, and neighbours that share the edge.
-fn check_structure(res: &Resource, at: u64) -> Result<(), ResourceError> {
+/// The vertices of polygon `p` in the list at `first`.
+fn corners(res: &Resource, first: u64, p: usize) -> Result<Vec<u16>, ResourceError> {
+    let b = res.bytes(first + p as u64 * 32, 32)?;
+    let c = [16, 18, 20, 22].map(|o| u16::from_le_bytes([b[o], b[o + 1]]));
+    Ok(if c[3] == 0 { c[..3].to_vec() } else { c.to_vec() })
+}
+
+/// Checks that the polygons a bound names as neighbours share the edge.
+fn check_neighbours(res: &Resource, at: u64) -> Result<(), ResourceError> {
     let polys = res.u32(at + 0xCC)? as usize;
     let first = ptr(res, at + 0x8C)?;
-    let corners = |p: usize| -> Result<Vec<u16>, ResourceError> {
-        let b = res.bytes(first + p as u64 * 32, 32)?;
-        let c = [16, 18, 20, 22].map(|o| u16::from_le_bytes([b[o], b[o + 1]]));
-        Ok(if c[3] == 0 { c[..3].to_vec() } else { c.to_vec() })
-    };
+    let corners = |p: usize| corners(res, first, p);
     for p in 0..polys {
         let c = corners(p)?;
         for k in 0..c.len() {
@@ -146,6 +252,17 @@ fn check_structure(res: &Resource, at: u64) -> Result<(), ResourceError> {
             }
         }
     }
+    Ok(())
+}
+
+/// Checks the hierarchy of a bound as the game builds them: leaves of at most
+/// four polygons that cover all of them in order, boxes around them, sizes
+/// that add up, subtree headers.
+fn check_structure(res: &Resource, at: u64) -> Result<(), ResourceError> {
+    check_neighbours(res, at)?;
+    let polys = res.u32(at + 0xCC)? as usize;
+    let first = ptr(res, at + 0x8C)?;
+    let corners = |p: usize| corners(res, first, p);
 
     let bvh = ptr(res, at + 0xE0)?;
     let (nodes, count) = (ptr(res, bvh)?, res.u32(bvh + 0x04)? as usize);

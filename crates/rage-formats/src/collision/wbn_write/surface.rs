@@ -3,6 +3,7 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::{bad, middle, ptr, vec3};
+use crate::wbn::kind;
 
 /// A triangle of a bound (a polygon of four corners is two).
 pub(super) struct Triangle {
@@ -24,13 +25,18 @@ pub(super) fn polygons(res: &Resource, at: u64) -> Result<Vec<Triangle>, Resourc
         vec3(res, at + 0xA0)?,
     )?;
     let list = ptr(res, at + 0xD0)?;
-    let materials: Vec<u32> =
-        (0..u64::from(res.u32(at + 0xD8)?.min(256))).map(|i| res.u32(list + i * 4)).collect::<Result<_, _>>()?;
+    // A box has no list: it has the first material.
+    let count = if res.u8(at + 0x04)? == kind::BOX { 0 } else { res.u32(at + 0xD8)?.min(256) };
+    let materials: Vec<u32> = (0..u64::from(count)).map(|i| res.u32(list + i * 4)).collect::<Result<_, _>>()?;
     let first = ptr(res, at + 0x8C)?;
     let mut out = Vec::new();
     for i in 0..polys {
         let p = res.bytes(first + i * 32, 32)?;
-        let entry = *materials.get(p[12] as usize).ok_or_else(|| bad("a polygon has no material"))?;
+        let entry = match materials.get(p[12] as usize) {
+            Some(entry) => *entry,
+            None if count == 0 => 0,
+            None => return Err(bad("a polygon has no material")),
+        };
         let index = [16, 18, 20, 22].map(|o| u16::from_le_bytes([p[o], p[o + 1]]));
         let corner = |k: usize| {
             places.get(index[k] as usize).copied().ok_or_else(|| bad("a polygon points at a missing vertex"))
