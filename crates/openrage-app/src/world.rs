@@ -28,7 +28,7 @@ pub use archetype_textures::add_archetype_textures;
 mod shared;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 6";
+const CACHE_VERSION: &str = "openrage-world 7";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -45,6 +45,9 @@ pub struct Archetype {
     /// The drawable dictionary (without `.ydd`) its model is kept in, if
     /// it has no file of its own (most of GTA V's low-detail stand-ins).
     pub drawables: Option<String>,
+    /// A shadow proxy: a plain closed hull around a tunnel or room (or a strip over a gap in its walls)
+    /// that only keeps the light out. The game draws it into shadow maps, never into view.
+    pub shadow_proxy: bool,
     /// For interiors (`CMloArchetypeDef`): the objects inside.
     pub interior: Vec<InteriorObject>,
 }
@@ -100,7 +103,33 @@ fn parse_doc(xml: &str) -> Option<roxmltree::Document<'_>> {
     .ok()
 }
 
+/// The `flags` of an entity or archetype (written as a signed or an unsigned number).
+fn flags(item: roxmltree::Node) -> u32 {
+    child(item, "flags").and_then(|f| f.attribute("value")?.parse::<i64>().ok()).unwrap_or(0) as u32
+}
+
+/// The flag of an archetype that is a [shadow proxy](Archetype::shadow_proxy).
+const SHADOW_PROXY: u32 = 1 << 11;
+
+/// Whether the game never draws this entity (an `Item` of a map file or an
+/// interior) as itself: a copy of a tunnel or room made only to be seen in
+/// reflections, in water or in a mirror, or only to cast its shadow. Such a
+/// copy lies over the walls it stands for, mostly without textures.
+fn never_in_view(e: roxmltree::Node) -> bool {
+    /// Only for shadows, only for reflections, only for those in water.
+    const ELSEWHERE_ONLY: u32 = 1 << 23 | 1 << 25 | 1 << 27;
+    const NOT_IN_REFLECTIONS: u32 = 1 << 24;
+    const MIRROR: u32 = 1 << 29;
+    let flags = flags(e);
+    // Rooms with a mirror give `MIRROR` to what is seen in the mirror as well as in the room (a barber's
+    // walls), always along with `NOT_IN_REFLECTIONS`; what is there for the mirror only has it alone.
+    flags & ELSEWHERE_ONLY != 0 || flags & (MIRROR | NOT_IN_REFLECTIONS) == MIRROR
+}
+
 /// Archetypes of one `.ytyp`.
+///
+/// The hulls that only cast shadows are known by their archetype alone: most of their entities have
+/// the flags of any other object.
 fn read_ytyp(xml: &str) -> Vec<(String, Archetype)> {
     let Some(doc) = parse_doc(xml) else { return Vec::new() };
     let Some(list) = child(doc.root_element(), "archetypes") else { return Vec::new() };
@@ -110,6 +139,7 @@ fn read_ytyp(xml: &str) -> Vec<(String, Archetype)> {
         let mut a = Archetype {
             textures: text(item, "textureDictionary"),
             drawables: text(item, "drawableDictionary"),
+            shadow_proxy: flags(item) & SHADOW_PROXY != 0,
             interior: Vec::new(),
         };
         if item.attribute("type") == Some("CMloArchetypeDef") {
@@ -129,6 +159,9 @@ fn read_ytyp(xml: &str) -> Vec<(String, Archetype)> {
                 ) else {
                     continue;
                 };
+                if never_in_view(e) {
+                    continue;
+                }
                 a.interior.push(InteriorObject { archetype: arch, position: p, rotation: r });
             }
         }
@@ -265,6 +298,9 @@ fn save(world: &World, path: &Path, index_changed: Option<i64>) -> Result<()> {
     for (name, a) in &world.archetypes {
         let (txd, ydd) = (a.textures.as_deref().unwrap_or(""), a.drawables.as_deref().unwrap_or(""));
         s.push_str(&format!("A\t{name}\t{txd}\t{ydd}\n"));
+        if a.shadow_proxy {
+            s.push_str(&format!("S\t{name}\n"));
+        }
         for o in &a.interior {
             let (p, r) = (o.position, o.rotation);
             s.push_str(&format!(
@@ -317,6 +353,7 @@ fn read_cache_line(w: &mut World, line: &str) -> Option<()> {
             a.textures = (!txd.is_empty()).then(|| (*txd).to_owned());
             a.drawables = (!ydd.is_empty()).then(|| (*ydd).to_owned());
         }
+        ["S", name] => w.archetypes.entry((*name).to_owned()).or_default().shadow_proxy = true,
         ["I", vpath] => w.with_interiors.push((*vpath).to_owned()),
         ["P", child, parent] => {
             w.parents.insert((*child).to_owned(), (*parent).to_owned());
@@ -606,10 +643,20 @@ fn push_entity(world: &World, e: roxmltree::Node, lod: &EntityLod, out: &mut Vec
     else {
         return;
     };
+    if never_in_view(e) {
+        return;
+    }
+    let shadow_proxy = |name: &str| find_named(&world.archetypes, name).is_some_and(|(_, a)| a.shadow_proxy);
+    if shadow_proxy(&arch) {
+        return;
+    }
     let interior = find_named(&world.archetypes, &arch).map(|(_, a)| a.interior.as_slice()).unwrap_or_default();
-    if e.attribute("type") == Some("CMloInstanceDef") || !interior.is_empty() {
-        let place = math::from_trs(p, conjugate(r), [1.0; 3]);
-        out.extend(interior.iter().map(|o| {
+    let instance = e.attribute("type") == Some("CMloInstanceDef");
+    if instance || !interior.is_empty() {
+        // Unlike every other entity, the instance of an interior has its rotation stored as it is
+        // (GTA V and RDR2), while the objects inside have theirs inverted.
+        let place = math::from_trs(p, if instance { r } else { conjugate(r) }, [1.0; 3]);
+        out.extend(interior.iter().filter(|o| !shadow_proxy(&o.archetype)).map(|o| {
             let local = math::from_trs(o.position, conjugate(o.rotation), [1.0; 3]);
             lod.entity(Placed { archetype: o.archetype.clone(), transform: math::mul(&place, &local) }, true)
         }));
@@ -885,7 +932,7 @@ pub fn scene_bounds(
     (lo[0] <= hi[0]).then_some((lo, hi))
 }
 
-/// Map files store entity rotations inverted.
+/// Map files store entity rotations inverted (but not those of interior instances, see [`push_entity`]).
 fn conjugate(q: [f32; 4]) -> [f32; 4] {
     [-q[0], -q[1], -q[2], q[3]]
 }
@@ -903,6 +950,7 @@ mod tests {
         let int = Archetype {
             textures: None,
             drawables: None,
+            shadow_proxy: false,
             interior: vec![InteriorObject {
                 archetype: "wall_01".into(),
                 position: [1.0, 0.0, 0.0],
