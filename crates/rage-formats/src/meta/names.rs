@@ -87,15 +87,14 @@ pub fn registered() -> usize {
     extra().read().map(|m| m.len()).unwrap_or(0)
 }
 
-fn lookup(hash: u32, builtin_first: bool) -> Option<String> {
-    let from_builtin = || {
-        builtin()
-            .get(&hash)
-            .map(|s| (*s).to_owned())
-            .or_else(|| exact().read().ok().and_then(|m| m.get(&hash).cloned()))
-    };
+/// A registered name for `hash`, if reading it back (with `back`) gives the
+/// same hash: a word with capitals is known under two hashes (as written and
+/// in lowercase), and printing it for the wrong one would change the hash when
+/// the XML is converted back.
+fn registered_name(hash: u32, back: fn(&str) -> u32) -> Option<String> {
+    let from_exact = || exact().read().ok().and_then(|m| m.get(&hash).cloned());
     let from_extra = || extra().read().ok().and_then(|m| m.get(&hash).cloned());
-    if builtin_first { from_builtin().or_else(from_extra) } else { from_extra().or_else(from_builtin) }
+    [from_extra(), from_exact()].into_iter().flatten().find(|name| back(name) == hash)
 }
 
 /// A structure, field or enum name: the known name or `hash_XXXXXXXX`; empty for 0.
@@ -103,7 +102,11 @@ pub fn field(hash: u32) -> String {
     if hash == 0 {
         return String::new();
     }
-    lookup(hash, true).unwrap_or_else(|| format!("hash_{hash:08X}"))
+    builtin()
+        .get(&hash)
+        .map(|s| (*s).to_owned())
+        .or_else(|| registered_name(hash, parse))
+        .unwrap_or_else(|| format!("hash_{hash:08X}"))
 }
 
 /// A hash value stored in a field (usually a model, texture or other asset
@@ -112,7 +115,9 @@ pub fn value(hash: u32) -> String {
     if hash == 0 {
         return String::new();
     }
-    lookup(hash, false).unwrap_or_else(|| format!("hash_{hash:08X}"))
+    registered_name(hash, parse_value)
+        .or_else(|| builtin().get(&hash).map(|s| (*s).to_owned()))
+        .unwrap_or_else(|| format!("hash_{hash:08X}"))
 }
 
 /// Built-in names to their hashes (a name listed under several hashes keeps the first).
@@ -197,6 +202,24 @@ mod tests {
         assert_eq!(value(joaat("openrageFieldWord")), "openrageFieldWord");
         assert_eq!(field(joaat("openrage_lower_word")), "openrage_lower_word");
         assert_eq!(parse("openrage_lower_word"), joaat("openrage_lower_word"));
+    }
+
+    #[test]
+    fn a_registered_name_is_printed_only_where_it_reads_back_to_the_same_hash() {
+        register_words(["OpenrageRoundTrip"]);
+        let as_written = jenkins_bytes(b"OpenrageRoundTrip");
+        let lowercase = joaat("OpenrageRoundTrip");
+        assert_ne!(as_written, lowercase);
+        // A field is hashed as written, a value in lowercase.
+        assert_eq!(field(as_written), "OpenrageRoundTrip");
+        assert_eq!(value(lowercase), "OpenrageRoundTrip");
+        // The other hash of the same word stays a hash instead of changing on the way back.
+        assert_eq!(value(as_written), format!("hash_{as_written:08X}"));
+        assert_eq!(field(lowercase), format!("hash_{lowercase:08X}"));
+        for h in [as_written, lowercase] {
+            assert_eq!(parse(&field(h)), h);
+            assert_eq!(parse_value(&value(h)), h);
+        }
     }
 
     #[test]
