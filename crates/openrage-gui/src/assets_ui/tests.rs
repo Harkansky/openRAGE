@@ -214,15 +214,15 @@ fn show_first(ui: &AppWindow, category: Category, list: Vec<Asset>) {
 }
 
 #[test]
-fn a_person_of_gta6_has_a_shared_body_but_no_picture_and_no_3d_button() {
+fn a_person_of_gta6_has_a_3d_button_only_with_a_kit() {
     let game = game_with("assets-gta6-ped", "game_scarlett_master.exe");
     let ui = open_game(&game, SECTION_FILES);
     let body = "a.rpf/ambient_malebody.#ft";
     let mut person = asset("hash_00C0FFE1", "", "civilian");
     (person.game, person.category) = (Game::Gta6, Category::Peds);
     person.ids = vec![("body".into(), body.into()), ("meta".into(), "a.rpf/metapeds.#mt".into())];
-    let mut animal = person.clone();
-    animal.model_path = Some("a.rpf/cra_toad.#ft".into());
+    let mut with_kit = person.clone();
+    with_kit.model_path = Some("a.rpf/somebody.#kit".into());
 
     show_first(&ui, Category::Peds, vec![person]);
     assert!(!ui.get_asset_detail_has_model() && !ui.get_asset_detail_has_picture());
@@ -232,7 +232,7 @@ fn a_person_of_gta6_has_a_shared_body_but_no_picture_and_no_3d_button() {
     assert!(nav_shows(&ui, "Show in File Explorer"), "the details are open");
     assert!(!nav_shows(&ui, "Open in 3D view"));
 
-    show_first(&ui, Category::Peds, vec![animal]);
+    show_first(&ui, Category::Peds, vec![with_kit]);
     assert!(nav_shows(&ui, "Open in 3D view"));
 }
 

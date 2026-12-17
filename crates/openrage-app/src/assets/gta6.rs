@@ -98,40 +98,40 @@ fn bare_hash(text: &str) -> Option<u32> {
 }
 
 /// The number in `0x64C136F030398043` or `hash_64C136F030398043`.
-fn bare_hash64(text: &str) -> Option<u64> {
+pub(crate) fn bare_hash64(text: &str) -> Option<u64> {
     let digits = text.strip_prefix("hash_").or_else(|| text.strip_prefix("0x"))?;
     (digits.len() == 16).then(|| u64::from_str_radix(digits, 16).ok())?
 }
 
 /// The hash of a value that names something (a model, a label): 0 for none.
-fn value_hash(text: &str) -> u32 {
+pub(crate) fn value_hash(text: &str) -> u32 {
     bare_hash(text).unwrap_or_else(|| if text.is_empty() { 0 } else { joaat(text) })
 }
 
 /// The hash of a field, type or enum name; these are hashed as they are spelled.
-fn name_hash(name: &str) -> u32 {
+pub(crate) fn name_hash(name: &str) -> u32 {
     bare_hash(name).unwrap_or_else(|| jenkins_bytes(name.as_bytes()))
 }
 
 /// The child element with this name, whether the XML spells it or its hash.
-fn child<'a, 'i>(node: Xml<'a, 'i>, name: &str) -> Option<Xml<'a, 'i>> {
+pub(crate) fn child<'a, 'i>(node: Xml<'a, 'i>, name: &str) -> Option<Xml<'a, 'i>> {
     let hash = name_hash(name);
     node.children().find(|c| c.is_element() && name_hash(c.tag_name().name()) == hash)
 }
 
 /// The hash in the child element with this name; `None` if it is absent or 0.
-fn child_hash(node: Xml, name: &str) -> Option<u32> {
+pub(crate) fn child_hash(node: Xml, name: &str) -> Option<u32> {
     let text = super::vehicles::simple_value(child(node, name)?)?;
     Some(value_hash(&text)).filter(|h| *h != 0)
 }
 
 /// The elements in the list named `name`.
-fn list<'a, 'i>(node: Xml<'a, 'i>, name: &str) -> Vec<Xml<'a, 'i>> {
+pub(crate) fn list<'a, 'i>(node: Xml<'a, 'i>, name: &str) -> Vec<Xml<'a, 'i>> {
     child(node, name).map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default()
 }
 
 /// The items of the type with this hash, anywhere in a file.
-fn items_of<'a, 'i>(doc: &'a Document<'i>, kind: u32) -> impl Iterator<Item = Xml<'a, 'i>> {
+pub(crate) fn items_of<'a, 'i>(doc: &'a Document<'i>, kind: u32) -> impl Iterator<Item = Xml<'a, 'i>> {
     doc.descendants().filter(move |n| n.attribute("type").is_some_and(|t| name_hash(t) == kind))
 }
 
@@ -233,32 +233,32 @@ impl Texts {
 }
 
 /// A folder of an archive, or a whole archive.
-struct Folder {
-    rpf: Arc<Rpf9>,
+pub(crate) struct Folder {
+    pub(crate) rpf: Arc<Rpf9>,
     /// Its path in that archive.
     dir: String,
     /// Its virtual path.
-    path: String,
+    pub(crate) path: String,
 }
 
 /// A file of a folder: its index in the archive, its size unpacked and its
 /// virtual path.
-struct File {
-    index: usize,
+pub(crate) struct File {
+    pub(crate) index: usize,
     size: u64,
-    path: String,
+    pub(crate) path: String,
 }
 
 impl File {
     /// Its name without folders (`adder.#ft`).
-    fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
     }
 }
 
 impl Folder {
     /// The folder or archive at a virtual path (mods included).
-    fn open(game_dir: &Path, path: &str) -> Option<Self> {
+    pub(crate) fn open(game_dir: &Path, path: &str) -> Option<Self> {
         match rage_mods::resolve(game_dir, path, None).ok()?.0 {
             Node::Rpf9Dir(rpf, dir) => Some(Self { rpf, dir, path: path.to_owned() }),
             _ => None,
@@ -266,7 +266,7 @@ impl Folder {
     }
 
     /// Everything below the folder, without what is in archives there.
-    fn files(&self) -> Vec<File> {
+    pub(crate) fn files(&self) -> Vec<File> {
         let Ok(entries) = self.rpf.entries() else { return Vec::new() };
         let inside = |name: &str| {
             let start = name.get(..self.dir.len()).filter(|s| s.eq_ignore_ascii_case(&self.dir))?;
@@ -280,7 +280,7 @@ impl Folder {
     }
 
     /// The archives below the folder whose name is wanted (not those inside them).
-    fn archives(&self, wanted: fn(&str) -> bool) -> Vec<Folder> {
+    pub(crate) fn archives(&self, wanted: fn(&str) -> bool) -> Vec<Folder> {
         let Ok(entries) = self.rpf.entries() else { return Vec::new() };
         self.files()
             .into_par_iter()
@@ -292,7 +292,7 @@ impl Folder {
             .collect()
     }
 
-    fn xml(&self, file: &File) -> Option<String> {
+    pub(crate) fn xml(&self, file: &File) -> Option<String> {
         crate::metadata::from_rpf9(&self.rpf, file.index).ok().map(|xml| xml.text)
     }
 
@@ -305,7 +305,7 @@ impl Folder {
 
 /// Model files by the hash of their name.
 #[derive(Default)]
-struct Models(HashMap<u32, String>);
+pub(crate) struct Models(pub(crate) HashMap<u32, String>);
 
 impl Models {
     fn of(folders: &[Folder]) -> Self {

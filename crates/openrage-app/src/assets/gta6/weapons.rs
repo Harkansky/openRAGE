@@ -1,7 +1,8 @@
 //! Weapons of GTA VI, from `weapon_metadata.rpf`. A weapon names its
 //! elements, and an assembly with the parts that may go into each of its
 //! slots; an element names its model. The model of a weapon is that of its
-//! first element: of a gun, the piece the other parts are fixed to.
+//! first element: of a gun, the piece the other parts are fixed to, which
+//! the model loading does ([`crate::gta6::guns`]).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,23 +14,23 @@ use super::super::vehicles::Fields;
 use super::super::{Asset, Category, Stat};
 use super::{File, Folder, Models, Names, child, child_hash, field, items_of, label, list, name_hash, value_hash};
 
-const METADATA: &str = "packs.rpf/packs/base/data/weapons/weapon_metadata.rpf";
-const MODELS: &str = "data.rpf/models/weapons.rpf";
+pub(crate) const METADATA: &str = "packs.rpf/packs/base/data/weapons/weapon_metadata.rpf";
+pub(crate) const MODELS: &str = "data.rpf/models/weapons.rpf";
 
 /// The type of the index of those files; it has the weapons' names as text.
 const INDEX: u32 = 0x3021_E8C0;
 /// The types of a weapon, an element and an assembly.
-const WEAPON: u32 = 0x454C_2E3B;
-const ELEMENT: u32 = 0x8549_2DC3;
-const ASSEMBLY: u32 = 0x5AD6_772F;
+pub(crate) const WEAPON: u32 = 0x454C_2E3B;
+pub(crate) const ELEMENT: u32 = 0x8549_2DC3;
+pub(crate) const ASSEMBLY: u32 = 0x5AD6_772F;
 /// An element's model; a weapon's usual assembly; an assembly's slots, each
 /// with its name and the elements that fit in.
-const ELEMENT_MODEL: &str = "hash_873EF899";
-const USUAL_ASSEMBLY: &str = "hash_20FA4150";
-const SLOTS: &str = "hash_D566F590";
+pub(crate) const ELEMENT_MODEL: &str = "hash_873EF899";
+pub(crate) const USUAL_ASSEMBLY: &str = "hash_20FA4150";
+pub(crate) const SLOTS: &str = "hash_D566F590";
 const SLOT_NAME: &str = "hash_5CCEFFC2";
-const SLOT_OPTIONS: &str = "hash_C87176C1";
-const OPTION_ELEMENT: &str = "hash_CAC8083D";
+pub(crate) const SLOT_OPTIONS: &str = "hash_C87176C1";
+pub(crate) const OPTION_ELEMENT: &str = "hash_CAC8083D";
 /// What a magazine holds, and how far the weapon reaches.
 const CLIPS: &str = "hash_6D43951C";
 const RANGES: &str = "hash_3EECC1F9";
@@ -56,10 +57,7 @@ struct Weapon {
 
 pub(super) fn catalogue(game_dir: &Path) -> Vec<Asset> {
     let Some(metadata) = Folder::open(game_dir, METADATA) else { return Vec::new() };
-    let mut folders: Vec<Folder> = Folder::open(game_dir, MODELS).into_iter().collect();
-    // Tools and balls are props.
-    folders.extend(Folder::open(game_dir, super::props::PROPS).map(|f| f.archives(|_| true)).unwrap_or_default());
-    let models = Models::of(&folders);
+    let models = models(game_dir);
     let mut names = Names::new();
     models.stems().for_each(|s| names.add(s));
     let read = |file: &File| Some((file.path.clone(), metadata.xml(file)?));
@@ -73,6 +71,14 @@ pub(super) fn catalogue(game_dir: &Path) -> Vec<Asset> {
         found.assemblies.extend(part.assemblies);
     }
     found.weapons.iter().filter_map(|w| weapon(w, &found, &models, &names)).collect()
+}
+
+/// The models weapons may have.
+pub(crate) fn models(game_dir: &Path) -> Models {
+    let mut folders: Vec<Folder> = Folder::open(game_dir, MODELS).into_iter().collect();
+    // Tools and balls are props.
+    folders.extend(Folder::open(game_dir, super::props::PROPS).map(|f| f.archives(|_| true)).unwrap_or_default());
+    Models::of(&folders)
 }
 
 fn parse(xml: &str, path: &str, names: &Names) -> Found {
@@ -97,7 +103,7 @@ fn parse(xml: &str, path: &str, names: &Names) -> Found {
 }
 
 /// The hash in an item of a list of hashes.
-fn item_hash(item: Xml) -> Option<u32> {
+pub(crate) fn item_hash(item: Xml) -> Option<u32> {
     super::super::vehicles::simple_value(item).map(|v| value_hash(&v)).filter(|h| *h != 0)
 }
 

@@ -51,7 +51,7 @@ Status: Schritte 1–6 gebaut für GTA V, GTA IV mit seinen Episoden und GTA VI 
 |---|---|---|---|---|
 | Fahrzeuge | `vehicles.meta` (Modell, Anzeigename, Klasse, Hersteller), `handling.meta`, `carcols.meta`/`carvariations.meta` (Liveries, Mods); Modelle `*.yft` in `vehicles.rpf` + DLC-Packs | `vehicles.meta`/`handling.meta` (PSO/RBF) | `vehicles.ide`, `handling.dat` (Text) | `vehicle_metadata.rpf` (je Fahrzeug eine `.#mt`), `vehiclehandling.#mt`, Anzeigenamen aus `GLOBAL.#ldbmt`; Modelle `*.#ft` unter `levels/americas/vehicles/` |
 | Waffen | `weapons*.meta`, `weaponcomponents.meta`, `weaponarchetypes.meta` | `weapons.meta` | `weaponinfo.xml` | `weapon_metadata.rpf` (Waffen, Elemente, Zusammenbau); Modelle in `weapons.rpf`, einige unter den Props |
-| Peds | `peds.meta`, Komponenten aus `*.ymt` | `peds.meta` | `peds.ide` | `metapeds.#mt`; Namen aus den Dateinamen in `character_kits_streamed.rpf`; Skelette in `metaped_fragments.rpf` |
+| Peds | `peds.meta`, Komponenten aus `*.ymt` | `peds.meta` | `peds.ide` | `metapeds.#mt`; Namen und Kleidung aus `character_kits_streamed.rpf`, Outfits aus `kitped_definitions.#mt`; Skelette in `metaped_fragments.rpf`, Körperteile in `metapeds_*.rpf` |
 | Props | Archetypen aus `*.ytyp` | `*.ytyp` | `*.ide` | Archetypen aus den `.#typ` unter `levels/americas/props/` |
 
 DLC-Packs überschreiben Basisdaten: Reihenfolge wie im Spiel (`dlclist.xml`,
@@ -107,24 +107,36 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
 | Bereich | Einträge | Klasse (Filterchips) | Detailtabellen | Modell |
 |---|---|---|---|---|
 | Fahrzeuge | 327: Typ `E59AA857` in `packs.rpf/packs/base/data/vehicles/vehicle_metadata.rpf`; Name aus Hersteller und `gameName` (323 haben einen Text) | `vehicleClass` | Definition, eigene Werte aus `data.rpf/data/vehiclehandling.#mt` | `.#ft`, alle 327 |
-| Waffen | 76 von 112: Typ `454C2E3B` in `…/data/weapons/weapon_metadata.rpf`, nur mit Modell; Namen aus `weaponcontent.#mt` | `Group` | Definition, Bauteile je Steckplatz der üblichen Zusammenstellung | `.#dr`/`.#ft` des ersten Elements |
-| Peds | 2714 in `…/data/metapeds.#mt`; 301 mit Namen, 360 mit Anzeigetext | `RelationshipGroup` | Definition | Tiere: eigenes Skelett (261), das der Lader zum ganzen Tier zusammensetzt; Menschen: keins |
+| Waffen | 76 von 112: Typ `454C2E3B` in `…/data/weapons/weapon_metadata.rpf`, nur mit Modell; Namen aus `weaponcontent.#mt` | `Group` | Definition, Bauteile je Steckplatz der üblichen Zusammenstellung | `.#dr`/`.#ft` des ersten Elements; der Lader setzt die Bauteile daran |
+| Peds | 2714 in `…/data/metapeds.#mt`; 301 mit Namen, 360 mit Anzeigetext | `RelationshipGroup` | Definition | das Kit (`.#kit`), das der Lader zum Menschen oder Tier im ersten Outfit zusammensetzt |
 | Props | 23 894 Modelle unter `levels.rpf/levels/americas/props/` ohne grobe Fernversionen, alle mit Archetyp | Ordner (`roadside`, `signs` …) | Archetyp (Größe, Detailabstand) | `.#dr`/`.#ft` |
 
 - **Namen:** Die Dateien nennen das meiste nur als Hash. Ein Name erscheint nur, wenn er als
   Text im Spiel steht (Dateinamen, Listen) oder in der Wortliste `assets/gta6/words.rs`
   und sein Hash passt. Sonst steht dort `hash_0E0E822D`.
-- **Menschen** teilen sich wenige Grundskelette (2397 von 2453 nutzen `ambient_malebody` oder `ambient_femalebody`). Wie jemand aussieht, steht in den
-  Kits; das wertet der Lader noch nicht aus. Statt eines fremden Körpers hat der Eintrag kein
-  Modell, sondern nur die Detailzeile `body` mit dem Grundskelett.
-  Solche Einträge zeigen das Kategoriesymbol und keinen Knopf für die 3D-Ansicht. Umstellen lässt sich das an einer
-  Stelle: `model_path` in `assets/gta6/peds.rs`.
-- **Waffen:** Das Modell ist bei Schusswaffen nur das Grundteil. Lauf, Magazin usw. stehen in der
-  Bauteiltabelle, zusammengesetzt werden sie noch nicht. Einen Anzeigenamen verknüpfen die Dateien nicht.
+- **Menschen und Tiere** setzt `gta6/kits.rs` zusammen. `metapeds.#mt` nennt je Ped sein Kit und sein Skelett
+  (64-Bit-Hash der Dateinamen), `kitped_definitions.#mt` die Outfits; jedes nennt eine Zusammenstellung des Kits.
+  Sie listet Stücke (und andere Zusammenstellungen) mit dem Zustand, in dem sie getragen werden. Was ein Zustand
+  nicht sagt (Modell, Bild, Farbe), sagt der Zustand `base`, sonst das Elternstück. Gezeigt wird das erste Outfit.
+  2397 der 2453 Menschen nutzen `ambient_malebody` oder `ambient_femalebody`; das Skelett steht in der Zeile `body`.
+- **Farben der Stücke:** Haut, Augen, Tiere und manche Schuhe haben ein Bild. Schmuck, Uhren und manche Tiere haben
+  eine Maske, auf die drei Farben aus den Paletten in `settings.#mt` kommen. Die Rechenregel dafür steht nicht in den
+  Dateien; sie ist an den Durchschnittsfarben geprüft, die einige Stücke zusätzlich haben. Den meisten Stoff färbt das
+  Spiel selbst: Er erscheint einfarbig in der Durchschnittsfarbe aus dem Kit, ohne eine solche in der neutralen
+  Ersatzfarbe (blaugrau). Muster und Aufdrucke fehlen.
+- **Keine Haare:** Haare, Brauen, Wimpern und Fell sind in den Modellen nur Platzhalter aus einem Dreieck. Sie
+  werden weggelassen, Menschen sind darum kahl. Auch die Körpergröße je Outfit wird nicht angewendet.
+- **Waffen** setzt `gta6/guns.rs` zusammen. Jeder Steckplatz der üblichen Zusammenstellung nennt seine Bauteile mit
+  einer Bedingung; erfüllt wird sie durch die erste Ausstattung des Gegenstands, also die Waffe ab Werk. Der erste
+  Knochen eines Bauteils (`AAP_Barrel`) sitzt auf dem gleichnamigen (`WAP_Barrel`) eines anderen. Bei 52 der 74
+  Modelle gibt es Bauteile, 368 von 376 haben einen Platz. Ohne passenden Knochen bleiben weg: das Zielfernrohr
+  `w_at_optic_scope_03` dreier Gewehre, drei Visierteile, die Rakete des Hauners und der Lappen des Molotows.
+  Patronen und der Zubringer im Magazin werden nicht gezeigt.
+- **Farbe der Waffen:** Die Bauteile nennen kein Farbbild; das Spiel mischt ihre Farbe aus Materialien, die nicht
+  gelesen werden. Sie erscheinen in der einen Farbe der groben Fernversion, die am Grundteil hängt und sonst
+  ausgeblendet ist. Einen Anzeigenamen verknüpfen die Dateien nicht.
 - **Handling:** Viele Einträge bauen auf einem anderen auf (Zeile `parent`). Gezeigt werden nur die
   Werte, die der Eintrag selbst hat.
-- **Tiere ohne Körper:** Bei 8 der 261 findet der Lader keine Körperteile und zeigt nur die Hülle des Skeletts
-  (z. B. `crm_cat_shorthairamerican_m_00`).
 - **Aus für GTA VI:** Bilderpaket (Bilder entstehen lokal), Lack, Liveries, Kleidung, Fahrzeug-Mods und das
   Mod-Abzeichen (`Source::mods`).
 - **Nicht enthalten:** Modelle der Inhaltspakete (`pack/…`). Dort liegen vor allem Gelände und
