@@ -14,7 +14,37 @@ fn a_folder_with_the_programs_of_two_games_is_an_error_not_a_guess() {
     std::fs::write(s.game.join("GTA5.exe"), b"MZ").unwrap();
     let out = s.run(&["verify"]).failure();
     assert!(out.stderr.contains("holds the programs of GTA IV and GTA V"), "{}", out.stderr);
-    assert!(out.stderr.contains("--game"), "{}", out.stderr);
+    assert!(out.stderr.contains("--as <gta4|gta5>"), "{}", out.stderr);
+}
+
+/// A sandbox whose game folder holds the programs of GTA IV and GTA V.
+fn two_games() -> Sandbox {
+    let s = Sandbox::with_game();
+    std::fs::write(s.game.join("GTAIV.exe"), b"MZ").unwrap();
+    std::fs::write(s.game.join("GTA5.exe"), b"MZ").unwrap();
+    s
+}
+
+#[test]
+fn as_picks_one_of_the_games_the_folder_holds() {
+    let s = two_games();
+    s.run(&["--as", "gta5", "verify"]).success();
+}
+
+#[test]
+fn as_names_a_game_the_folder_does_not_hold_is_an_error() {
+    let s = two_games();
+    let out = s.run(&["--as", "rdr2", "verify"]).failure();
+    assert!(
+        out.stderr.contains("--as rdr2:") && out.stderr.contains("holds GTA IV and GTA V, not that game"),
+        "{}",
+        out.stderr
+    );
+    let s = Sandbox::with_game();
+    let out = s.run(&["--as", "gta5", "verify"]).failure();
+    assert!(out.stderr.contains("holds no known game"), "{}", out.stderr);
+    let out = s.run(&["--as", "quake", "verify"]).failure();
+    assert!(out.stderr.contains("invalid value"), "{}", out.stderr);
 }
 
 #[test]
