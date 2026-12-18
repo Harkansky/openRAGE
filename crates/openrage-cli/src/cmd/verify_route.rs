@@ -221,14 +221,17 @@ mod tests {
 
     /// The route of every combination is the one in `verify_route.snap`. A change to
     /// the order of the lines in `route` shows as a change of this file: review it
-    /// line by line. `UPDATE_SNAPSHOT=1 cargo test -p openrage-cli verify_route` rewrites it.
+    /// line by line (a checkout with CRLF line ends reads the same). `UPDATE_SNAPSHOT=1 cargo test -p openrage-cli verify_route` rewrites it.
     #[test]
     fn the_routes_are_the_ones_in_the_snapshot() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/cmd/verify_route.snap");
         if std::env::var_os("UPDATE_SNAPSHOT").is_some() {
             std::fs::write(path, table()).unwrap();
         }
-        assert!(include_str!("verify_route.snap") == table(), "the routes changed: see verify_route.snap");
+        assert!(
+            include_str!("verify_route.snap").replace("\r\n", "\n") == table(),
+            "the routes changed: see verify_route.snap"
+        );
     }
 
     #[test]
