@@ -81,7 +81,7 @@ mod tests {
     use crate::world::Archetype;
 
     fn archetype(txd: &str) -> Archetype {
-        Archetype { textures: Some(txd.to_owned()), drawables: None, interior: Vec::new() }
+        Archetype { textures: Some(txd.to_owned()), drawables: None, shadow_proxy: false, interior: Vec::new() }
     }
 
     #[test]
