@@ -126,6 +126,25 @@ fn list_failures(errors: &[String], what: &str) -> Result<()> {
     if errors.is_empty() { Ok(()) } else { bail!("{} {what} failed", errors.len()) }
 }
 
+/// The game `game_dir` holds. A folder with no known game is treated as GTA V (the general
+/// checks); a folder with the programs of several games is an error: which one to check
+/// is not guessed.
+pub(crate) fn single_game(game_dir: &Path) -> Result<rage_core::game::Game> {
+    use rage_core::game::{Detection, Game, Gta5Edition};
+    match Game::detect(game_dir) {
+        Detection::Found(game) => Ok(game),
+        Detection::Unknown => Ok(Game::Gta5(Gta5Edition::Legacy)),
+        Detection::Ambiguous(games) => {
+            let names: Vec<&str> = games.iter().map(|g| g.name()).collect();
+            bail!(
+                "{} holds the programs of {}; it is not clear which game to check. Move the programs of the others away, or give --game a folder that holds one",
+                game_dir.display(),
+                names.join(" and ")
+            )
+        }
+    }
+}
+
 /// Runs the check `route` names (see [`verify_route::route`]).
 pub(crate) fn run_verify(
     route: verify_route::Route,

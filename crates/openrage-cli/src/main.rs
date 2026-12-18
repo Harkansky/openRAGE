@@ -256,7 +256,7 @@ fn run() -> Result<()> {
             rebuild,
             openformats,
         } => {
-            let which = verify_route::Which { gta4, rdr2, gta6: openrage_app::detect::is_gta6_dir(&game_dir) };
+            let game = single_game(&game_dir)?;
             let flags = verify_route::Flags {
                 textures,
                 models,
@@ -273,7 +273,7 @@ fn run() -> Result<()> {
                 rebuild,
                 openformats,
             };
-            run_verify(verify_route::route(which, flags), &game_dir, &path, rebuild, keys)
+            run_verify(verify_route::route(game, flags), &game_dir, &path, rebuild, keys)
         }
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
