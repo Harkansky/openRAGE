@@ -392,10 +392,13 @@ fn run() -> Result<()> {
         Command::Script { path, out, strings } => cmd_script(&game_dir, &path, out.as_deref(), strings, keys),
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
+        Command::Text { path, import: Some(file), .. } if rdr2 => cmd_import_yldb(&game_dir, &path, &file),
         Command::Text { path, out, import: Some(file) } => {
             cmd_import_text(&game_dir, &path, &file, out.as_deref(), keys)
         }
-        Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
+        Command::Xml { path, set: Some(xml), .. } if rdr2 => cmd_set_xml(&game_dir, &path, &xml),
+        Command::Xml { set: Some(_), .. } => bail!("--set is for Red Dead Redemption 2 only so far"),
+        Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => {
             cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref())
         }

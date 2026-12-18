@@ -1,6 +1,6 @@
 //! RAGE game file formats.
 //!
-//! * [`ytd`]: texture dictionaries (GTA V Legacy and Enhanced)
+//! * [`ytd`]: texture dictionaries (GTA V Legacy and Enhanced, RDR2, GTA IV)
 //! * [`texture`]: pixel formats, decoding to RGBA
 //! * [`dds`], [`png`]: export, compatible with OpenIV/CodeWalker output
 //! * [`gxt2`], [`ldb`]: text tables (GTA V, RDR2)
@@ -28,8 +28,8 @@ pub use collision::{bn6, wbn, wbn_write, ybn, ybn_write};
 pub use meta::{names, psin, pso, rbf, xml};
 pub use model::{drawable, drawable6, geometry, gltf, model_textures, shaders, wdr, wdr_write, ydr_write};
 pub use script::{sco, script6, ysc};
-pub use text::{gxt, gxt2, ldb};
-pub use texture::{alias, bc7, bcpack, dds, encode, td6, ttpf, wtd_write, ytd, ytd_write};
+pub use text::{gxt, gxt2, ldb, ldb_write};
+pub use texture::{alias, bc7, bcpack, dds, encode, td6, ttpf, wtd_write, ytd, ytd_rdr2, ytd_write};
 pub use video::{bink, media};
 pub use world::{hmap, msk, nod, paths, pt6, wnv, wpfl, wpl, ypt};
 
