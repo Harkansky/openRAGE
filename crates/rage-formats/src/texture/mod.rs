@@ -12,6 +12,7 @@ pub mod td6;
 pub mod ttpf;
 pub mod wtd_write;
 pub mod ytd;
+pub mod ytd_rdr2;
 pub mod ytd_write;
 
 use rage_core::bytes::f16_to_f32 as half;

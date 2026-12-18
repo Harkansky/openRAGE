@@ -532,7 +532,7 @@ fn list_gta4_file(
     }
     let dict = rage_formats::ytd::parse_gta4(&a.read_resource(i)?)
         .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: e.to_string() })?;
-    // GTA IV dictionaries can be changed (RDR2's: same-shape replacements).
+    // GTA IV dictionaries can be changed.
     Ok((texture_listing(vpath, dict, origin, false), None))
 }
 
@@ -646,8 +646,8 @@ fn texture_listing(
     Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only }, items }
 }
 
-/// The textures of a Red Dead Redemption 2 texture dictionary (textures can be
-/// replaced by ones of the same shape; particle dictionaries are read-only).
+/// The textures of a Red Dead Redemption 2 texture dictionary (particle
+/// dictionaries are read-only).
 fn list_rpf8_textures(vpath: String, rpf: Arc<rage_rpf::Rpf8>, i: usize, origin: Origin) -> Result<Listing, RpfError> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| RpfError::NotFound(vpath.clone()))?;
     let res = rpf.read_resource(entry)?;

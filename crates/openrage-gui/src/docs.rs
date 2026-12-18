@@ -42,14 +42,11 @@ pub(crate) fn contents_text(vpath: &str) -> Option<String> {
     openrage_app::gta6::facts::report(&rpf, i, &vpath.to_ascii_lowercase())
 }
 
-/// Reads a Red Dead Redemption 2 text table (`.yldb`) as text.
-pub(crate) fn read_rdr2_text_table(vpath: &str) -> anyhow::Result<String> {
-    let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
+/// Reads a file of Red Dead Redemption 2 as it is outside an archive, resources with their header.
+pub(crate) fn read_rdr2_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
+    let game_dir = with_app(|a| a.game_dir.clone());
     let game_dir = game_dir.ok_or_else(|| anyhow::anyhow!("no game folder"))?;
-    match rage_mods::resolve(&game_dir, vpath, keys)?.0 {
-        Node::Rpf8File(rpf, i) => Ok(openrage_app::texttable::rdr2_entry_to_text(&rpf, i)?.0),
-        _ => anyhow::bail!("{vpath} is not a file in a Red Dead Redemption 2 archive"),
-    }
+    openrage_app::rdr2::metadata::file(&game_dir, vpath)
 }
 
 /// Opens a text file: XML in the XML window (tree, fields, colored text),
@@ -108,9 +105,9 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
     }
     if openrage_app::texttable::is_rdr2_text_table(&vpath) {
         ui.set_status(format!("Reading {vpath} …").into());
-        match read_rdr2_text_table(&vpath) {
-            Ok(text) => {
-                editor::open(ui, editor::Document::rdr2_text_table(vpath, text));
+        match editor::Document::rdr2_text_table(&vpath) {
+            Ok(doc) => {
+                editor::open(ui, doc);
                 ui.set_status(SharedString::new());
             }
             Err(e) => show_error(ui, format!("Cannot read {vpath}: {e:#}")),

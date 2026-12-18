@@ -143,6 +143,10 @@ pub(crate) enum Command {
         /// Print the readable structure (as in the GUI) instead of the XML.
         #[arg(long, conflicts_with = "out")]
         tree: bool,
+        /// RDR2: write this XML file, an edited copy of what `--out` gives, back into the metadata
+        /// file (.ymap, .ytyp, .ymt, .ymf; in lml/replace).
+        #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
+        set: Option<PathBuf>,
     },
     /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
     /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
@@ -279,20 +283,24 @@ pub(crate) enum Command {
         #[arg(long)]
         list: bool,
         /// Instead of only reading files, parse every texture dictionary and decode every texture.
-        #[arg(long)]
+        #[arg(long, group = "rebuildable")]
         textures: bool,
         /// Instead of only reading files, parse every model (.ydr, .yft, .ydd).
         #[arg(long)]
         models: bool,
         /// Instead of only reading files, read every text table (.yldb) and count its strings.
-        #[arg(long, conflicts_with_all = ["textures", "models"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models"])]
         text: bool,
         /// Instead of only reading files, convert all metadata (.ymap, .ytyp, .ymt, .ymf) to XML.
-        #[arg(long, conflicts_with_all = ["textures", "models", "text"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text"])]
         meta: bool,
         /// With --meta: convert every PSO file to XML and back, and check that it comes out the
-        /// same bytes or at least reads back to the same XML.
-        #[arg(long, requires = "meta")]
+        /// same bytes or at least reads back to the same XML; write every metadata resource
+        /// (.ymap, .ytyp, some .ymt) from its XML, unchanged and edited. With --textures: write every texture
+        /// dictionary in place, anew, and with textures added, removed and resized. With --text:
+        /// write every text table from its text, unchanged and edited. Checks that each reads
+        /// back as written (in memory only).
+        #[arg(long, requires = "rebuildable", conflicts_with = "models")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta"])]
@@ -333,7 +341,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv).
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv).
     Text {
         /// Virtual path of the file.
         path: String,
@@ -341,7 +349,7 @@ pub(crate) enum Command {
         /// file there and leave the game alone.
         #[arg(short, long)]
         out: Option<PathBuf>,
-        /// Read this edited text and write the file back (mods folder; GTA IV: update folder,
+        /// Read this edited text and write the file back (mods folder; RDR2: lml/replace; GTA IV: update folder,
         /// or the game files when chosen; undo with `openrage undo`).
         #[arg(long, value_name = "TEXT")]
         import: Option<PathBuf>,

@@ -738,12 +738,13 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
 
 fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     use openrage_app::texttable::{self, Kind};
-    let kind = Kind::of(path)
-        .context("not a text table (.gxt2, .nametable, .gxt), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
+    let yldb = texttable::is_rdr2_text_table(path) && openrage_app::detect::is_rdr2_dir(game_dir);
+    let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
+    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }
-    let data = read_text_source(game_dir, path, keys)?;
+    let data = if yldb { texttable::rdr2_file(game_dir, path)? } else { read_text_source(game_dir, path, keys)? };
     let (text, count) = texttable::to_text(kind, &data)?;
     write_or_print(out, &text, count, "entries")
 }
