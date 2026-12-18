@@ -4810,6 +4810,10 @@ msgstr ""
 msgid "Outfit"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/viewer.slint
+msgid "Speed"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/viewer.slint:966
 msgid "Colour combination"
 msgstr ""

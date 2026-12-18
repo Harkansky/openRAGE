@@ -90,6 +90,7 @@ pub(super) fn shader(name: &str, textured: bool) -> Shader {
         name_hash: rage_core::hash::joaat(name),
         textures: if textured { vec![texture_name.clone()] } else { Vec::new() },
         samplers: if textured { vec![(param::DIFFUSE_TEX, texture_name)] } else { Vec::new() },
+        ..Default::default()
     }
 }
 

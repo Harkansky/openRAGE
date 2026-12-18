@@ -457,7 +457,7 @@ pub fn from_plugin_model(model: &Model, name: &str) -> crate::models::LoadedMode
                 texture_names.push(tex.clone());
                 samplers.push((drawable::param::DIFFUSE_TEX, tex));
             }
-            drawable::Shader { name_hash, textures: texture_names, samplers }
+            drawable::Shader { name_hash, textures: texture_names, samplers, ..Default::default() }
         })
         .collect();
     let dictionary = (!textures.is_empty()).then(|| TextureDictionary {
@@ -853,6 +853,7 @@ mod tests {
             name_hash: rage_core::hash::joaat("default"),
             textures: vec![t.to_owned()],
             samplers: vec![(drawable::param::DIFFUSE_SAMPLER, t.to_owned())],
+            ..Default::default()
         };
         let body = Drawable {
             name: "body".into(),
