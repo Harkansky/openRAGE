@@ -102,20 +102,30 @@ pub fn new_from_xml(template: &Resource, others: &[Resource], xml: &str) -> Resu
 }
 
 fn from_xml_checked(template: &Resource, lenders: &[Resource], xml: &str, keep: bool) -> R<Resource> {
-    if template.version != VERSION_RDR2 || is_gta6(&template.system) {
-        return Err("this is not a metadata resource of Red Dead Redemption 2".into());
-    }
-    if !template.graphics.is_empty() {
-        return Err("the file has a graphics segment, which is not understood".into());
-    }
+    check_kind(template)?;
     let meta = parse(template).map_err(|e| e.to_string())?;
     let before = Content::of(&meta, &meta.blocks, meta.root_block)?;
     let (ids, others) = if keep { check_original(template, &meta, &before)? } else { Default::default() };
     let mut full = meta;
     let borrowed = borrow_schema(&mut full, template, lenders)?;
     let new = rebuild(&full, &before.padding, xml)?;
-    let ids = if object_ids_at(template)? == 0 { None } else { Some(new_object_ids(&ids, &others, &new.ids)) };
+    let ids = has_object_ids(template)?.then(|| new_object_ids(&ids, &others, &new.ids));
     assemble(template, &new, ids.as_deref(), &borrowed)
+}
+
+/// Refuses what is not a metadata resource of the game, or has a graphics segment.
+fn check_kind(template: &Resource) -> R<()> {
+    if template.version != VERSION_RDR2 || is_gta6(&template.system) {
+        return Err("this is not a metadata resource of Red Dead Redemption 2".into());
+    }
+    if !template.graphics.is_empty() {
+        return Err("the file has a graphics segment, which is not understood".into());
+    }
+    Ok(())
+}
+
+fn has_object_ids(res: &Resource) -> R<bool> {
+    Ok(object_ids_at(res)? != 0)
 }
 
 /// Checks that the original is rebuilt from its own XML without losing anything; its object ids,
