@@ -36,10 +36,11 @@ pub(super) fn sites(all: &[Original], level: usize) -> Vec<Site> {
 }
 
 /// The parts of `m` on each piece, in that piece's space. A mesh that says
-/// nothing about bones goes to the first one.
+/// nothing about bones goes to the first one, and so does one of a skinned
+/// template: its bones are those of the skin, no pieces.
 pub(super) fn split(m: &NewMesh, all: &[Original], level: usize) -> Result<Vec<(Site, NewMesh)>, ResourceError> {
     let sites = sites(all, level);
-    if sites.len() == 1 || m.bones.is_empty() {
+    if sites.len() == 1 || m.bones.is_empty() || all.first().is_some_and(|o| o.bones.is_some()) {
         return Ok(vec![(sites[0], to_site(m.clone(), &sites[0], all))]);
     }
     let mut triangles: Vec<(usize, Vec<u32>)> = Vec::new();

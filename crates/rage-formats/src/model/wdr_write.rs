@@ -345,6 +345,11 @@ fn check_part(template: &Resource, part: &Part) -> Result<(), ResourceError> {
             return Err(bad(format!("material {k} uses shader {}, the template only has {usable:?}", m.shader)));
         }
     }
+    // The bones a skin can name: those of the skeleton.
+    let skin = match is_skinned_at(template, part.place)? {
+        true => read_at(template, part.place)?.skeleton.or_else(|| main_skeleton(template)).map(|s| s.bones.len()),
+        false => None,
+    };
     for (level, meshes) in part.lods.iter().enumerate() {
         for (i, m) in meshes.iter().enumerate() {
             let known = match part.materials {
@@ -354,13 +359,14 @@ fn check_part(template: &Resource, part: &Part) -> Result<(), ResourceError> {
             if !known {
                 return Err(bad(format!("level {level}, mesh {i} uses shader {}, which is not there", m.shader)));
             }
-            check_mesh(m).map_err(|what| bad(format!("level {level}, mesh {i} {what}")))?;
+            check_mesh(m, skin).map_err(|what| bad(format!("level {level}, mesh {i} {what}")))?;
         }
     }
     Ok(())
 }
 
-fn check_mesh(m: &NewMesh) -> Result<(), String> {
+/// `skin`: the number of bones of a skinned model's skeleton.
+fn check_mesh(m: &NewMesh, skin: Option<usize>) -> Result<(), String> {
     let n = m.positions.len();
     if n == 0 || m.indices.is_empty() || !m.indices.len().is_multiple_of(3) {
         return Err("has no triangles".into());
@@ -378,6 +384,13 @@ fn check_mesh(m: &NewMesh) -> Result<(), String> {
     let numbers = m.positions.iter().chain(&m.normals).flatten().chain(m.uvs.iter().flatten());
     if numbers.into_iter().any(|v| !v.is_finite()) {
         return Err("has values that are not numbers".into());
+    }
+    if let Some(count) = skin {
+        let blended = m.blend.iter().flat_map(|b| b.bones.iter().zip(b.weights).filter(|(_, w)| *w > 0.0));
+        let used = m.bones.iter().chain(blended.map(|(b, _)| b));
+        if let Some(bone) = used.copied().find(|&b| usize::from(b) >= count) {
+            return Err(format!("is on bone {bone}, the skeleton has {count}"));
+        }
     }
     Ok(())
 }

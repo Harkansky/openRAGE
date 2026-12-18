@@ -485,6 +485,46 @@ fn rigid_pieces_are_read_and_written_on_their_bones() {
 }
 
 #[test]
+fn a_skinned_mesh_is_not_split_into_pieces() {
+    // Like a helicopter's still and turning rotor: two skinned models on one level.
+    let mut m = Maker::new(TYPE_DRAWABLE);
+    m.skeleton(ROOT, &["body", "rotor", "tail"].map(String::from));
+    m.group(ROOT);
+    m.drawable(ROOT, 1, Some(&[0, 1, 2]));
+    let header = m.add(8, &[]);
+    let models: Vec<Block> = (0..2)
+        .map(|number| {
+            let model = m.model(Some(&[0, 1, 2]));
+            m.0.set_u32(model, 0x14, 1 << 8 | number << 24);
+            model
+        })
+        .collect();
+    m.list(At::In(header, 0), &models);
+    m.0.point(At::Kept(ROOT + 0x40), header);
+    let template = m.build();
+    assert_eq!(rigid::sites(&originals_at(&template.0, Place::Main).unwrap(), 0).len(), 2);
+
+    // The bones are those of the skin: the mesh stays whole, in the first model.
+    for bones in [[1, 1, 0], [2, 2, 2]] {
+        let mesh = NewMesh { bones: bones.to_vec(), ..triangle(0) };
+        let back = write_one(&template, Place::Main, &[mesh]);
+        let all = originals_at(&back, Place::Main).unwrap();
+        assert!(all.iter().all(|o| o.site.number == 0), "{bones:?}");
+        let d = read_at(&back, Place::Main).unwrap();
+        assert_eq!(d.triangle_count(), 1);
+        assert_eq!(d.meshes[0].bone_indices.iter().map(|b| b[0]).collect::<Vec<_>>(), bones.map(u16::from));
+    }
+    // Bones the skeleton does not have are refused.
+    let beyond = [NewMesh { bones: vec![0, 3, 0], ..triangle(0) }];
+    let part = Part { place: Place::Main, lods: &[&beyond], materials: None };
+    assert!(refused(&template, part).contains("is on bone 3, the skeleton has 3"));
+    let blend = Blend { bones: [1, 7, 0, 0], weights: [0.5, 0.5, 0.0, 0.0] };
+    let beyond = [NewMesh { blend: vec![blend; 3], ..triangle(0) }];
+    let part = Part { place: Place::Main, lods: &[&beyond], materials: None };
+    assert!(refused(&template, part).contains("is on bone 7"));
+}
+
+#[test]
 fn damaged_models_are_written_like_the_others() {
     let mut m = Maker::new(TYPE_FRAGMENT);
     m.word(ROOT + 0xB4, FIRST as u32);
