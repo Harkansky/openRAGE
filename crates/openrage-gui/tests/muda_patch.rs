@@ -48,10 +48,15 @@ fn the_patched_muda_is_the_one_in_use() {
     // A `[patch.crates-io]` entry that no longer matches the muda version Slint wants is
     // silently unused (Cargo only warns); then the crash of issue #312 is back.
     let lock = include_str!("../../../Cargo.lock");
-    let packages: Vec<&str> = lock.split("[[package]]").filter(|p| p.contains("\nname = \"muda\"\n")).collect();
+    // Line by line: a Windows checkout may have CRLF line endings.
+    let packages: Vec<Vec<&str>> = lock
+        .split("[[package]]")
+        .map(|package| package.lines().map(str::trim).collect::<Vec<_>>())
+        .filter(|lines| lines.contains(&"name = \"muda\""))
+        .collect();
     assert_eq!(packages.len(), 1, "exactly one muda in Cargo.lock");
     assert!(
-        !packages[0].contains("source = "),
+        !packages[0].iter().any(|line| line.starts_with("source = ")),
         "muda comes from a registry, not from vendor/muda: update or remove the patch (vendor/muda/README.openrage.md)"
     );
 }
