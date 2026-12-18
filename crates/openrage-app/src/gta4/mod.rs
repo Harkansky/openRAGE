@@ -23,14 +23,14 @@ use rage_rpf::{Gta4Archive, Gta4EntryId, vfs};
 use crate::extract::ExtractSummary;
 
 /// The game executable, which holds the archive key.
-pub const EXECUTABLE: &str = "GTAIV.exe";
+pub const EXECUTABLE: &str = rage_core::game::GTA4_EXE;
 
 /// An encrypted archive every GTA IV installation has, used to check the key.
 const PROOF_ARCHIVE: &str = "pc/models/cdimages/vehicles.img";
 
 /// Whether `dir` is a GTA IV game folder (the one holding `GTAIV.exe`).
 pub fn is_gta4_dir(dir: &Path) -> bool {
-    dir.join(EXECUTABLE).is_file()
+    rage_core::game::Game::programs(dir).contains(&rage_core::game::Game::Gta4)
 }
 
 /// The Steam folder `Grand Theft Auto IV` keeps the game in its `GTAIV`

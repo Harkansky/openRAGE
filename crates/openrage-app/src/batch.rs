@@ -142,27 +142,14 @@ impl Conversions {
     }
 }
 
-/// The game whose files are extracted (the same extension differs between them).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Game {
-    Gta5,
-    Gta4,
-    Rdr2,
-    Gta6,
-}
+pub use rage_core::game::Game;
 
-impl Game {
-    pub fn of(game_dir: &Path) -> Self {
-        if crate::detect::is_rdr2_dir(game_dir) {
-            Self::Rdr2
-        } else if crate::gta4::is_gta4_dir(game_dir) {
-            Self::Gta4
-        } else if crate::detect::is_gta6_dir(game_dir) {
-            Self::Gta6
-        } else {
-            Self::Gta5
-        }
-    }
+/// The game whose files are extracted (the same extension differs between them).
+/// A folder with no game, or with the programs of several, gives GTA V unless
+/// one of RDR2, GTA IV is there (in that order).
+pub fn game_of(game_dir: &Path) -> Game {
+    use rage_core::game::Gta5Edition;
+    crate::detect::game_of(game_dir, &["rdr2", "gta4", "gta5", "gta6"]).unwrap_or(Game::Gta5(Gta5Edition::Legacy))
 }
 
 /// Where the files come from.
@@ -278,7 +265,7 @@ pub fn extract_batch(
     let _ = fs::remove_dir_all(&staging);
     let mut run = Run {
         source,
-        game: Game::of(&source.game_dir),
+        game: game_of(&source.game_dir),
         conversions,
         cancel,
         progress,
