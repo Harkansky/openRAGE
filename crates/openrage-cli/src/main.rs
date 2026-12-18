@@ -401,6 +401,10 @@ fn run() -> Result<()> {
         }
         Command::Xml { path, set: Some(xml), .. } if rdr2 => cmd_set_xml(&game_dir, &path, &xml),
         Command::Xml { set: Some(_), .. } => bail!("--set is for Red Dead Redemption 2 only so far"),
+        Command::XmlWrite { xml, out, template, stored } if rdr2 => {
+            cmd_xml_write(&game_dir, &xml, &out, &template, !stored)
+        }
+        Command::XmlWrite { .. } => bail!("xml-write is for Red Dead Redemption 2 only so far"),
         Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => {
             cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref())
