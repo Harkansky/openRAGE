@@ -43,7 +43,7 @@ undone.
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
 | sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
 | `.wnv` navigation meshes | 10,839 | ❌ | ❌ | ❌ | ❌ | – | |
-| `.nod` path nodes | 192 | ❌ | ❌ | ❌ | ❌ | – | |
+| `.nod` path nodes | 192 | ✅ as text | ✅ as text | ✅ text | – | `text`, `text --import` | all 192 files (95,137 nodes) written anew byte for byte |
 | `.wbs`, `.rrr`, `.rbs`, `.whm` | 5,956 | ❌ | ❌ | ❌ | ❌ | – | |
 
 ## Replacing a model
@@ -118,7 +118,7 @@ openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --col
 Refused, because it cannot be written yet: wheels, and dictionaries that have
 nothing but spheres and capsules.
 
-## Changing animations and effects
+## Changing animations, effects and paths
 
 These have a text form that is taken out, edited and put back:
 
@@ -137,6 +137,9 @@ with a short description of its lines.
 - `.wpfl`: numbers, colours and curves of effects, emitters and particles.
   What is left out of the text stays. `gta_entity.wpfl` and `gta_script.wpfl`
   have another layout (resource type 27 instead of 36) and are not read.
+- `.nod`: nodes and links can be changed and added. Other areas name nodes by
+  number, so the numbers of existing nodes have to stay. Most flags have no
+  known meaning and are shown as hexadecimal digits.
 
 ## Replacing sounds
 
@@ -155,7 +158,7 @@ openrage audio pc/audio/sfx/resident.rpf/resident/weapons --replace 1a2b3c4d.wav
 
 ## What is missing, in order of value
 
-1. Navigation meshes and path nodes, not read yet.
+1. Navigation meshes, not read yet.
 2. The two effect lists of the other kind.
 3. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.

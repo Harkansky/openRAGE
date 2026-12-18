@@ -1,10 +1,11 @@
 //! GTA IV files with a text form that turns back into the file:
-//! placement files (`.wpl`), animation dictionaries (`.wad`) and effect lists (`.wpfl`).
+//! placement files (`.wpl`), animation dictionaries (`.wad`), effect lists (`.wpfl`)
+//! and path nodes (`.nod`).
 
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use rage_formats::{wad_write, wpfl};
+use rage_formats::{nod, wad_write, wpfl};
 use rage_resource::Resource;
 
 /// Kinds of files with a text form.
@@ -13,6 +14,7 @@ pub enum TextForm {
     Placements,
     Animations,
     Effects,
+    Paths,
 }
 
 impl TextForm {
@@ -22,6 +24,7 @@ impl TextForm {
         match lower.rsplit_once('.')?.1 {
             "wpl" => Some(Self::Placements),
             "wpfl" => Some(Self::Effects),
+            "nod" => Some(Self::Paths),
             "wad" => Some(Self::Animations),
             _ => None,
         }
@@ -33,6 +36,7 @@ impl TextForm {
             Self::Placements => "records",
             Self::Animations => "animations",
             Self::Effects => "effects and rules",
+            Self::Paths => "nodes",
         }
     }
 
@@ -45,6 +49,10 @@ impl TextForm {
                 Ok((dictionary.to_text()?, dictionary.names().len()))
             }
             Self::Effects => Ok(wpfl::text::to_text(&Resource::from_rsc5(data)?)?),
+            Self::Paths => {
+                let nodes = nod::parse(data)?;
+                Ok((nodes.to_text(), nodes.vehicles.len() + nodes.peds.len()))
+            }
         }
     }
 
@@ -72,6 +80,10 @@ impl TextForm {
             Self::Effects => {
                 let (_, flags) = rage_resource::rsc5_header(original).context("no RSC5 header")?;
                 Ok(wpfl::text::from_text(&Resource::from_rsc5(original)?, flags, text)?)
+            }
+            Self::Paths => {
+                let data = nod::from_text(text, &nod::parse(original)?)?.write()?;
+                Ok((data != original).then_some(data))
             }
         }
     }

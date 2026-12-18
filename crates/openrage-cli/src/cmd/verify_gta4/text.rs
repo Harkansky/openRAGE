@@ -9,6 +9,8 @@ struct TextTotals {
     strings: usize,
     placements: usize,
     records: usize,
+    paths: usize,
+    nodes: usize,
     scripts: usize,
     lossy: usize,
     errors: Vec<String>,
@@ -73,11 +75,29 @@ impl TextTotals {
         }
     }
 
+    /// Path nodes write back byte for byte, and so does their text.
+    fn add_paths(&mut self, path: &str, data: Result<Vec<u8>>) {
+        use rage_formats::nod;
+        let nodes = data.and_then(|d| {
+            let nodes = nod::parse(&d)?;
+            anyhow::ensure!(nodes.write()? == d, "path nodes do not write back identically");
+            anyhow::ensure!(nod::from_text(&nodes.to_text(), &nodes)? == nodes, "their text changes something");
+            Ok(nodes.vehicles.len() + nodes.peds.len())
+        });
+        self.paths += 1;
+        match nodes {
+            Ok(n) => self.nodes += n,
+            Err(e) => self.errors.push(format!("{path}: {e:#}")),
+        }
+    }
+
     /// A placement file, or a script whose header must read.
     fn add_archive_entry(&mut self, game_dir: &Path, a: &Gta4Archive, id: Gta4EntryId, p: &str) {
         let lower = a.entry(id).name.to_ascii_lowercase();
         if lower.ends_with(".wpl") {
             self.add_placement(game_dir, p, a.read(id).map_err(anyhow::Error::from));
+        } else if lower.ends_with(".nod") {
+            self.add_paths(p, a.read(id).map_err(anyhow::Error::from));
         } else if lower.ends_with(".sco") {
             self.scripts += 1;
             if a.read(id).ok().and_then(|d| rage_formats::sco::header(&d)).is_none() {
@@ -106,7 +126,7 @@ fn check_gta4_text_on_disk(game_dir: &Path, dir: &Path, t: &mut TextTotals) -> R
 }
 
 /// Reads every GTA IV text table (`.gxt`: to text and back, identical), every
-/// placement file (`.wpl`, on disk and in archives) and every script header (`.sco`).
+/// placement file (`.wpl`, on disk and in archives), all path nodes (`.nod`) and every script header (`.sco`).
 pub(crate) fn cmd_verify_gta4_text(game_dir: &Path, within: &str) -> Result<()> {
     let started = Instant::now();
     let dir = match vfs::resolve(game_dir, within, None)? {
@@ -126,11 +146,13 @@ pub(crate) fn cmd_verify_gta4_text(game_dir: &Path, within: &str) -> Result<()> 
         t.lossy
     );
     outln!(
-        "{} text tables ({} strings), {} placement files ({} records), {} scripts, {} errors ({:.1}s)",
+        "{} text tables ({} strings), {} placement files ({} records), {} path node files ({} nodes), {} scripts, {} errors ({:.1}s)",
         t.tables,
         t.strings,
         t.placements,
         t.records,
+        t.paths,
+        t.nodes,
         t.scripts,
         t.errors.len(),
         started.elapsed().as_secs_f32()
