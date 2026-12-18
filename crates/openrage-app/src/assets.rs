@@ -113,6 +113,14 @@ impl Asset {
             .unwrap_or_else(|| rage_core::hash::joaat(&self.name.to_ascii_lowercase()))
     }
 
+    /// The 64-bit hash a name stands for that is only known as it
+    /// (`hash_0123456789ABCDEF`, GTA VI's entries without a name). Its 32-bit
+    /// name hash is not known: [`Asset::hash`] is then only that of the text.
+    pub fn long_hash(&self) -> Option<u64> {
+        let digits = self.name.strip_prefix("hash_").filter(|digits| digits.len() == 16)?;
+        u64::from_str_radix(digits, 16).ok()
+    }
+
     /// The DLC pack or episode it comes from (see [`game::Source::dlc`]): that
     /// of the file that defines it, else that of its model (props without an
     /// archetype).

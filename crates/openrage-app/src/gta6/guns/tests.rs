@@ -97,7 +97,7 @@ fn parts_sit_on_the_bones_named_like_theirs() {
 #[test]
 #[ignore = "needs the game"]
 fn gta6_game_gives_parts_with_a_place() {
-    let game = PathBuf::from(std::env::var_os("OPENRAGE_GAME_DIR").expect("OPENRAGE_GAME_DIR"));
+    let game = std::path::PathBuf::from(std::env::var_os("OPENRAGE_GAME_DIR").expect("OPENRAGE_GAME_DIR"));
     crate::rpf9::register(Arc::new(|_| {}));
     let guns = guns(&game);
     let mut paths: Vec<_> = guns.by_base.iter().filter(|(_, parts)| !parts.is_empty()).collect();

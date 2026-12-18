@@ -157,3 +157,35 @@ fn an_average_colour_is_opaque() {
     let average = average(&texture).unwrap();
     assert_eq!((average.name.as_str(), &average.data[..4]), ("141e28 (average colour)", &[20, 30, 40, 255][..]));
 }
+
+#[test]
+fn assemblies_that_list_each_other_many_times_are_followed_once() {
+    // Each lists the other and itself many times: without remembering what
+    // was followed, this would take the number of lists to the depth's power.
+    let (a, b, shirt) = (1, 2, 3);
+    let many = |other: u32| std::iter::repeat_n([(a, 0), (other, 0)], 500).flatten().collect::<Vec<_>>();
+    let mut kit = Kit::default();
+    kit.items.insert(shirt, Item::default());
+    kit.assemblies.insert(a, many(b));
+    let mut of_b = many(a);
+    of_b.push((shirt, 7));
+    kit.assemblies.insert(b, of_b);
+    let mut worn = Vec::new();
+    kit.collect(a, 0, &mut HashSet::new(), &mut worn);
+    assert_eq!(worn, [(shirt, 7)]);
+}
+
+#[test]
+fn a_kit_is_found_by_the_hash_of_its_name_from_any_archive() {
+    let ped = Ped { name: 1, kit: 0xAB, skeleton: 2 };
+    let wardrobe = Wardrobe {
+        peds: vec![ped],
+        outfits: HashMap::new(),
+        palettes: Palettes::default(),
+        models: Models::default(),
+        kits: None,
+    };
+    assert_eq!(wardrobe.ped("anywhere.#kit", Some(0xAB)), Some(ped));
+    assert_eq!(wardrobe.ped("anywhere.#kit", Some(0xCD)), None);
+    assert_eq!(wardrobe.ped("anywhere.#kit", None), None);
+}

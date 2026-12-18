@@ -368,9 +368,9 @@ fn body_parts(game: &Path, skeleton: &str) -> Vec<String> {
 /// Puts a person or an animal together from its parts. A kit gives the ped
 /// it belongs to in its first outfit, an animal's skeleton that animal; the
 /// skeletons people share give a body with plain clothes. `Ok(None)` for
-/// other files, and for a skeleton without a body. `index` is the file's
-/// entry in its archive.
-pub(crate) fn assemble(game: &Path, vpath: &str, index: usize) -> Result<Option<Assembled>> {
+/// other files, and for a skeleton without a body. `kit` is the hash of the
+/// name of the file's entry, as its archive has it.
+pub(crate) fn assemble(game: &Path, vpath: &str, kit: Option<u64>) -> Result<Option<Assembled>> {
     let Some((dir, file)) = vpath.rsplit_once('/') else { return Ok(None) };
     let is_kit = file.to_ascii_lowercase().ends_with(".#kit");
     // The path may start at the game folder or be a full one.
@@ -378,7 +378,7 @@ pub(crate) fn assemble(game: &Path, vpath: &str, index: usize) -> Result<Option<
         return Ok(None);
     }
     let wardrobe = super::kits::wardrobe(game);
-    let dressed = match wardrobe.dressed(file, index) {
+    let dressed = match wardrobe.dressed(file, kit) {
         Some(dressed) => dressed.and_then(|dressed| dress(game, &wardrobe, &dressed)).map(Some),
         None if is_kit => Err(anyhow::anyhow!("no ped of the game uses this kit")),
         None => Ok(None),

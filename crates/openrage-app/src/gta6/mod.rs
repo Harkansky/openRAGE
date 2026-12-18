@@ -1,5 +1,6 @@
 //! GTA VI: its archives, models, textures and the world.
 
+pub(crate) mod cache;
 pub mod facts;
 pub(crate) mod guns;
 pub(crate) mod kits;

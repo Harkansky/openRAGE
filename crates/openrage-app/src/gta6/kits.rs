@@ -13,9 +13,9 @@
 //! that says which of the item's three palette colours goes where, or (most
 //! clothes) by the game itself, where the file only has an average colour.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rage_core::hash::joaat;
@@ -147,16 +147,22 @@ impl Kit {
     /// The pieces an assembly puts on.
     fn pieces(&self, assembly: u32, palettes: &Palettes) -> Vec<Piece> {
         let mut worn = Vec::new();
-        self.collect(assembly, 0, &mut worn);
+        self.collect(assembly, 0, &mut HashSet::new(), &mut worn);
         worn.into_iter().filter_map(|(item, state)| self.piece(item, state, palettes)).collect()
     }
 
-    fn collect(&self, assembly: u32, depth: usize, worn: &mut Vec<(u32, u32)>) {
+    /// What an assembly lists, and what the assemblies in it list: each
+    /// assembly once (`seen`), so one that lists itself or another many
+    /// times costs no more than one that lists it once.
+    fn collect(&self, assembly: u32, depth: usize, seen: &mut HashSet<u32>, worn: &mut Vec<(u32, u32)>) {
+        if !seen.insert(assembly) {
+            return;
+        }
         for &(id, state) in self.assemblies.get(&assembly).into_iter().flatten() {
             if self.items.contains_key(&id) {
                 worn.push((id, state));
             } else if depth < MAX_DEPTH {
-                self.collect(id, depth + 1, worn);
+                self.collect(id, depth + 1, seen, worn);
             }
         }
     }
@@ -336,14 +342,14 @@ impl Wardrobe {
         }
     }
 
-    /// The ped a file stands for: a kit (entry `index` of its archive), or
-    /// an animal's own skeleton (its hash).
-    fn ped(&self, file: &str, index: usize) -> Option<Ped> {
+    /// The ped a file stands for: a kit (`kit` is the hash of the name of
+    /// its entry, from whichever archive it was opened), or an animal's own
+    /// skeleton (its hash).
+    fn ped(&self, file: &str, kit: Option<u64>) -> Option<Ped> {
         let (stem, extension) = file.rsplit_once('.')?;
         if extension.eq_ignore_ascii_case("#kit") {
-            let (kits, _) = self.kits.as_ref()?;
-            let hash = kits.name_hash64(kits.entries().ok()?.get(index)?)?;
-            return self.peds.iter().find(|ped| ped.kit == hash).copied();
+            let kit = kit?;
+            return self.peds.iter().find(|ped| ped.kit == kit).copied();
         }
         own_skeleton(&self.peds, stem)
     }
@@ -351,8 +357,8 @@ impl Wardrobe {
     /// What the ped of a file wears in its first outfit: the file is its
     /// kit, or the skeleton of an animal. `None` if it is neither, and an
     /// error if the files do not say what to wear.
-    pub fn dressed(&self, file: &str, index: usize) -> Option<Result<Dressed>> {
-        let ped = self.ped(file, index)?;
+    pub fn dressed(&self, file: &str, kit: Option<u64>) -> Option<Result<Dressed>> {
+        let ped = self.ped(file, kit)?;
         let dress = || {
             let (kits, known) = self.kits.as_ref().context("the game's kits cannot be read")?;
             let index = *known.get(&ped.kit).context("the ped's kit was not found")?;
@@ -389,10 +395,8 @@ fn own_skeleton(peds: &[Ped], stem: &str) -> Option<Ped> {
 
 /// The wardrobe of a game; read on first use and kept.
 pub(crate) fn wardrobe(game: &Path) -> Arc<Wardrobe> {
-    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, Arc<Wardrobe>>>> = OnceLock::new();
-    let mut known = KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    let read = || Arc::new(rage_rpf::in_own_threads(|| Wardrobe::read(game)));
-    Arc::clone(known.entry(game.to_path_buf()).or_insert_with(read))
+    static KNOWN: super::cache::PerGame<Wardrobe> = super::cache::PerGame::new();
+    KNOWN.get(game, || rage_rpf::in_own_threads(|| Wardrobe::read(game)), |w| !w.peds.is_empty() && w.kits.is_some())
 }
 
 /// Below this in every channel a picture is the black one (with a faint

@@ -914,9 +914,10 @@ export component AssetExplorer inherits Reveal {
                         // One above the other: side by side they need more room than the column has.
                         VerticalLayout {
                             spacing: Theme.space-s;
-                            if root.detail-has-model: AccentButton {
+                            AccentButton {
                                 text: @tr("Open in 3D view");
                                 icon: @image-url("../icons/model.svg");
+                                enabled: root.detail-has-model;
                                 clicked => { root.open-3d(); }
                             }
                             Button {

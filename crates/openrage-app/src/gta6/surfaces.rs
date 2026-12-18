@@ -17,8 +17,8 @@
 //! `F574261B`, of layer 0.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::Path;
+use std::sync::Arc;
 
 use rage_formats::drawable::{Drawable, Mesh};
 use rage_formats::texture::Texture;
@@ -115,10 +115,8 @@ impl Surfaces {
 
 /// The sets of materials of a game; read on first use and kept.
 pub(crate) fn surfaces(game: &Path) -> Arc<Surfaces> {
-    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, Arc<Surfaces>>>> = OnceLock::new();
-    let mut known = KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    let read = || Arc::new(rage_rpf::in_own_threads(|| Surfaces::read(game)));
-    Arc::clone(known.entry(game.to_path_buf()).or_insert_with(read))
+    static KNOWN: super::cache::PerGame<Surfaces> = super::cache::PerGame::new();
+    KNOWN.get(game, || rage_rpf::in_own_threads(|| Surfaces::read(game)), |s| !s.0.is_empty())
 }
 
 /// The picture of a part's colours, named `name`: each pixel of the picture

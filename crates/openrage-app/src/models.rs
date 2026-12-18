@@ -955,7 +955,8 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         return gta6_nav_mesh(rpf, i);
     }
     // A kit or a base skeleton has no body of its own: show the person or animal.
-    if let Some(whole) = crate::gta6_models::assemble(game_dir, vpath, i)? {
+    let name_hash = rpf.entries().ok().and_then(|entries| rpf.name_hash64(entries.get(i)?));
+    if let Some(whole) = crate::gta6_models::assemble(game_dir, vpath, name_hash)? {
         let textures = crate::gta6_textures::for_drawables(game_dir, &whole.drawables);
         let mut model = LoadedModel::from_drawables(whole.drawables);
         model.skeleton = Some(whole.skeleton);

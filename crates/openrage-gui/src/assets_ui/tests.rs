@@ -41,6 +41,17 @@ fn the_detail_rows_name_hash_then_the_assets_own() {
 }
 
 #[test]
+fn an_entry_without_a_name_is_shown_and_found_by_its_64_bit_hash() {
+    let v = asset("hash_0123456789ABCDEF", "", "prop");
+    assert_eq!(id_rows(&v), [("hash".to_owned(), "0x0123456789ABCDEF".to_owned())]);
+    assert!(matches(&v, "0x0123456789abcdef"));
+    // Not by the hash of its text, which is no hash of the game's.
+    let text = rage_core::hash::joaat("hash_0123456789abcdef");
+    assert!(!matches(&v, &format!("0x{text:08x}")));
+    assert!(!matches(&v, &text.to_string()));
+}
+
+#[test]
 fn the_card_model_shows_the_filtered_assets() {
     let list = Arc::new(vec![asset("a", "Alpha", "suv"), asset("b", "Beta", "boat")]);
     let model = CardModel::new(list, Rc::new(vec![1]), None);
@@ -214,7 +225,7 @@ fn show_first(ui: &AppWindow, category: Category, list: Vec<Asset>) {
 }
 
 #[test]
-fn a_person_of_gta6_has_a_3d_button_only_with_a_kit() {
+fn a_person_of_gta6_can_be_opened_in_3d_only_with_a_kit() {
     let game = game_with("assets-gta6-ped", "game_scarlett_master.exe");
     let ui = open_game(&game, SECTION_FILES);
     let body = "a.rpf/ambient_malebody.#ft";
@@ -230,10 +241,11 @@ fn a_person_of_gta6_has_a_3d_button_only_with_a_kit() {
     assert_eq!(ui.get_asset_detail_files().row_data(0).unwrap().path, body);
     assert_eq!(ui.get_asset_detail_ids().row_data(0).unwrap().value, "0x00C0FFE1");
     assert!(nav_shows(&ui, "Show in File Explorer"), "the details are open");
-    assert!(!nav_shows(&ui, "Open in 3D view"));
+    // The button stays in its place, as for the other games, and is off.
+    assert!(nav_shows(&ui, "Open in 3D view"));
 
     show_first(&ui, Category::Peds, vec![with_kit]);
-    assert!(nav_shows(&ui, "Open in 3D view"));
+    assert!(ui.get_asset_detail_has_model());
 }
 
 #[test]

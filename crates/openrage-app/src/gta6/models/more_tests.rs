@@ -261,8 +261,8 @@ fn only_whole_people_and_animals_have_a_body_to_put_together() {
         assert!(!has_body(name), "{name}");
         assert!(body_parts(Path::new("/no/game"), name).is_empty());
     }
-    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft", 0).unwrap().is_none());
-    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft"), 0).unwrap().is_none());
+    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft", None).unwrap().is_none());
+    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft"), None).unwrap().is_none());
 }
 
 #[test]

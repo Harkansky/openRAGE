@@ -13,8 +13,8 @@
 //! (see [`super::surfaces`]).
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::Path;
+use std::sync::Arc;
 
 use rage_formats::drawable::{Drawable, Skeleton};
 use rage_formats::math::{self, Mat4};
@@ -275,10 +275,8 @@ fn found_by_path<'a, T>(by_path: &'a HashMap<String, T>, vpath: &str) -> Option<
 
 /// The guns of a game; read on first use and kept.
 pub(crate) fn guns(game: &Path) -> Arc<Guns> {
-    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, Arc<Guns>>>> = OnceLock::new();
-    let mut known = KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    let read = || Arc::new(rage_rpf::in_own_threads(|| Guns::read(game)));
-    Arc::clone(known.entry(game.to_path_buf()).or_insert_with(read))
+    static KNOWN: super::cache::PerGame<Guns> = super::cache::PerGame::new();
+    KNOWN.get(game, || rage_rpf::in_own_threads(|| Guns::read(game)), |guns| !guns.by_base.is_empty())
 }
 
 /// A part in its place on the gun.

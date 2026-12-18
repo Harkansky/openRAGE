@@ -479,6 +479,15 @@ fn an_asset_named_by_its_hash_has_that_hash() {
 }
 
 #[test]
+fn a_name_that_is_a_64_bit_hash_says_so() {
+    let long = |name: &str| Asset { name: name.into(), ..Asset::default() }.long_hash();
+    assert_eq!(long("hash_0123456789ABCDEF"), Some(0x0123_4567_89AB_CDEF));
+    assert_eq!(long("hash_0E0E822D"), None);
+    assert_eq!(long("hash_0123456789abcdeZ"), None);
+    assert_eq!(long("prop_am_volleyball_01a"), None);
+}
+
+#[test]
 fn the_palette_colours_the_picture_by_its_alpha() {
     // Two palette columns: red for alpha below 128, blue above.
     let palette = [255, 0, 0, 255, 0, 0, 255, 255];
