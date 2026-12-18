@@ -1,6 +1,7 @@
 //! Text / hex rendering of file contents for the preview pane.
 
 use crate::*;
+use openrage_app::gta4::TextForm;
 use std::fmt::Write;
 
 mod entry;
@@ -1020,6 +1021,10 @@ pub(crate) fn gta4_archive_info(a: &rage_rpf::Gta4Archive) -> Meta {
 /// Details of a file in a GTA IV archive; plain text files are shown as text.
 pub(crate) fn gta4_preview(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let e = a.entry(i);
+    let form = TextForm::of(&e.name).filter(|f| f.in_window() && *f != TextForm::Placements);
+    if let (Some(form), false) = (form, matches!(e.kind, rage_rpf::Gta4EntryKind::Dir { .. })) {
+        return entry::gta4_text_form(a, i, form);
+    }
     match e.kind {
         rage_rpf::Gta4EntryKind::Resource { resource_type, .. } => entry::gta4_resource(a, i, resource_type),
         rage_rpf::Gta4EntryKind::File { .. } if e.name.to_ascii_lowercase().ends_with(".wpl") => entry::gta4_wpl(a, i),

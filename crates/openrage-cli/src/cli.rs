@@ -111,9 +111,12 @@ pub(crate) enum Command {
         cutscenes: bool,
         /// With --textures: also rebuild every dictionary and check that it reads back identically.
         /// With --models: write every GTA V Enhanced drawable (.ydr, .yft, .ydd) anew with its own
-        /// meshes and check that it reads back identically.
+        /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
         /// With --collisions: write every GTA V Enhanced collision (.ybn, and those of .ydr) anew
-        /// from its own triangles and check that it reads back the same.
+        /// from its own triangles and check that it reads back the same; GTA IV: .wbn, .wbd and .wft.
+        /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
+        /// anew, and check that it reads back the same.
+        /// With --audio: GTA IV: write every sound file anew and compare the bytes.
         /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
         /// that it comes out byte for byte the same or at least reads back to the same XML.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
@@ -315,16 +318,17 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt) or a GTA IV placement file (.wpl).
+    /// Show a text table (.gxt2 as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv).
     Text {
         /// Virtual path of the file.
         path: String,
-        /// Write the text to this file instead of printing it.
+        /// Write the text to this file instead of printing it; with --import: write the changed
+        /// file there and leave the game alone.
         #[arg(short, long)]
         out: Option<PathBuf>,
-        /// GTA IV placement file (.wpl): read this edited text and write the file back
-        /// (update folder, or the game files when chosen; undo with `openrage undo`).
-        #[arg(long, value_name = "TEXT", conflicts_with = "out")]
+        /// Read this edited text and write the file back (mods folder; GTA IV: update folder,
+        /// or the game files when chosen; undo with `openrage undo`).
+        #[arg(long, value_name = "TEXT")]
         import: Option<PathBuf>,
     },
     /// Replace the meshes of a GTA V Enhanced drawable (.ydr), fragment (.yft: vehicles, their
@@ -335,6 +339,14 @@ pub(crate) enum Command {
     /// named after a drawable (`uppr_000_u`) replace it. Models blended between bones take the
     /// weights of the original's nearest vertex. A collision file (.ybn) gets the OBJ as its
     /// collision.
+    ///
+    /// GTA IV: the same for drawables (.wdr), fragments (.wft) and drawable dictionaries (.wdd).
+    /// What an OBJ has no place for (vertex colours, bone weights) comes from the original's
+    /// nearest vertex. New textures go into a .wdr itself; those of a .wft or .wdd into the
+    /// texture dictionary (.wtd) the model uses. A collision file (.wbn, or one collision of a .wbd:
+    /// --drawable) gets the OBJ as its collision. --collision (.wft): parts of the collision named
+    /// like those of the original (`chassis`, `door_dside_f`) replace them. Not tried in the
+    /// running game yet.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
@@ -361,7 +373,8 @@ pub(crate) enum Command {
         #[arg(long)]
         drawable: Option<String>,
         /// Drawables (.ydr): build the collision from this OBJ model instead of keeping the
-        /// original (OBJ materials named like a collision material, e.g. CONCRETE, get it).
+        /// original (OBJ materials named like a collision material, e.g. CONCRETE, get it). GTA IV
+        /// fragments (.wft): replace the parts of the collision the OBJ's objects are named after.
         #[arg(long, value_name = "OBJ")]
         collision: Option<PathBuf>,
     },
@@ -432,14 +445,23 @@ pub(crate) enum Command {
         #[arg(long)]
         map: Option<f32>,
     },
-    /// List the sounds of an audio container (.awc) and optionally export them as WAV,
+    /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
+    /// optionally export them as WAV, give GTA IV's sounds new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
-        /// Virtual path of the .awc or .rel file.
+        /// Virtual path of the .awc or .rel file, or GTA IV sound file.
         path: String,
-        /// Export every sound into this folder as .wav (.awc only).
+        /// Export every sound into this folder as .wav (not for .rel files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
+        /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
+        /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
+        /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
+        #[arg(long, value_name = "WAV", conflicts_with_all = ["export", "entries", "find", "entry"])]
+        replace: Vec<PathBuf>,
+        /// With --replace: write the changed file here and leave the game alone.
+        #[arg(long, value_name = "FILE", requires = "replace")]
+        save: Option<PathBuf>,
         /// For a .rel file: list all its entries (name or hash, type, size).
         #[arg(long, conflicts_with = "export")]
         entries: bool,

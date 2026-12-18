@@ -424,7 +424,7 @@ pub(crate) fn is_viewable(item: &Item) -> bool {
 /// Files that open in the text editor (by extension; binary contents are
 /// detected when opening).
 pub(crate) fn is_text_file(item: &Item) -> bool {
-    const TEXT: [&str; 19] = [
+    const TEXT: [&str; 21] = [
         "xml",
         "meta",
         "txt",
@@ -444,6 +444,8 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
         "nametable",
         "yldb",
         "wpl",
+        "nod",
+        "wnv",
     ];
     let ext = item.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     matches!(item.kind, ItemKind::File)
