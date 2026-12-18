@@ -121,9 +121,11 @@ mod tests {
         assert!(edit_file(b"hello", &[]).unwrap().is_none());
         assert!(edit_replaced(Path::new("this-file-does-not-exist.ytd"), &[]).unwrap().is_none());
         // A file that is there but cannot be read is an error, not "no file".
-        let folder = std::env::temp_dir();
-        let err = edit_replaced(&folder, &[]).unwrap_err();
-        assert!(err.to_string().starts_with("reading "), "{err}");
+        // (Windows does not report reading a folder as such an error.)
+        if cfg!(unix) {
+            let err = edit_replaced(&std::env::temp_dir(), &[]).unwrap_err();
+            assert!(err.to_string().starts_with("reading "), "{err}");
+        }
         let broken = with_pages(
             &[RSC8_MAGIC, 0x1F02, 0, 2].map(u32::to_le_bytes).concat(),
             &Resource { version: 2, system: Vec::new(), graphics: Vec::new() },
