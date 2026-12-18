@@ -1,6 +1,7 @@
 //! What a meta file holds, without where it is stored: to compare a file
 //! with the one written from its XML.
 
+use super::super::xml_values::take_pointer;
 use super::*;
 
 /// What a structure refers to.
@@ -10,13 +11,6 @@ enum Target {
     Pointers { ptr: u64, count: usize },
     Arrays { ptr: u64, count: usize, infos: Vec<Entry> },
     Block { ptr: u64 },
-}
-
-/// The pointer at `at`, which is set to zero.
-fn take_pointer(bytes: &mut [u8], at: usize) -> R<u64> {
-    let ptr = u64_at(bytes, at)?;
-    bytes[at..at + 8].fill(0);
-    Ok(ptr)
 }
 
 /// What a pointer field of type `kind` at `at` points to, its pointer cleared;

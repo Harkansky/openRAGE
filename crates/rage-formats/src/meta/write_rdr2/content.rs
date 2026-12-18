@@ -1,6 +1,7 @@
 //! What a file holds, without where it is: to see whether a rebuilt file
 //! lost something.
 
+use super::super::xml_values::take_pointer;
 use super::*;
 
 /// A structure as its bytes with the pointers cleared.
@@ -281,11 +282,4 @@ fn array_target(ptr: u64, count: usize, infos: &[Entry]) -> R<Option<Target>> {
             Target::Plain { name: u32::from(kind), ptr, len: count * size }
         }
     }))
-}
-
-/// The pointer at `at`, which is set to zero.
-fn take_pointer(bytes: &mut [u8], at: usize) -> R<u64> {
-    let ptr = u64_at(bytes, at)?;
-    bytes[at..at + 8].fill(0);
-    Ok(ptr)
 }

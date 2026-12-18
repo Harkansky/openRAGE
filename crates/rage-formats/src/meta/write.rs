@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use rage_resource::builder::{BlockId, Builder as Pages, Segment};
 use roxmltree::{Document, Node};
 
-use super::pso::write::{attr, element_children, float, int, parse_bool, text, tokens, value};
+use super::pso::write::{attr, element_children, float, int, text, tokens, value};
 use super::*;
 use data::{Data, Items};
 

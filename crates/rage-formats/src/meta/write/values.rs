@@ -1,48 +1,9 @@
 //! Numbers, vectors and bytes as the XML gives them, turned into the bytes of a field.
 
+use super::super::xml_values::{floats, split_numbers};
 use super::*;
 
-/// The bits of an integer type and whether it is signed.
-fn int_layout(kind: u8) -> Option<(u32, bool)> {
-    Some(match kind {
-        ty::SBYTE => (8, true),
-        ty::UBYTE | ty::BYTE_ENUM => (8, false),
-        ty::SSHORT => (16, true),
-        ty::USHORT => (16, false),
-        ty::SINT => (32, true),
-        ty::UINT => (32, false),
-        _ => return None,
-    })
-}
-
-/// An integer of `bits`; numbers outside its range are errors.
-fn ranged(s: &str, bits: u32, signed: bool) -> R<i128> {
-    let v = int(s)?;
-    let (low, high) =
-        if signed { (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1) } else { (0, (1i128 << bits) - 1) };
-    if (low..=high).contains(&v) { Ok(v) } else { Err(format!("{s} is not between {low} and {high}")) }
-}
-
-/// One number as its little-endian bytes; numbers the type cannot hold are errors.
-pub(super) fn number(kind: u8, s: &str) -> R<Vec<u8>> {
-    match kind {
-        ty::BOOLEAN => Ok(vec![parse_bool(s.trim())?]),
-        ty::FLOAT => Ok(float(s)?.to_le_bytes().to_vec()),
-        _ => {
-            let (bits, signed) = int_layout(kind).ok_or_else(|| format!("unexpected data type {kind:#04x}"))?;
-            // Negative numbers keep their two's complement in the low bytes.
-            let v = ranged(s, bits, signed)? as u32;
-            Ok(v.to_le_bytes()[..(bits / 8) as usize].to_vec())
-        }
-    }
-}
-
-fn floats(tokens: &[String], n: usize) -> R<Vec<u8>> {
-    if tokens.len() != n {
-        return Err(format!("{} numbers where {n} belong", tokens.len()));
-    }
-    Ok(tokens.iter().map(|t| float(t)).collect::<R<Vec<f32>>>()?.iter().flat_map(|f| f.to_le_bytes()).collect())
-}
+pub(super) use super::super::xml_values::number;
 
 /// 16-byte vectors of three or four numbers. The fourth place of a vector of
 /// three has no value (`NaN`, as the game's marker for it is read) or one the file keeps there.
@@ -84,8 +45,7 @@ pub(super) fn hex(s: &str) -> R<Vec<u8>> {
 pub(super) fn array_item(kind: u8, s: &str) -> R<Vec<u8>> {
     match kind {
         ty::FLOAT_XYZ | ty::FLOAT_XYZW => {
-            let numbers: Vec<String> =
-                s.split([',', ' ']).map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect();
+            let numbers = split_numbers(s);
             if numbers.len() != 4 {
                 return Err(format!("{} numbers where 4 belong", numbers.len()));
             }

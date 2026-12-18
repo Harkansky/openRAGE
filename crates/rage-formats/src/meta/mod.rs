@@ -28,6 +28,7 @@ mod access;
 mod node;
 mod write;
 pub mod write_rdr2;
+mod xml_values;
 
 pub use write::from_xml;
 
