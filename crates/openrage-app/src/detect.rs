@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::setup::EXECUTABLES;
+use rage_core::game::{Detection, Game, prefer};
 
 /// Steam install folder names of supported games.
 /// GTA IV keeps its files in a `GTAIV` subfolder.
@@ -62,73 +62,55 @@ pub fn find_installs() -> Vec<PathBuf> {
     found
 }
 
+/// Whether a folder holds GTA V (Legacy or Enhanced): one of its programs.
 pub fn is_gta5_dir(dir: &Path) -> bool {
-    EXECUTABLES.iter().any(|exe| dir.join(exe).is_file())
+    Game::programs(dir).iter().any(|g| matches!(g, Game::Gta5(_)))
 }
 
 /// The program that marks a Red Dead Redemption 2 installation.
-pub const RDR2_EXE: &str = "RDR2.exe";
+pub const RDR2_EXE: &str = rage_core::game::RDR2_EXE;
 
 /// Whether a folder is a Red Dead Redemption 2 installation.
 pub fn is_rdr2_dir(dir: &Path) -> bool {
-    dir.join(RDR2_EXE).is_file()
+    Game::programs(dir).contains(&Game::Rdr2)
 }
 
 /// The program in the GTA VI Scarlett build.
-pub const GTA6_EXE: &str = "game_scarlett_master.exe";
+pub const GTA6_EXE: &str = rage_core::game::GTA6_EXE;
 
 /// Whether a folder holds GTA VI: its Scarlett executable or archives in the
 /// RPF9 format. Archives can also be explored without the executable through
 /// the recovery view (see [`rage_rpf::rpf9`]).
 pub fn is_gta6_dir(dir: &Path) -> bool {
-    if is_gta5_dir(dir) || is_rdr2_dir(dir) || crate::gta4::is_gta4_dir(dir) {
-        return false;
-    }
-    if dir.join(GTA6_EXE).is_file() || rage_rpf::Rpf9::file_is_rpf9(&dir.join("common.rpf")) {
-        return true;
-    }
-    let Ok(rd) = fs::read_dir(dir) else { return false };
-    rd.flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("rpf")))
-        .any(|p| rage_rpf::Rpf9::file_is_rpf9(&p))
+    Game::detect(dir) == Detection::Found(Game::Gta6)
 }
 
 /// Whether a folder holds a game OpenRAGE can open.
 pub fn is_game_dir(dir: &Path) -> bool {
-    is_gta5_dir(dir) || is_rdr2_dir(dir) || crate::gta4::is_gta4_dir(dir) || is_gta6_dir(dir)
+    Game::detect(dir) != Detection::Unknown
 }
 
 /// The icon of the game in `dir`, from its own program: (width, height, RGBA).
 pub fn game_icon(dir: &Path) -> Option<(u32, u32, Vec<u8>)> {
-    let programs: &[&str] = if is_rdr2_dir(dir) {
-        &[RDR2_EXE]
-    } else if crate::gta4::is_gta4_dir(dir) {
-        &["GTAIV.exe"]
-    } else if is_gta6_dir(dir) {
-        &[GTA6_EXE]
-    } else {
-        &["GTA5_Enhanced.exe", "GTA5.exe", "PlayGTAV.exe"]
+    let programs: &[&str] = match game_of(dir, &["rdr2", "gta4", "gta5", "gta6"]) {
+        Some(game @ (Game::Rdr2 | Game::Gta4 | Game::Gta6)) => game.executables(),
+        _ => &["GTA5_Enhanced.exe", "GTA5.exe", "PlayGTAV.exe"],
     };
     programs.iter().map(|p| dir.join(p)).filter(|p| p.is_file()).find_map(|p| crate::exe_icon::icon(&p))
 }
 
 /// Short name of the game installed in `dir`: "GTA V Enhanced", "GTA V",
 /// "GTA IV", "RDR2", "GTA VI", or `None` when the folder holds no known game.
+/// A folder with the programs of several games gives the first of RDR2, GTA V,
+/// GTA IV, GTA VI.
 pub fn game_name(dir: &Path) -> Option<&'static str> {
-    if is_rdr2_dir(dir) {
-        Some("RDR2")
-    } else if dir.join("GTA5_Enhanced.exe").is_file() {
-        Some("GTA V Enhanced")
-    } else if dir.join("GTA5.exe").is_file() {
-        Some("GTA V")
-    } else if crate::gta4::is_gta4_dir(dir) {
-        Some("GTA IV")
-    } else if is_gta6_dir(dir) {
-        Some("GTA VI")
-    } else {
-        None
-    }
+    game_of(dir, &["rdr2", "gta5", "gta4", "gta6"]).map(Game::name)
+}
+
+/// The game in `dir`; for a folder with the programs of several games the
+/// first in the order of `keys` (see [`rage_core::game::prefer`]).
+pub fn game_of(dir: &Path, keys: &[&str]) -> Option<Game> {
+    prefer(Game::detect(dir).candidates(), keys)
 }
 
 /// Adds the archives (files with one of `extensions`) below `dir` to `out`,

@@ -34,7 +34,7 @@ pub(super) fn convert(ctx: &Context, conversion: Conversion, path: &Path, vpath:
 /// `name.ydr` becomes `name.odr` and a folder `name` with its meshes and textures, as OpenIV exports it (the
 /// same for `.yft`, `.ydd` and `.ytd`); `name.awc` becomes `name.oac` and a folder with its sounds. Only GTA V's files have an openFormats form here.
 fn convert_openformats(ctx: &Context, path: &Path) -> Result<()> {
-    if ctx.game != Game::Gta5 {
+    if !matches!(ctx.game, Game::Gta5(_)) {
         bail!("openFormats are written for GTA V files only");
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -171,7 +171,7 @@ fn load_dictionary(ctx: &Context, path: &Path, vpath: &str) -> Result<TextureDic
         Game::Gta6 => gta6_dictionary(ctx, vpath),
         Game::Gta4 => gta4_dictionary(path),
         Game::Rdr2 => rdr2_dictionary(&fs::read(path)?),
-        Game::Gta5 => gta5_dictionary(path),
+        Game::Gta5(_) => gta5_dictionary(path),
     }
 }
 
