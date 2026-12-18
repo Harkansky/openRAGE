@@ -242,7 +242,7 @@ fn the_pack_banner_belongs_to_the_open_game() {
 fn a_failed_write_leaves_no_picture() {
     let scratch = crate::test_env::Scratch::new("failed-picture");
     let v = asset("adder", "", "super");
-    let file = scratch.path().join(relative(v.category, &v.name));
+    let file = scratch.path().join(relative(&v));
     let part = file.with_added_extension("part");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let full_disk = || std::os::unix::fs::symlink("/dev/full", &part).unwrap();
