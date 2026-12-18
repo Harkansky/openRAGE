@@ -4764,6 +4764,7 @@ dependencies = [
 name = "rage-mods"
 version = "0.9.0"
 dependencies = [
+ "rage-core",
  "rage-crypto",
  "rage-rpf",
 ]
