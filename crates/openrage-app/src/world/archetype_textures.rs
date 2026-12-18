@@ -8,17 +8,23 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 
 use super::{Files, World, shared};
 use crate::models::LoadedModel;
+
+/// Whether the folder holds a program of GTA V, whatever else it holds.
+fn holds_gta5(game_dir: &Path) -> bool {
+    matches!(crate::detect::game_of(game_dir, &["gta5"]), Some(Game::Gta5(_)))
+}
 
 /// Adds to `model` (from file `vpath`) the textures it lacks from its
 /// archetype's dictionary (first one in the same folder) and the ones above it. Only when the world was
 /// read before (its cache, also an older one: archetypes keep their
 /// dictionaries): it is not read for one model.
 pub fn add_archetype_textures(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, model: &mut LoadedModel) {
-    if !model.lacks_textures() || !crate::detect::is_gta5_dir(game_dir) {
+    if !model.lacks_textures() || !holds_gta5(game_dir) {
         return;
     }
     crate::models::add_folder_dictionary(game_dir, keys.clone(), vpath, model);
