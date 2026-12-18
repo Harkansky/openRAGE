@@ -2197,12 +2197,14 @@ msgid "Audio container"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2974
+#: crates/openrage-ui/ui/windows/sound.slint:192
 msgid ""
 "Streamed audio (music, radio, cutscenes) can be played and saved, but not "
 "changed yet."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2975
+#: crates/openrage-ui/ui/windows/sound.slint:193
 msgid "The sounds can be played and saved. Only those of GTA V can be changed."
 msgstr ""
 
@@ -4562,14 +4564,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/sound.slint:147
 msgid "Show the track name hash"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/sound.slint:309
-msgid "Streamed audio cannot be changed yet"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/sound.slint:309
-msgid "Only GTA V sounds can be changed"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/sound.slint:338
