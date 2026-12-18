@@ -102,6 +102,8 @@ pub struct MaterialSlot {
     pub wheel: bool,
     /// At least one of its shaders has a colour texture.
     pub textured: bool,
+    /// Draws nothing of its own ([`rage_formats::drawable::Shader::only_changes_light`]).
+    pub only_light: bool,
 }
 
 /// How a model is shown: which parts, and per material whether it is shown
@@ -284,7 +286,8 @@ impl LoadedModel {
         look
     }
 
-    /// Default parts, every material shown in its own colours.
+    /// Default parts, every material shown in its own colours; those that only
+    /// bend normals or reflect would hide what they lie on, and are off.
     fn plain_look(&self) -> Look {
         Look {
             parts: self.default_visibility(),
@@ -292,7 +295,7 @@ impl LoadedModel {
                 .materials
                 .iter()
                 .map(|m| MaterialLook {
-                    visible: true,
+                    visible: !m.only_light,
                     tint: if m.textured {
                         [1.0; 4]
                     } else {
@@ -364,6 +367,7 @@ impl LoadedModel {
                             paint: rage_formats::shaders::is_paint(shader.name_hash),
                             wheel,
                             textured,
+                            only_light: shader.only_changes_light(),
                         });
                         materials.len() - 1
                     }
@@ -2514,6 +2518,7 @@ mod tests {
             name_hash: 0,
             textures: names.iter().map(|n| n.to_string()).collect(),
             samplers: names.iter().map(|n| (0, n.to_string())).collect(),
+            ..Default::default()
         };
         let mut d = Drawable {
             shaders: vec![

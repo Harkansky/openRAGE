@@ -27,6 +27,7 @@ fn base_texture_by_parameter() {
         name_hash: 0,
         textures: samplers.iter().map(|(_, n)| n.to_string()).collect(),
         samplers: samplers.iter().map(|(h, n)| (*h, n.to_string())).collect(),
+        ..Default::default()
     };
     // The livery in DiffuseTex2 is not the base colour.
     let paint = s(&[
@@ -81,6 +82,7 @@ fn shader(samplers: &[(&str, &str)]) -> Shader {
         name_hash: 0,
         textures: samplers.iter().map(|(_, n)| n.to_string()).collect(),
         samplers: samplers.iter().map(|(p, n)| (hash(p), n.to_string())).collect(),
+        ..Default::default()
     }
 }
 
@@ -95,6 +97,37 @@ fn a_normal_map_is_never_the_colour_whatever_its_parameter_is_called() {
     assert_eq!(layers.base_texture(), Some("grass"));
     // Nothing but maps of other things: no colour at all rather than a normal map.
     assert_eq!(shader(&[("BumpSampler2", "x"), ("DetailSampler", "y")]).base_texture(), None);
+}
+
+#[test]
+fn shaders_that_keep_a_normal_map_for_their_colour_have_no_colour_texture() {
+    let of =
+        |name: &str, samplers: &[(&str, &str)]| Shader { name_hash: rage_core::hash::joaat(name), ..shader(samplers) };
+    // As the game's rivets and polished floors bind them, Legacy and Enhanced.
+    for name in ["decal_normal_only", "mirror_decal"] {
+        let legacy = of(name, &[("DiffuseSampler", "tiles_n"), ("BumpSampler", "tiles_n")]);
+        assert_eq!(legacy.base_texture(), None, "{name}");
+        let enhanced = of(name, &[("DiffuseTex", "glassfrosted"), ("BumpTex", "glassfrosted_n")]);
+        assert_eq!(enhanced.base_texture(), None, "{name}: told by the shader, not by the texture's name");
+    }
+    // A frosted pane of GTA V's, and RDR2's icicles, whose shader of the same name shows a colour.
+    for (gen_, colour) in [(Gen::Legacy, None), (Gen::Enhanced, None), (Gen::Rdr2, Some("pane"))] {
+        let diffuse = if gen_ == Gen::Legacy { "DiffuseSampler" } else { "DiffuseTex" };
+        let mut pane = of("glass_displacement", &[(diffuse, "pane"), ("BumpTex", "pane_n")]);
+        pane.lay_displacement(gen_);
+        assert_eq!(pane.base_texture(), colour, "{gen_:?}");
+        assert_eq!(pane.textures, ["pane", "pane_n"], "still listed, once");
+    }
+    let mut window = of("glass_env", &[("DiffuseSampler", "pane")]);
+    window.lay_displacement(Gen::Legacy);
+    assert_eq!(window.base_texture(), Some("pane"));
+    // Colours that are normals' neighbours, or named or bound like them, stay colours.
+    let decal = of("normal_decal", &[("DiffuseSampler", "dirttrack_sandydirttrack_n"), ("BumpSampler", "track_n")]);
+    assert_eq!(decal.base_texture(), Some("dirttrack_sandydirttrack_n"));
+    let both = of("normal_spec", &[("DiffuseSampler", "ground_stones05"), ("BumpSampler", "ground_stones05")]);
+    assert_eq!(both.base_texture(), Some("ground_stones05"));
+    let glass = of("glass_env", &[("DiffuseSampler", "glass_01b"), ("BumpSampler", "glass_n")]);
+    assert_eq!(glass.base_texture(), Some("glass_01b"));
 }
 
 #[test]

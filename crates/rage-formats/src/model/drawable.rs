@@ -168,6 +168,12 @@ pub mod param {
     /// Not a name of the game: the colours of the whole cell a piece of GTA
     /// VI's near terrain lies in, as it looks from afar (see [`super::Shader::terrain_far`]).
     pub const TERRAIN_FAR: u32 = 0x6661_7274;
+    /// Not a name of the game: what shifts the view through a pane of GTA V's
+    /// `glass_displacement`, which the shader binds as its colour (see
+    /// [`super::Shader::displaces_view`]).
+    pub const DISPLACEMENT: u32 = 0x6469_7370;
+    /// `DirtDecalMask` (see [`super::MaskDecal::Dirt`]): three numbers, not a texture.
+    pub const DIRT_DECAL_MASK: u32 = 0x3e95_fa90;
     /// RDR2 `tintTexture`: the colours of a whole sector of terrain from
     /// above, which tint its four layers (`terrain_uber_4lyr…` shaders).
     pub const TERRAIN_TINT: u32 = 0x3fb7_964f;
@@ -221,6 +227,31 @@ pub mod param {
     ];
 }
 
+/// A decal of GTA V whose picture is no colour (see [`Shader::decal`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MaskDecal {
+    /// `decal_dirt`: its picture keeps up to three shapes (dirt, soft shadows),
+    /// one per colour channel. How much of its red, green and blue is the
+    /// decal's opacity (`DirtDecalMask`, mostly one of them alone); the colour
+    /// is that of the vertices, mostly black.
+    Dirt([f32; 3]),
+    /// `decal_shadow_only`: black, as opaque as the alpha of its picture, and
+    /// only from afar ([`Self::SHADOW_FROM`]), in place of the real shadow.
+    FarShadow,
+    /// `decal_spec_only`: only makes what it lies on shine (wet spots, stains).
+    Gloss,
+}
+
+impl MaskDecal {
+    /// From how many metres on [`Self::FarShadow`] shows, and from how many wholly.
+    pub const SHADOW_FROM: [f32; 2] = [70.0, 90.0];
+
+    /// How opaque dirt is where its picture has this colour (from 0 to 1).
+    pub fn dirt_opacity(mask: [f32; 3], [r, g, b]: [f32; 3]) -> f32 {
+        (r * mask[0] + g * mask[1] + b * mask[2]).clamp(0.0, 1.0)
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Shader {
     /// joaat of the shader name (e.g. `vehicle_paint1`).
@@ -230,6 +261,9 @@ pub struct Shader {
     /// Texture parameters: (parameter name hash, see [`param`]; 0 if unknown,
     /// texture name).
     pub samplers: Vec<(u32, String)>,
+    /// GTA V's decals that draw something else than the colours of their
+    /// picture. RDR2 has shaders of the same names, with colours.
+    pub decal: Option<MaskDecal>,
 }
 
 impl Shader {
@@ -266,6 +300,30 @@ impl Shader {
         self.samplers.push((param::GROUND_DETAIL_TEX, layer));
     }
 
+    /// GTA V's `glass_displacement` (frosted panes, lenses, ice) shifts what is
+    /// seen through the glass by its `DiffuseSampler`: normals, not a colour.
+    /// RDR2's shader of the same name binds a real colour there (icicles).
+    fn lay_displacement(&mut self, layout_gen: Gen) {
+        if layout_gen == Gen::Rdr2 || !crate::shaders::is_displacement(self.name_hash) {
+            return;
+        }
+        if let Some(name) = self.sampler(param::DIFFUSE_SAMPLER).or_else(|| self.sampler(param::DIFFUSE_TEX)) {
+            let name = name.to_owned();
+            self.samplers.push((param::DISPLACEMENT, name));
+        }
+    }
+
+    /// Whether what it binds as its colour only shifts the view through it
+    /// ([`param::DISPLACEMENT`]).
+    pub fn displaces_view(&self) -> bool {
+        self.sampler(param::DISPLACEMENT).is_some()
+    }
+
+    /// Whether nothing of it shows but in how the surface below takes the light.
+    pub fn only_changes_light(&self) -> bool {
+        crate::shaders::only_changes_light(self.name_hash) || self.decal == Some(MaskDecal::Gloss)
+    }
+
     /// The texture bound to a parameter.
     pub fn sampler(&self, hash: u32) -> Option<&str> {
         self.samplers.iter().find(|(h, _)| *h == hash).map(|(_, n)| n.as_str())
@@ -286,8 +344,13 @@ impl Shader {
     /// Vehicle shaders sometimes bind a placeholder or a grime map to
     /// `DiffuseTex` (paint: `vehicle_generic_smallspecmap`, its colour comes
     /// from the paint; decals: `roof_dirt`, alpha-blended in the game): those
-    /// have no base colour texture.
+    /// have no base colour texture. Nor have GTA V's shaders that keep a normal
+    /// map there ([`Self::only_changes_light`], [`Self::displaces_view`]).
+    /// Of its [`MaskDecal`]s it is the picture that holds the shape.
     pub fn base_texture(&self) -> Option<&str> {
+        if self.only_changes_light() || self.displaces_view() {
+            return None;
+        }
         let is_detail = |n: &str| named_like_a_map(n);
         let shader = crate::shaders::name(self.name_hash);
         let paint = shader.is_some_and(|n| n.starts_with("vehicle_paint"));
@@ -1135,9 +1198,68 @@ fn read_legacy_shader(res: &Resource, s: u64) -> Result<(u32, TextureRefs), Reso
     Ok((name_hash, refs))
 }
 
+/// Three numbers of the Legacy shader at `s`: its parameter `name` (laid out as in [`read_legacy_shader`]).
+fn legacy_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, ResourceError> {
+    let params = res.u64(s)?;
+    let count = res.u8(s + 0x10)? as u64;
+    let sizes = (0..count).map(|p| res.u8(params + p * 16).map(u64::from)).collect::<Result<Vec<u64>, _>>()?;
+    let hashes = params + (count + sizes.iter().sum::<u64>()) * 16;
+    for (p, &size) in (0u64..).zip(&sizes) {
+        if size > 0 && res.u32(hashes + p * 4)? == name {
+            return floats(res, res.u64(params + p * 16 + 8)?).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+/// Three numbers of the Enhanced shader at `s`: its parameter `name`. The
+/// parameter info block (see [`sga_texture_hashes`]) says of a number (kind 3)
+/// in which buffer it is (6 bits), at which byte (12) and how long (12); the
+/// shader has a list of its buffers at 0x08.
+fn sga_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, ResourceError> {
+    let Some(slot) = sga_number_slot(res, s, name)? else {
+        return Ok(None);
+    };
+    let buffer = res.u64(res.u64(s + 0x08)? + u64::from(slot >> 2 & 0x3F) * 8)?;
+    floats(res, buffer + u64::from(slot >> 8 & 0xFFF)).map(Some)
+}
+
+/// The slot of the Enhanced shader at `s` that holds `name` as at least three numbers.
+fn sga_number_slot(res: &Resource, s: u64, name: u32) -> Result<Option<u32>, ResourceError> {
+    let infos = res.u64(s + 0x20)?;
+    if infos == 0 {
+        return Ok(None);
+    }
+    for k in 0..u64::from(res.u8(infos + 4)?).min(MAX_SHADER_PARAMETERS) {
+        let slot = res.u32(infos + 12 + k * 8)?;
+        if slot & 3 == 3 && slot >> 20 >= 12 && res.u32(infos + 8 + k * 8)? == name {
+            return Ok(Some(slot));
+        }
+    }
+    Ok(None)
+}
+
+/// What the shader at `s` draws if it is a decal of GTA V without colours.
+fn read_mask_decal(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> Option<MaskDecal> {
+    if layout_gen == Gen::Rdr2 {
+        return None;
+    }
+    match crate::shaders::name(name_hash)? {
+        "decal_dirt" => {
+            let read = if layout_gen.sga() { sga_vector } else { legacy_vector };
+            // Without the parameter: red, as nearly all have it.
+            let mask = read(res, s, param::DIRT_DECAL_MASK).ok().flatten().unwrap_or([1.0, 0.0, 0.0]);
+            Some(MaskDecal::Dirt(mask.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 })))
+        }
+        "decal_shadow_only" => Some(MaskDecal::FarShadow),
+        "decal_spec_only" => Some(MaskDecal::Gloss),
+        _ => None,
+    }
+}
+
 fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, ResourceError> {
     let (name_hash, refs) = if layout_gen.sga() { read_sga_shader(res, s)? } else { read_legacy_shader(res, s)? };
-    let mut shader = Shader { name_hash, ..Default::default() };
+    let mut shader = Shader { name_hash, decal: read_mask_decal(res, s, name_hash, layout_gen), ..Default::default() };
     for (hash, ptr) in refs {
         if let Some(name) = texture_name(res, ptr) {
             shader.add_sampler(hash, name);
@@ -1145,6 +1267,7 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
     }
     shader.lay_ground();
     shader.lay_terrain();
+    shader.lay_displacement(layout_gen);
     Ok(shader)
 }
 

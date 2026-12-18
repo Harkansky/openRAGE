@@ -4,7 +4,7 @@
 //! with alpha cut-out, and simple headlight shading. Fast enough for
 //! interactive previews of game models (tens of thousands of triangles).
 
-use rage_formats::drawable::param;
+use rage_formats::drawable::{MaskDecal, param};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 
@@ -500,12 +500,17 @@ impl Deform<'_> {
     }
 }
 
+/// What the game takes for the vertex colours a mesh does not have: black, not faded.
+const NO_COLOUR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
 /// One mesh ready to be rasterised: its vertices in the scene and how to colour it.
 struct MeshShade<'a> {
     mesh: &'a rage_formats::drawable::Mesh,
     tint: [f32; 4],
     img: Option<Sampler<'a>>,
     overlay: Option<Sampler<'a>>,
+    /// Dirt: how much of each channel of `img` is its opacity.
+    dirt: Option<[f32; 3]>,
     has_uv: bool,
     has_n: bool,
     positions: Vec<[f32; 3]>,
@@ -540,10 +545,20 @@ impl MeshShade<'_> {
         if let (Some(img), true) = (self.img, self.has_uv) {
             let (u, v) = lerp_uv(&self.mesh.uvs, idx, q);
             let t = img.0.sample(img.1, u, v);
-            if t[3] < 77 {
+            let colour = [t[0] as f32 / 255.0, t[1] as f32 / 255.0, t[2] as f32 / 255.0];
+            if let Some(mask) = self.dirt {
+                let of = |i: usize| self.mesh.colors.get(i).copied().unwrap_or(NO_COLOUR);
+                let [a, b, c] = idx.map(of);
+                let [r, g, b, a] = std::array::from_fn(|k| q[0] * a[k] + q[1] * b[k] + q[2] * c[k]);
+                if MaskDecal::dirt_opacity(mask, colour) * a < 77.0 / 255.0 {
+                    return None;
+                }
+                base = [r, g, b, 1.0];
+            } else if t[3] < 77 {
                 return None; // alpha cut-out
+            } else {
+                base = [colour[0], colour[1], colour[2], 1.0];
             }
-            base = [t[0] as f32 / 255.0, t[1] as f32 / 255.0, t[2] as f32 / 255.0, 1.0];
         }
         for (b, t) in base.iter_mut().zip(self.tint).take(3) {
             *b *= t;
@@ -666,6 +681,15 @@ fn mesh_shade<'a>(
 ) -> Option<MeshShade<'a>> {
     let SceneItem { model, look, materials, transform: placement, skin } = *item;
     let tint = model.tint(look, part.drawable, mesh.shader)?;
+    let img = materials.image(part.drawable, mesh.shader);
+    let decal = model.drawables[part.drawable].1.shaders.get(usize::from(mesh.shader)).and_then(|s| s.decal);
+    let dirt = match decal {
+        // Models are looked at from up close here. Dirt without its picture has no shape.
+        Some(MaskDecal::FarShadow) => return None,
+        Some(MaskDecal::Dirt(_)) if img.is_none() || mesh.uvs.len() != mesh.positions.len() => return None,
+        Some(MaskDecal::Dirt(mask)) => Some(mask),
+        _ => None,
+    };
     let overlay =
         materials.overlay_image(part.drawable, mesh.shader).filter(|_| mesh.uvs1.len() == mesh.positions.len());
     let deform = Deform { part, mesh, placement: &placement, skin };
@@ -676,8 +700,9 @@ fn mesh_shade<'a>(
     Some(MeshShade {
         mesh,
         tint,
-        img: materials.image(part.drawable, mesh.shader),
+        img,
         overlay,
+        dirt,
         has_uv: mesh.uvs.len() == mesh.positions.len(),
         has_n: mesh.normals.len() == mesh.positions.len(),
         positions,
