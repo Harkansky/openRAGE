@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use rage_core::game::{Detection, Game};
 use rage_crypto::GtaVKeys;
 use rage_rpf::{ArchiveEditor, CommitStats, RawEntry, vfs};
 
@@ -394,7 +395,7 @@ pub enum WriteTarget {
 
 /// Whether a game's own files may be changed in place: not for GTA VI, whose archives are read-only.
 pub fn can_write_in_game(game_dir: &Path) -> bool {
-    !crate::detect::is_gta6_dir(game_dir)
+    Game::detect(game_dir) != Detection::Found(Game::Gta6)
 }
 
 fn same_game(a: &Path, b: &Path) -> bool {
