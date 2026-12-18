@@ -99,24 +99,25 @@ fn parse_items(toc: &[u8], count: usize, path: &Path) -> Result<Vec<Item>, RpfEr
     for i in 0..count {
         let e = &toc[i * 16..i * 16 + 16];
         let name = names.next().ok_or_else(|| corrupt(path, "names are missing"))?;
-        let size = word(e, 0);
-        // Archives edited by OpenRAGE 0.8 and older lack the bit: the next edit repairs them.
-        let resource_pad = if size & RESOURCE_SIZE == RESOURCE_SIZE { RESOURCE_PAD } else { 0 };
         items.push(Item {
             name: String::from_utf8_lossy(name).into_owned(),
-            size,
+            size: word(e, 0),
             kind: word(e, 4),
             block: Some(word(e, 8)),
             blocks: u16::from_le_bytes([e[12], e[13]]),
-            pad: u16::from_le_bytes([e[14], e[15]]) | resource_pad,
+            pad: u16::from_le_bytes([e[14], e[15]]),
             data: None,
         });
     }
     Ok(items)
 }
 
-/// An entry for new data.
-fn item_for(name: &str, data: Vec<u8>) -> Result<Item, RpfError> {
+/// An entry for new data. Extracted resources still have the padding to whole
+/// blocks behind them; it goes, as the entry says how much there is.
+fn item_for(name: &str, mut data: Vec<u8>) -> Result<Item, RpfError> {
+    if let Some(len) = resource_len(&data) {
+        data.truncate(len);
+    }
     let blocks = (data.len() as u64).div_ceil(BLOCK);
     if blocks > u16::MAX as u64 {
         return Err(RpfError::BadPath(
@@ -159,6 +160,10 @@ pub fn commit_img_with(
 ) -> Result<CommitStats, RpfError> {
     let (mut file, old_len) = open_for_edit(path)?;
     let (mut items, old_toc_end) = read_items(&file, path, key)?;
+    // Archives edited by OpenRAGE 0.8 and older lack the bit: the next edit repairs them.
+    for it in items.iter_mut().filter(|i| i.size & RESOURCE_SIZE == RESOURCE_SIZE) {
+        it.pad |= RESOURCE_PAD;
+    }
     for edit in edits {
         apply_edit(&mut items, edit)?;
     }
@@ -276,6 +281,44 @@ fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Resu
 /// Like [`commit_img_with`], returning the backup.
 pub fn commit_img(path: &Path, key: Option<&Gta4Key>, edits: &[ImgEdit]) -> Result<(Backup, CommitStats), RpfError> {
     keeping_backup(|before| commit_img_with(path, key, edits, before))
+}
+
+/// Larger resources are not unpacked to find their end (none of the game's is near it).
+const MAX_RESOURCE: usize = 1 << 28;
+
+/// Bytes of a stored resource without the padding behind it.
+fn resource_len(data: &[u8]) -> Option<usize> {
+    let (_, flags) = rage_resource::rsc5_header(data)?;
+    let (system, graphics) = rage_resource::rsc5_sizes(flags);
+    if system + graphics > MAX_RESOURCE {
+        return None;
+    }
+    let mut inflate = flate2::Decompress::new(true);
+    let mut out = vec![0u8; system + graphics + 1];
+    let status = inflate.decompress(&data[12..], &mut out, flate2::FlushDecompress::Finish).ok()?;
+    (status == flate2::Status::StreamEnd).then_some(12 + inflate.total_in() as usize)
+}
+
+/// The table entry this editor writes for each entry's data, compared with the
+/// stored one (used to check the writer against the game's archives). Returns the
+/// number of entries and the names of those that differ.
+pub fn check_table(path: &Path, key: Option<&Gta4Key>) -> Result<(usize, Vec<String>), RpfError> {
+    let file = File::open(path)?;
+    let (items, _) = read_items(&file, path, key)?;
+    let mut differ = Vec::new();
+    for it in &items {
+        let mut data = vec![0u8; it.blocks as usize * BLOCK as usize];
+        read_exact_at(&file, &mut data, it.block.expect("stored") as u64 * BLOCK)?;
+        let resource = it.size & RESOURCE_SIZE == RESOURCE_SIZE;
+        let len = if resource { resource_len(&data) } else { Some(it.size as usize) };
+        let written = len.filter(|l| *l <= data.len()).and_then(|l| item_for(&it.name, data[..l].to_vec()).ok());
+        // The kind of other files is whatever was in the memory of the game's tool.
+        let fields = |i: &Item| (i.size, if resource { i.kind } else { 0 }, i.blocks, i.pad);
+        if written.is_none_or(|w| fields(&w) != fields(it)) {
+            differ.push(it.name.clone());
+        }
+    }
+    Ok((items.len(), differ))
 }
 
 #[cfg(test)]

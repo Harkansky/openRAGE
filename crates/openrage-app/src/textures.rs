@@ -21,10 +21,14 @@ pub fn edit_textures(
     vpath: &str,
     edits: &[Edit],
 ) -> Result<(EditResult, PathBuf)> {
-    let (node, _) = rage_mods::resolve(game_dir, vpath, keys.clone())?;
-    let result = edit_node(node, vpath, edits)?;
+    let result = edited(game_dir, keys.clone(), vpath, edits)?;
     let applied = apply_at(game_dir, keys, vpath, Op::Set(result.file.clone()), &describe(vpath, edits))?;
     Ok((result, applied.path))
+}
+
+/// The dictionary (or model) at `vpath` with `edits`, without writing it.
+pub fn edited(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
+    edit_node(rage_mods::resolve(game_dir, vpath, keys)?.0, vpath, edits)
 }
 
 fn edit_node(node: Node, vpath: &str, edits: &[Edit]) -> Result<EditResult> {

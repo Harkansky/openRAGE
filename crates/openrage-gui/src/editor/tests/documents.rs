@@ -25,7 +25,7 @@ fn a_plain_file_is_named_after_the_last_path_part() {
         ("notes.txt", "a/b/notes.txt", "one\ntwo\n")
     );
     assert!(!doc.crlf && !doc.bom && !doc.tab_mark);
-    assert!(doc.converted.is_none() && doc.table.is_none() && doc.placement.is_none());
+    assert!(doc.converted.is_none() && doc.table.is_none() && doc.text_form.is_none());
     assert_eq!(Document::from_bytes("bare".into(), b"x").unwrap().name, "bare");
 }
 
@@ -199,14 +199,30 @@ fn a_placement_file_is_saved_back_from_its_text_with_unchanged_lines_keeping_the
     let original = placement_bytes();
     let (text, count) = openrage_app::gta4::wpl_to_text(None, &original).unwrap();
     assert_eq!(count, 1);
-    let doc = Document::placement("p/x.wpl".into(), text.clone(), original.clone());
+    let doc = Document::text_form("p/x.wpl".into(), text.clone(), original.clone());
     assert_eq!(doc.name, "x.wpl");
     assert_eq!(doc.save_bytes(&text).unwrap(), original);
 }
 
 #[test]
 fn a_placement_text_that_cannot_be_read_is_refused_when_saving() {
-    let doc = Document::placement("p/x.wpl".into(), String::new(), placement_bytes());
+    let doc = Document::text_form("p/x.wpl".into(), String::new(), placement_bytes());
     let error = doc.save_bytes("inst\nnot a record\nend\n").unwrap_err();
     assert!(!error.is_empty());
+}
+
+#[test]
+fn path_nodes_are_saved_back_from_their_text() {
+    // One node for vehicles, without links.
+    let mut original = [1u32, 1, 0, 0].map(u32::to_le_bytes).concat();
+    original.extend([0; 0x20]);
+    original[0x20..0x22].copy_from_slice(&0x7FFEu16.to_le_bytes());
+    let form = openrage_app::gta4::TextForm::of("nodes0.nod").unwrap();
+    let (text, count) = form.to_text(None, &original).unwrap();
+    assert_eq!(count, 1);
+    let doc = Document::text_form("p/nodes0.nod".into(), text.clone(), original.clone());
+    assert_eq!(doc.save_bytes(&text).unwrap(), original);
+    let moved = doc.save_bytes(&text.replace("vehicle 0 0 0 0", "vehicle 0 1 0 0")).unwrap();
+    assert_eq!((moved[0x24], moved.len()), (8, original.len()));
+    assert!(doc.save_bytes("ped").is_err());
 }

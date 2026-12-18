@@ -3,8 +3,11 @@
 pub mod cutscene;
 pub mod effects;
 mod field;
+pub mod sounds;
+mod text;
 
 pub use field::Field;
+pub use text::TextForm;
 
 use std::collections::HashMap;
 use std::fs;

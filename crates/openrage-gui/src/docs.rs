@@ -1,6 +1,7 @@
 //! Text, script and XML files: opening, editing and exporting them.
 
 use crate::*;
+use openrage_app::gta4::TextForm;
 
 /// Reads a file as the game sees it (mods included).
 pub(crate) fn read_file(ui: &AppWindow, vpath: &str) -> anyhow::Result<Vec<u8>> {
@@ -114,14 +115,13 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
         return;
     }
     ui.set_status(format!("Opening {vpath} …").into());
-    if vpath.to_ascii_lowercase().ends_with(".wpl") {
-        // GTA IV placement file: as text, converted back on saving.
+    if let Some(form) = TextForm::of(&vpath).filter(|f| f.in_window()) {
+        // A GTA IV placement file, path nodes or navigation mesh: as text, converted back on saving.
         let game = with_app(|a| a.game_dir.clone());
-        let read = read_file(ui, &vpath)
-            .and_then(|d| openrage_app::gta4::wpl_to_text(game.as_deref(), &d).map(|(text, _)| (text, d)));
+        let read = read_file(ui, &vpath).and_then(|d| form.to_text(game.as_deref(), &d).map(|(text, _)| (text, d)));
         match read {
             Ok((text, data)) => {
-                editor::open(ui, editor::Document::placement(vpath, text, data));
+                editor::open(ui, editor::Document::text_form(vpath, text, data));
                 ui.set_status(SharedString::new());
             }
             Err(e) => show_error(ui, format!("Cannot open {vpath}: {e:#}")),

@@ -250,6 +250,79 @@ pub(crate) fn cmd_audio(game_dir: &Path, path: &str, export: Option<&Path>, keys
     Ok(())
 }
 
+/// The bytes of a file in a GTA IV game, and its name.
+fn gta4_sound_file(game_dir: &Path, path: &str) -> Result<(Vec<u8>, String)> {
+    let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or(path).to_owned();
+    Ok((read_gta4_or_plain_file(game_dir, path, None)?, name))
+}
+
+/// Lists a GTA IV sound file's sounds, and writes them as WAV files into `export`.
+pub(crate) fn cmd_gta4_sounds(game_dir: &Path, path: &str, export: Option<&Path>) -> Result<()> {
+    use rage_formats::ivaud::{self, SoundFile};
+    let (data, name) = gta4_sound_file(game_dir, path)?;
+    let stream = ivaud::is_stream(&data);
+    let write = |file: String, pcm: rage_formats::awc::Pcm| -> Result<()> {
+        let Some(dir) = export else { return Ok(()) };
+        fs::create_dir_all(dir)?;
+        fs::write(dir.join(&file), pcm.to_wav())?;
+        outln!("Wrote {} ({:.2}s)", dir.join(&file).display(), pcm.duration_secs());
+        Ok(())
+    };
+    if stream {
+        let info = ivaud::info(&data)?;
+        let secs = info.samples as f32 / info.sample_rate as f32;
+        outln!("{name}: a streamed sound, {} channels, {} Hz, {secs:.1} s", info.channels, info.sample_rate);
+        return write(format!("{name}.wav"), ivaud::decode(&data)?);
+    }
+    let file = SoundFile::parse(&data)?;
+    outln!("{name}: a bank of {} sounds", file.sounds.len());
+    for s in &file.sounds {
+        let looped = s.loop_start.map(|at| format!(", loops from sample {at}")).unwrap_or_default();
+        outln!("  {:08x}  {:>8.2}s  {:>6} Hz  {}{looped}", s.hash, s.duration_secs(), s.rate, s.codec_name());
+    }
+    if export.is_some() {
+        for s in &file.sounds {
+            match s.decode() {
+                Ok(samples) => {
+                    let pcm = rage_formats::awc::Pcm { sample_rate: s.rate.into(), channels: 1, samples };
+                    write(format!("{name}_{:08x}.wav", s.hash), pcm)?;
+                }
+                Err(e) => eprintln!("not exported: {e}"),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Gives GTA IV's sounds new audio.
+pub(crate) fn cmd_gta4_replace_sounds(
+    game_dir: &Path,
+    path: &str,
+    wavs: &[PathBuf],
+    save: Option<&Path>,
+) -> Result<()> {
+    if !openrage_app::gta4::is_gta4_dir(game_dir) {
+        bail!("--replace works for GTA IV's sounds");
+    }
+    let (data, name) = gta4_sound_file(game_dir, path)?;
+    let files = wavs
+        .iter()
+        .map(|w| {
+            let file = w.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            Ok((file, fs::read(w).with_context(|| format!("reading {}", w.display()))?))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let new = openrage_app::gta4::sounds::replace(&name, &data, &files)?;
+    new.changes.iter().for_each(|c| outln!("{c}"));
+    new.notes.iter().for_each(|n| outln!("note: {n}"));
+    if let Some(out) = save {
+        fs::write(out, &new.data)?;
+        outln!("Saved {}", out.display());
+        return Ok(());
+    }
+    cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), None)
+}
+
 /// The container's sounds and the first chunks of its first streams.
 fn print_awc(awc: &rage_formats::awc::Awc) {
     outln!("flags {:#06x}, {} streams{}", awc.flags, awc.streams.len(), if awc.encrypted { ", encrypted" } else { "" });
@@ -655,8 +728,10 @@ fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wp
 }
 
 pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    if path.to_ascii_lowercase().ends_with(".wpl") {
-        return text_wpl(game_dir, path, out, keys);
+    if let Some(form) = openrage_app::gta4::TextForm::of(path) {
+        let data = read_gta4_or_plain_file(game_dir, path, keys)?;
+        let (text, count) = form.to_text(Some(game_dir), &data)?;
+        return write_or_print(out, &text, count, form.counts());
     }
     text_table(game_dir, path, out, keys)
 }
@@ -665,7 +740,7 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
     use openrage_app::texttable::{self, Kind};
     let yldb = texttable::is_rdr2_text_table(path) && openrage_app::detect::is_rdr2_dir(game_dir);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
-    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb) or placement file (.wpl)")?;
+    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }
@@ -682,13 +757,6 @@ fn read_text_source(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) ->
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     })
-}
-
-/// A GTA IV placement file as text.
-fn text_wpl(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let data = read_gta4_or_plain_file(game_dir, path, keys)?;
-    let (text, count) = openrage_app::gta4::wpl_to_text(Some(game_dir), &data)?;
-    write_or_print(out, &text, count, "records")
 }
 
 /// Writes the text to `out`, or prints it.

@@ -2,6 +2,7 @@
 //! the main window it can be changed and saved, which writes it into the mods
 //! folder (with undo) like every other change.
 
+use openrage_app::gta4::TextForm;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -40,9 +41,10 @@ pub struct Document {
     pub converted: Option<String>,
     /// A binary text table shown as text; saving converts it back.
     pub table: Option<Kind>,
-    /// A GTA IV placement file (`.wpl`) shown as text: its original bytes.
+    /// A GTA IV file with a text form ([`TextForm`]: placements, path nodes,
+    /// navigation meshes) shown as text: its original bytes.
     /// Saving converts the text back; unchanged lines keep their bytes.
-    pub placement: Option<Vec<u8>>,
+    pub text_form: Option<Vec<u8>>,
     /// Metadata of Red Dead Redemption 2 shown as XML: its original bytes.
     pub metadata: Option<Vec<u8>>,
     /// Other ways to show the same file, (label, text), the first shown first;
@@ -77,7 +79,7 @@ impl Document {
                     locked_reason: String::new(),
                     converted: None,
                     table: None,
-                    placement: None,
+                    text_form: None,
                     metadata: None,
                     views: Vec::new(),
                 })
@@ -96,7 +98,7 @@ impl Document {
                         .into(),
                     converted: None,
                     table: None,
-                    placement: None,
+                    text_form: None,
                     metadata: None,
                     views: Vec::new(),
                 })
@@ -120,7 +122,7 @@ impl Document {
             locked_reason,
             converted: Some(format.to_owned()),
             table: None,
-            placement: None,
+            text_form: None,
             metadata: None,
             views: Vec::new(),
         }
@@ -139,7 +141,7 @@ impl Document {
             locked_reason: "Disassembled from the compiled script for reading; scripts cannot be edited here.".into(),
             converted: Some(SCRIPT.into()),
             table: None,
-            placement: None,
+            text_form: None,
             metadata: None,
             views: Vec::new(),
         }
@@ -158,7 +160,7 @@ impl Document {
             locked_reason: "A list of what the file holds, for reading; the file itself is not text.".into(),
             converted: Some(LISTING.into()),
             table: None,
-            placement: None,
+            text_form: None,
             metadata: None,
             views: Vec::new(),
         }
@@ -217,15 +219,14 @@ impl Document {
             locked_reason: String::new(),
             converted: None,
             table: Some(kind),
-            placement: None,
+            text_form: None,
             metadata: None,
             views: Vec::new(),
         })
     }
 
-    /// A GTA IV placement file (`.wpl`) as editable text (see
-    /// [`openrage_app::gta4::wpl_to_text`]).
-    pub fn placement(vpath: String, text: String, original: Vec<u8>) -> Self {
+    /// A GTA IV file as editable text (see [`TextForm::to_text`]).
+    pub fn text_form(vpath: String, text: String, original: Vec<u8>) -> Self {
         let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
         Self {
             vpath,
@@ -237,18 +238,18 @@ impl Document {
             locked_reason: String::new(),
             converted: None,
             table: None,
-            placement: Some(original),
+            text_form: Some(original),
             metadata: None,
             views: Vec::new(),
         }
     }
 
-    /// What saving writes: the text, or for text tables, placement files and metadata the converted file.
+    /// What saving writes: the text, or for text tables, files with a text form and metadata the converted file.
     pub fn save_bytes(&self, text: &str) -> Result<Vec<u8>, String> {
         let bytes = self.encode(text);
-        if let Some(original) = &self.placement {
-            return openrage_app::gta4::wpl_from_text(&String::from_utf8_lossy(&bytes), Some(original))
-                .map_err(|e| format!("{e:#}"));
+        if let (Some(original), Some(form)) = (&self.text_form, TextForm::of(&self.vpath)) {
+            let new = form.from_text(&String::from_utf8_lossy(&bytes), original).map_err(|e| format!("{e:#}"))?;
+            return Ok(new.unwrap_or_else(|| original.clone()));
         }
         if let Some(original) = &self.metadata {
             return openrage_app::rdr2::metadata::from_xml(original, &String::from_utf8_lossy(&bytes))
