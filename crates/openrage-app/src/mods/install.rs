@@ -110,6 +110,8 @@ fn ensure_in_mods(game_dir: &Path, mods: &Path, archive: &str, journal: &Journal
     let tmp = partial_copy(&dest);
     // `fs::copy` uses copy_file_range on Linux, which reflinks on btrfs/XFS.
     fs::copy(&source, &tmp).with_context(|| format!("copying {} into the mods folder", source.display()))?;
+    // `fs::copy` keeps the read-only flag, and the game's files may carry it: the copy must be editable.
+    make_writable(&tmp).with_context(|| format!("making the copy of {} writable", source.display()))?;
     fs::rename(&tmp, &dest)?;
     journal.record_created(
         &rel,
@@ -423,6 +425,22 @@ pub fn set_write_target(game_dir: &Path, target: WriteTarget) -> Result<()> {
         cfg.write_in_game.push(game_dir.to_owned());
     }
     cfg.save()
+}
+
+/// Clears the read-only flag of a file we made (a copy of a game file), so that it can be edited.
+fn make_writable(path: &Path) -> std::io::Result<()> {
+    let mut perm = fs::metadata(path)?.permissions();
+    if !perm.readonly() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        perm.set_mode(perm.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    perm.set_readonly(false);
+    fs::set_permissions(path, perm)
 }
 
 /// The file a copy into the overlay folder is written to until it is complete.
