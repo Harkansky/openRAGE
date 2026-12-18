@@ -90,9 +90,15 @@ impl Status {
     /// The loader that fits this edition of the game, if there is one.
     pub fn loader(&self) -> Option<&Loader> {
         self.loaders.iter().find(|l| l.for_enhanced == Some(self.enhanced)).or_else(|| {
-            // A loader that does not say which edition it is for.
-            self.loaders.iter().find(|l| l.for_enhanced.is_none())
+            // A loader that does not say which edition it is for, and that the game loads under its name.
+            self.loaders.iter().find(|l| l.for_enhanced.is_none() && !self.never_loaded(l))
         })
+    }
+
+    /// Whether the game never loads a DLL of this name: GTA V Enhanced does not import `dinput8.dll`, so a
+    /// loader of that name only runs if something else happens to load it, late (and can crash the game).
+    fn never_loaded(&self, l: &Loader) -> bool {
+        self.enhanced && l.for_enhanced.is_none() && l.dll() == "dinput8"
     }
 
     /// Whether Wine takes the fitting loader from the game folder (always
@@ -114,6 +120,11 @@ impl Status {
             None if self.loaders.is_empty() => {
                 out.push("No ASI loader in the game folder: install one (Script Hook V comes with one).".to_owned())
             }
+            None if self.loaders.iter().any(|l| self.never_loaded(l)) => out.push(
+                "GTA V Enhanced does not load an ASI loader named dinput8.dll (it loads xinput1_4.dll): rename it, \
+                 or install the loader as xinput1_4.dll."
+                    .to_owned(),
+            ),
             None => out.push(format!(
                 "The ASI loader in the game folder ({}) is for the other edition of the game, not {edition}.",
                 self.loaders.iter().map(|l| l.file.as_str()).collect::<Vec<_>>().join(", ")
