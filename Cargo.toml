@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# A patched copy of a dependency, not part of OpenRAGE (see [patch.crates-io]).
+exclude = ["vendor/muda"]
 
 [workspace.package]
 version = "0.9.0"
@@ -41,6 +43,12 @@ thiserror = "2"
 trash = { version = "5", default-features = false, features = ["freedesktop", "coinit_apartmentthreaded"] }
 # The UI crate needs its base features; the explorer adds its backends and renderers.
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2"] }
+
+# muda (the native menu bar of Slint on Windows and macOS) with the fix for issue #312:
+# letter shortcuts such as Ctrl+O no longer crash it under a Russian keyboard layout.
+# See vendor/muda/README.openrage.md; drop this once a fixed muda is used by Slint.
+[patch.crates-io]
+muda = { path = "vendor/muda" }
 
 [profile.release]
 lto = "thin"
