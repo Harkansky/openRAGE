@@ -255,80 +255,28 @@ fn run() -> Result<()> {
             cutscenes,
             rebuild,
             openformats,
-        } if openrage_app::detect::is_gta6_dir(&game_dir) => {
-            if textures
-                || models
-                || audio
-                || meta
-                || text
-                || particles
-                || collisions
-                || paths
-                || scripts
-                || media
-                || cutscenes
-                || rebuild
-                || openformats
-            {
-                bail!(
-                    "GTA VI verification checks archive data, or clip dictionaries with --animations; use `verify <path>` without other format or rebuild flags"
-                );
-            }
-            if animations {
-                return cmd_verify_animations(&game_dir, &path, keys);
-            }
-            cmd_verify(&game_dir, &path, keys)
+        } => {
+            let which = verify_route::Which { gta4, rdr2, gta6: openrage_app::detect::is_gta6_dir(&game_dir) };
+            let flags = verify_route::Flags {
+                textures,
+                models,
+                audio,
+                animations,
+                meta,
+                text,
+                particles,
+                collisions,
+                paths,
+                scripts,
+                media,
+                cutscenes,
+                rebuild,
+                openformats,
+            };
+            run_verify(verify_route::route(which, flags), &game_dir, &path, rebuild, keys)
         }
-        Command::Verify { path, models: true, rebuild: true, .. } if gta4 => {
-            cmd_verify_gta4_models_rebuild(&game_dir, &path)
-        }
-        Command::Verify { path, models: true, .. } if gta4 => cmd_verify_gta4_models(&game_dir, &path),
-        Command::Verify { path, models: true, openformats: true, .. } => cmd_verify_openformats(&game_dir, &path, keys),
-        Command::Verify { path, models: true, rebuild: true, .. } => cmd_verify_model_writer(&game_dir, &path, keys),
-        Command::Verify { path, models: true, .. } => cmd_verify_models(&game_dir, &path, keys),
-        Command::Verify { path, audio: true, .. } if gta4 => cmd_verify_gta4_sounds(&game_dir, &path),
-        Command::Verify { path, audio: true, .. } => cmd_verify_audio(&game_dir, &path, keys),
-        Command::Verify { path, media: true, .. } => cmd_verify_media(&game_dir, &path, keys),
-        Command::Verify { path, scripts: true, .. } if gta4 => cmd_verify_gta4_scripts(&game_dir, &path),
-        Command::Verify { path, scripts: true, .. } => cmd_verify_scripts(&game_dir, &path, keys),
-        Command::Verify { path, paths: true, .. } => cmd_verify_paths(&game_dir, &path, keys),
-        Command::Verify { path, collisions: true, rebuild: true, .. } if gta4 => {
-            cmd_verify_gta4_collisions_rebuild(&game_dir, &path)
-        }
-        Command::Verify { path, collisions: true, .. } if gta4 => cmd_verify_gta4_collisions(&game_dir, &path),
-        Command::Verify { path, collisions: true, rebuild: true, .. } => {
-            cmd_verify_collision_writer(&game_dir, &path, keys)
-        }
-        Command::Verify { path, collisions: true, .. } => cmd_verify_collisions(&game_dir, &path, keys),
-        Command::Verify { path, particles: true, .. } => cmd_verify_particles(&game_dir, &path, keys),
-        Command::Verify { path, text: true, .. } if gta4 => cmd_verify_gta4_text(&game_dir, &path),
-        Command::Verify { path, text: true, .. } => cmd_verify_text(&game_dir, &path, keys),
-        Command::Verify { path, meta: true, rebuild: true, .. } => cmd_verify_meta_rebuild(&game_dir, &path, keys),
-        Command::Verify { path, meta: true, .. } => cmd_verify_meta(&game_dir, &path, keys),
-        Command::Verify { path, cutscenes: true, .. } if gta4 => cmd_verify_gta4_cutscenes(&game_dir, &path),
-        Command::Verify { cutscenes: true, .. } => bail!("--cutscenes checks GTA IV cutscenes; this is not GTA IV"),
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
-        Command::Verify { path, animations: true, rebuild: true, .. } if gta4 => {
-            cmd_verify_gta4_animations_rebuild(&game_dir, &path)
-        }
-        Command::Verify { path, animations: true, .. } if gta4 => cmd_verify_gta4_animations(&game_dir, &path),
-        Command::Verify { path, animations: true, .. } => cmd_verify_animations(&game_dir, &path, keys),
-        Command::Verify { path, textures: false, models: false, rebuild: true, .. } if rdr2 => {
-            cmd_verify_rdr2_rebuild(&game_dir, &path)
-        }
-        Command::Verify { path, textures: false, rebuild: true, .. } if gta4 => {
-            cmd_verify_gta4_tables(&game_dir, &path)
-        }
-        Command::Verify { textures: false, rebuild: true, .. } => {
-            bail!("--rebuild needs --textures or --models (or a GTA IV or RDR2 game)")
-        }
-        Command::Verify { path, textures: false, .. } if gta4 => cmd_verify_gta4(&game_dir, &path),
-        Command::Verify { path, textures: false, .. } => cmd_verify(&game_dir, &path, keys),
-        Command::Verify { path, textures: true, rebuild, .. } if gta4 => {
-            cmd_verify_gta4_textures(&game_dir, &path, rebuild)
-        }
-        Command::Verify { path, textures: true, rebuild, .. } => cmd_verify_textures(&game_dir, &path, rebuild, keys),
         Command::Textures { path, sets, removes, .. } if !sets.is_empty() || !removes.is_empty() => {
             cmd_edit_textures(&game_dir, &path, &sets, &removes, keys)
         }
