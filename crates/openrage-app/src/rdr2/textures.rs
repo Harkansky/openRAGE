@@ -123,7 +123,7 @@ mod tests {
         // A file that is there but cannot be read is an error, not "no file".
         // (Windows does not report reading a folder as such an error.)
         if cfg!(unix) {
-            let err = edit_replaced(&std::env::temp_dir(), &[]).unwrap_err();
+            let err = edit_replaced(Path::new(env!("CARGO_MANIFEST_DIR")), &[]).unwrap_err();
             assert!(err.to_string().starts_with("reading "), "{err}");
         }
         let broken = with_pages(
