@@ -94,7 +94,8 @@ fn bones_map_by_tag_then_name_and_without_skeletons_stay_put() {
     assert_eq!(map(2), Some(0));
     assert_eq!(map(3), Some(3), "no such tag: the name decides");
     assert_eq!(map(4), None, "past the files' skeleton");
-    assert_eq!(map_bone(None, Some(&tpl), 12), Some(12));
+    assert_eq!(map_bone(None, Some(&tpl), 4), Some(4));
+    assert_eq!(map_bone(None, Some(&tpl), 12), None, "past the game file's skeleton");
     assert_eq!(map_bone(Some(&file), None, 12), Some(12));
 }
 

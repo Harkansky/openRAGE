@@ -44,6 +44,15 @@ pub(super) struct MeshCtx<'a> {
     pub(super) world: &'a [math::Mat4],
     pub(super) shader_map: &'a [u16],
     pub(super) bone_map: &'a dyn Fn(usize) -> Option<usize>,
+    /// The bone count a skinned model of the template has (that of the skeleton).
+    pub(super) skinned_bones: u8,
+}
+
+/// The bone count the template's skinned models have: as the game's files
+/// have it, the skeleton's (`bones`, when it has none yet).
+pub(super) fn skinned_bone_count(tpl: &OfDrawable, bones: usize) -> u8 {
+    let counts = tpl.lods.iter().flat_map(|l| &l.models).filter(|m| m.skinned).map(|m| m.bone_count);
+    counts.max().unwrap_or(u8::try_from(bones).unwrap_or(u8::MAX))
 }
 
 /// Writes the new detail levels of the changed drawables onto the template.
@@ -89,7 +98,8 @@ pub(super) fn place_meshes(
 ) -> Result<PlaceMeshes> {
     let layouts = ydr_write::vertex_layouts_at(template, place)?;
     let world = tpl.skeleton.as_ref().map(|s| skeleton(s).world_transforms()).unwrap_or_default();
-    let ctx = MeshCtx { layouts: &layouts, world: &world, shader_map, bone_map };
+    let skinned_bones = skinned_bone_count(tpl, world.len());
+    let ctx = MeshCtx { layouts: &layouts, world: &world, shader_map, bone_map, skinned_bones };
     let mut levels: Vec<Vec<NewMesh>> = Vec::new();
     let filled = |l: &of::OfLod| !l.models.is_empty();
     let (Some(first), Some(last)) = (d.lods.iter().position(filled), d.lods.iter().rposition(filled)) else {
@@ -153,7 +163,12 @@ fn mesh_model(
         index: index as u16,
         skinned,
         bone: if m.skinned { 0 } else { u8::try_from(bone).context("a model on a bone past 255")? },
-        bone_count: m.bone_count,
+        // Fixed models count no bones, skinned ones those of the skeleton.
+        bone_count: match (skinned, m.skinned) {
+            (true, false) => ctx.skinned_bones,
+            (false, true) => 0,
+            _ => m.bone_count,
+        },
         render_mask: (old_mask != Some(m.mask)).then_some(m.mask),
     };
     Ok((model, bone))
@@ -272,7 +287,7 @@ pub(super) fn skin_mesh(
     };
     // All four bones with their weights (peds, clothing).
     if let (Some(idx), Some(w)) = blend_attributes {
-        mesh.blend = idx.iter().zip(w).map(|(i, w)| vertex_blend(bone_map, i, w)).collect();
+        mesh.blend = idx.iter().zip(w).map(|(i, w)| vertex_blend(bone_map, i, w)).collect::<Result<_>>()?;
     }
     Ok(())
 }
@@ -282,15 +297,24 @@ const WEIGHT_SUM_TOLERANCE: f32 = 0.013;
 
 /// The four bones of a vertex with their weights, adding up to 1; those of
 /// the game's own vertices, which only nearly do, stay as they are.
-pub(super) fn vertex_blend(bone_map: &dyn Fn(usize) -> Option<usize>, i: &[f32; 4], w: &[f32; 4]) -> ydr_write::Blend {
+pub(super) fn vertex_blend(
+    bone_map: &dyn Fn(usize) -> Option<usize>,
+    i: &[f32; 4],
+    w: &[f32; 4],
+) -> Result<ydr_write::Blend> {
     let mut b = ydr_write::Blend::default();
     for k in 0..4 {
-        b.bones[k] = bone_map(i[k] as usize).unwrap_or(0) as u16;
         b.weights[k] = w[k].max(0.0);
+        // A bone without weight does not move the vertex: any will do.
+        let bone = bone_map(i[k] as usize).or((b.weights[k] == 0.0).then_some(0));
+        let bone = bone.with_context(|| {
+            format!("a vertex is also moved by bone {}, which the game file's skeleton does not have", i[k])
+        })?;
+        b.bones[k] = bone as u16;
     }
     let sum: f32 = b.weights.iter().sum();
     if sum > 0.0 && (sum - 1.0).abs() > WEIGHT_SUM_TOLERANCE {
         b.weights.iter_mut().for_each(|x| *x /= sum);
     }
-    b
+    Ok(b)
 }

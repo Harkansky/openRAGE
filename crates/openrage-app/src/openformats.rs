@@ -26,6 +26,8 @@ mod meshes;
 
 use dictionary::import_dictionary;
 #[cfg(test)]
+use meshes::skinned_bone_count;
+#[cfg(test)]
 use meshes::{MeshCtx, geometry_mesh, lod_meshes, same_geometry, same_meshes, skin_mesh, vertex_blend};
 use meshes::{PlaceMeshes, place_meshes, same_levels, write_places};
 
@@ -275,7 +277,11 @@ fn map_shaders(tpl: &OfDrawable, d: &OfDrawable, notes: &mut Vec<String>) -> Res
 
 /// A bone of the files' skeleton → the game file's (by tag, else name).
 fn map_bone(file_skel: Option<&of::OfSkeleton>, tpl_skel: Option<&of::OfSkeleton>, i: usize) -> Option<usize> {
-    let (Some(fs), Some(ts)) = (file_skel, tpl_skel) else { return Some(i) };
+    let (Some(fs), Some(ts)) = (file_skel, tpl_skel) else {
+        // Without the files' skeleton the numbers are the game file's; without
+        // the game file's (clothing uses the ped's) they cannot be checked.
+        return tpl_skel.map_or(Some(i), |ts| (i < ts.bones.len()).then_some(i));
+    };
     let b = fs.bones.get(i)?;
     ts.bones
         .iter()

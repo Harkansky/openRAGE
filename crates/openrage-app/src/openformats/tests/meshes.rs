@@ -12,7 +12,7 @@ fn ctx<'a>(
     map: &'a [u16],
     bones: &'a dyn Fn(usize) -> Option<usize>,
 ) -> MeshCtx<'a> {
-    MeshCtx { layouts, world, shader_map: map, bone_map: bones }
+    MeshCtx { layouts, world, shader_map: map, bone_map: bones, skinned_bones: world.len() as u8 }
 }
 
 fn translated(x: f32) -> math::Mat4 {
@@ -123,19 +123,20 @@ fn a_skinned_template_gets_its_geometries_skinned() {
 
 #[test]
 fn blend_weights_are_normalised_unless_they_nearly_are() {
-    let b = vertex_blend(&|i| Some(i + 1), &[2.0, 3.0, 9.0, 0.0], &[0.2, 0.2, 0.0, 0.0]);
+    let b = vertex_blend(&|i| Some(i + 1), &[2.0, 3.0, 9.0, 0.0], &[0.2, 0.2, 0.0, 0.0]).unwrap();
     assert_eq!(b.bones, [3, 4, 10, 1]);
     assert_eq!(b.weights, [0.5, 0.5, 0.0, 0.0]);
     let bytes = [100.0 / 255.0, 154.0 / 255.0, 0.0, 0.0];
-    assert_eq!(vertex_blend(&|i| Some(i), &[0.0; 4], &bytes).weights, bytes);
+    assert_eq!(vertex_blend(&|i| Some(i), &[0.0; 4], &bytes).unwrap().weights, bytes);
 }
 
 #[test]
-fn blend_with_unmappable_bones_falls_back_to_bone_zero_and_all_zero_weights_stay_zero() {
-    let b = vertex_blend(&no_bones, &[5.0, 6.0, 0.0, 0.0], &[1.0, 3.0, 0.0, 0.0]);
-    assert_eq!(b.bones, [0, 0, 0, 0]);
-    assert_eq!(b.weights, [0.25, 0.75, 0.0, 0.0]);
-    let none = vertex_blend(&|i| Some(i), &[1.0; 4], &[0.0; 4]);
+fn a_weighted_bone_the_game_file_lacks_is_refused_and_all_zero_weights_stay_zero() {
+    let err = vertex_blend(&no_bones, &[5.0, 6.0, 0.0, 0.0], &[1.0, 3.0, 0.0, 0.0]).unwrap_err();
+    assert!(err.to_string().contains("bone 5"), "{err}");
+    let unweighted = vertex_blend(&|i| (i < 4).then_some(i), &[1.0, 6.0, 0.0, 0.0], &[1.0, 0.0, 0.0, 0.0]).unwrap();
+    assert_eq!((unweighted.bones, unweighted.weights), ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
+    let none = vertex_blend(&|i| Some(i), &[1.0; 4], &[0.0; 4]).unwrap();
     assert_eq!((none.bones, none.weights), ([1; 4], [0.0; 4]));
 }
 
@@ -177,6 +178,30 @@ fn a_fixed_model_becomes_skinned_where_its_shader_is_only_for_skinned_ones() {
     assert_eq!(skinned[0].positions[0], [2.0, 0.0, 0.0], "skinned meshes are in model space");
     assert_eq!(skinned[0].bones, [1; 3]);
     assert!(skinned[0].model.unwrap().skinned);
+    assert_eq!(skinned[0].model.unwrap().bone_count, 2, "a skinned model counts the skeleton's bones");
+}
+
+#[test]
+fn a_skinned_model_that_becomes_fixed_counts_no_bones() {
+    let world = [math::IDENTITY, translated(2.0)];
+    let bones = |i| Some(i);
+    let mut level = lod(0, vec![triangle(0)]);
+    level.models[0].skinned = true;
+    level.models[0].bone_count = 2;
+    let layouts = layouts(false);
+    let ctx = ctx(&layouts, &world, &[0], &bones);
+    let fixed = lod_meshes(&ctx, &level, &of::OfLod::default(), &mut Vec::new()).unwrap();
+    assert_eq!(fixed[0].model.map(|m| (m.skinned, m.bone_count)), Some((false, 0)));
+}
+
+#[test]
+fn the_skinned_models_of_the_template_give_the_bone_count() {
+    let mut tpl = OfDrawable::default();
+    assert_eq!(skinned_bone_count(&tpl, 5), 5, "without skinned models: the skeleton's");
+    tpl.lods[0] = lod(0, vec![triangle(0)]);
+    tpl.lods[0].models[0].skinned = true;
+    tpl.lods[0].models[0].bone_count = 98;
+    assert_eq!(skinned_bone_count(&tpl, 0), 98);
 }
 
 #[test]
