@@ -100,6 +100,7 @@ pub fn template(game_dir: &Path, spec: &str) -> Result<Template> {
 pub fn write_file(templates: &[Template], xml: &str, deflate: bool) -> Result<Vec<u8>> {
     match templates {
         [] => bail!("no template file"),
+        [Template::Pso(_)] if !deflate => bail!("a PSO file has no stored form: --stored does not apply"),
         [Template::Pso(data)] => from_xml(data, xml),
         [Template::Pso(_), ..] => bail!("a PSO file takes no other templates"),
         [Template::Resource(base), others @ ..] => write_resource(base, others, xml, deflate),
@@ -113,9 +114,12 @@ fn write_resource(base: &Resource, others: &[Template], xml: &str, deflate: bool
     let file = stream_file(&new, deflate)?;
     // As for the others: a second pass must not change the file any more.
     let read = parse_stream_file(&file).context("the written file is no resource")?;
-    if meta::write_rdr2::from_xml(&read, &meta::write_rdr2::whole_xml(&read)?)?.system != read.system {
+    let back = meta::write_rdr2::whole_xml(&read)?;
+    if meta::write_rdr2::from_xml(&read, &back)?.system != read.system {
         bail!("the written file does not read back as written");
     }
+    // And it says what the XML said (more is fine: what the XML leaves out is zero there).
+    super::same_xml::says_all(xml, &back).map_err(|e| anyhow::anyhow!("the written file differs from the XML: {e}"))?;
     Ok(file)
 }
 

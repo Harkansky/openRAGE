@@ -482,6 +482,24 @@ fn files_lend_their_structures_to_a_file_that_lacks_them() {
 }
 
 #[test]
+fn files_that_define_a_structure_differently_are_refused() {
+    register();
+    let base = without(None, &["Spare"], &["eSpare"]);
+    let first = empty(None);
+    let mut second = empty(None);
+    let value = joaat("spare_two").to_le_bytes();
+    let at = second.system.windows(4).position(|w| w == value).unwrap();
+    second.system[at + 4] ^= 1;
+    let xml = FILLED.replace(
+        "  <Item />\n  <Item type=\"Object\">",
+        "  <Item type=\"Spare\">\n   <tag>spare_two</tag>\n  </Item>\n  <Item type=\"Object\">",
+    );
+    assert!(new_from_xml(&base, &[first.clone(), first.clone()], &xml).is_ok());
+    let err = new_from_xml(&base, &[first, second], &xml).err().unwrap().to_string();
+    assert!(err.contains("defined differently"), "{err}");
+}
+
+#[test]
 fn a_file_made_anew_may_use_a_template_that_holds_more_than_its_xml_shows() {
     register();
     let mut file = empty(None);

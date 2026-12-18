@@ -9,6 +9,17 @@ pub(super) struct Borrowed {
 }
 
 impl Borrowed {
+    /// What defines it, not where its entries are: the info without that pointer, and the entries.
+    fn shape(&self, which: usize) -> Vec<u8> {
+        let mut shape = self.info.clone();
+        let at = info_lists(0, 0)[which].entries_at;
+        if let Some(pointer) = shape.get_mut(at..at + 8) {
+            pointer.fill(0);
+        }
+        shape.extend(&self.entries);
+        shape
+    }
+
     /// The name of the structure or enum, which its info starts with.
     fn name(&self) -> u32 {
         self.info.u32_at(0).unwrap_or_default()
@@ -34,37 +45,53 @@ impl Lent {
     }
 }
 
-/// What `others` lend to `meta` (read from `template`).
+/// What `others` lend to `meta` (read from `template`). A structure or enum two files have
+/// under one name must be the same in both: the first would silently win otherwise.
 pub(super) fn borrow_schema(meta: &mut Meta, template: &Resource, others: &[Resource]) -> R<Lent> {
     let mut lent = Lent::default();
-    let mut seen_structs = names_of(template, 0)?;
-    let mut seen_enums = names_of(template, 1)?;
+    let mut seen_structs = shapes_of(template, 0)?;
+    let mut seen_enums = shapes_of(template, 1)?;
     for other in others {
         let theirs = parse(other).map_err(|e| e.to_string())?;
-        lend(&mut meta.structs, &theirs.structs, &mut seen_structs, infos_of(other, 0)?, &mut lent.structs);
-        lend(&mut meta.enums, &theirs.enums, &mut seen_enums, infos_of(other, 1)?, &mut lent.enums);
+        let structs = Lending { mine: &mut meta.structs, theirs: &theirs.structs, seen: &mut seen_structs };
+        structs.lend(infos_of(other, 0)?, 0, &mut lent.structs)?;
+        let enums = Lending { mine: &mut meta.enums, theirs: &theirs.enums, seen: &mut seen_enums };
+        enums.lend(infos_of(other, 1)?, 1, &mut lent.enums)?;
     }
     Ok(lent)
 }
 
-/// Takes the infos of `theirs` whose names are not `seen` yet.
-fn lend<V: Clone>(
-    mine: &mut HashMap<u32, V>,
-    theirs: &HashMap<u32, V>,
-    seen: &mut HashSet<u32>,
-    raws: Vec<Borrowed>,
-    out: &mut Vec<Borrowed>,
-) {
-    for raw in raws {
-        if seen.insert(raw.name()) {
-            mine.extend(theirs.get_key_value(&raw.name()).map(|(k, v)| (*k, v.clone())));
+/// The definitions of one kind (structures or enums) of the file lent to, and of one that lends.
+struct Lending<'a, V> {
+    mine: &'a mut HashMap<u32, V>,
+    theirs: &'a HashMap<u32, V>,
+    /// The shape of every definition there is, by name.
+    seen: &'a mut HashMap<u32, Vec<u8>>,
+}
+
+impl<V: Clone> Lending<'_, V> {
+    /// Takes the infos of `theirs` whose names are not `seen` yet, of the kind `which`.
+    fn lend(self, raws: Vec<Borrowed>, which: usize, out: &mut Vec<Borrowed>) -> R<()> {
+        for raw in raws {
+            let name = raw.name();
+            match self.seen.get(&name) {
+                Some(shape) if *shape != raw.shape(which) => {
+                    return Err(format!("{} is defined differently in two of the files", names::field(name)));
+                }
+                Some(_) => continue,
+                None => {}
+            }
+            self.seen.insert(name, raw.shape(which));
+            self.mine.extend(self.theirs.get_key_value(&name).map(|(k, v)| (*k, v.clone())));
             out.push(raw);
         }
+        Ok(())
     }
 }
 
-fn names_of(res: &Resource, which: usize) -> R<HashSet<u32>> {
-    Ok(infos_of(res, which)?.iter().map(Borrowed::name).collect())
+/// The shapes of the definitions of the kind `which` of `res`, by name.
+fn shapes_of(res: &Resource, which: usize) -> R<HashMap<u32, Vec<u8>>> {
+    Ok(infos_of(res, which)?.iter().map(|raw| (raw.name(), raw.shape(which))).collect())
 }
 
 /// The structure (0) or enum (1) infos of `res` with their entries.

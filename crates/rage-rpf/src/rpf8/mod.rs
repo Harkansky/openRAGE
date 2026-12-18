@@ -795,12 +795,18 @@ pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
 
 /// Reads a resource saved as a file of its own: like [`parse_resource_file`], and also the
 /// files whose pages are deflated, as the game's streaming folders have them (the version
-/// is then the first byte of the info word).
+/// is then the first byte of the info word). A file that does not inflate is read as stored,
+/// as other tools write them without the marker of [`stream_file`].
 pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
     let (info, flags) = stream_header(file)?;
     if info >> 8 & 0x1F == 0x1F {
         return parse_resource_file(file);
     }
+    inflated_file(file, info, flags).or_else(|| parse_resource_file(file))
+}
+
+/// The resource of a file whose pages are deflated.
+fn inflated_file(file: &[u8], info: u32, flags: u64) -> Option<rage_resource::Resource> {
     let pages = inflate_pages(&file[16..])?;
     let (virtual_len, physical_len) = ((flags & 0xFFFF_FFF0) as usize, (flags >> 32 & 0xFFFF_FFF0) as usize);
     let graphics = pages.get(virtual_len..virtual_len + physical_len)?.to_vec();
@@ -821,10 +827,13 @@ fn inflate_pages(deflated: &[u8]) -> Option<Vec<u8>> {
     Some(pages)
 }
 
-/// A resource without a graphics segment as a file of its own, with the `RSC8` header. With
+/// A resource without a graphics segment (an error otherwise) as a file of its own, with the `RSC8` header. With
 /// `deflate` the pages are compressed, as in a resource's `stream` folder; without, they are
 /// stored as they are (what [`parse_resource_file`] reads and an archive editor stores).
 pub fn stream_file(res: &rage_resource::Resource, deflate: bool) -> std::io::Result<Vec<u8>> {
+    if !res.graphics.is_empty() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the resource has a graphics segment"));
+    }
     // Sizes are multiples of 16: the lowest four bits of the flags hold half of the version.
     let mut system = res.system.clone();
     system.resize(system.len().next_multiple_of(16), 0);
@@ -869,6 +878,14 @@ mod tests {
         }
         assert!(stream_file(&res, true).unwrap().len() < 2000);
         assert!(parse_stream_file(b"RSC8").is_none());
+        // Stored, but without the marker: it does not inflate, so it is read as stored.
+        let mut plain = stream_file(&res, false).unwrap();
+        plain[5] = 3;
+        plain[6] = 0;
+        let read = parse_stream_file(&plain).unwrap();
+        assert!(read.version == 3 && read.system == system);
+        let with_graphics = rage_resource::Resource { graphics: vec![0; 16], ..res };
+        assert!(stream_file(&with_graphics, true).is_err());
     }
 
     fn entry_bytes(hash: u32, ext: u8, key: u8, offset: u64, disk: u64, comp: u64, size: u64) -> Vec<u8> {
