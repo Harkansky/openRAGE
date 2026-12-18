@@ -88,6 +88,7 @@ fn run() -> Result<()> {
     JSON.store(cli.json, std::sync::atomic::Ordering::Relaxed);
     let mut cfg = Config::load();
     let game_dir = cli.game.clone().or_else(|| cfg.game_dir.clone());
+    let chosen = cli.as_game;
 
     if let Command::Keys { exe, magic, download_magic } = &cli.command {
         let game_dir = game_dir.context("no game directory given; pass --game <DIR>")?;
@@ -256,7 +257,7 @@ fn run() -> Result<()> {
             rebuild,
             openformats,
         } => {
-            let which = verify_route::Which { gta4, rdr2, gta6: openrage_app::detect::is_gta6_dir(&game_dir) };
+            let game = single_game(&game_dir, chosen)?;
             let flags = verify_route::Flags {
                 textures,
                 models,
@@ -273,7 +274,7 @@ fn run() -> Result<()> {
                 rebuild,
                 openformats,
             };
-            run_verify(verify_route::route(which, flags), &game_dir, &path, rebuild, keys)
+            run_verify(verify_route::route(game, flags), &game_dir, &path, rebuild, keys)
         }
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
