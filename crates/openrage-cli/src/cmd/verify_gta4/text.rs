@@ -35,6 +35,32 @@ impl TextTotals {
         }
     }
 
+    /// An effect list's text changes nothing, and the list written anew reads back the same.
+    fn add_effects(&mut self, path: &str, data: &[u8]) {
+        use rage_formats::wpfl;
+        let checked = (|| -> Result<_> {
+            let (kind, flags) = rage_resource::rsc5_header(data).context("no RSC5 header")?;
+            if kind != wpfl::TYPE {
+                return Ok(None);
+            }
+            Ok(Some(wpfl::text::check(&rage_resource::Resource::from_rsc5(data)?, flags)?))
+        })();
+        match checked {
+            Ok(Some(c)) => {
+                outln!(
+                    "{path}: {} effects and rules ({} values, {} curves, {} with other slopes) written and read back \
+                     the same",
+                    c.sections,
+                    c.values,
+                    c.curves,
+                    c.other_slopes
+                );
+            }
+            Ok(None) => outln!("{path}: an effect list of another kind, which is not read"),
+            Err(e) => self.errors.push(format!("{path}: {e:#}")),
+        }
+    }
+
     /// A placement file's text converts back byte for byte.
     fn add_placement(&mut self, game_dir: &Path, path: &str, data: Result<Vec<u8>>) {
         self.placements += 1;
@@ -64,12 +90,14 @@ impl TextTotals {
 /// Text tables and placement files on disk.
 fn check_gta4_text_on_disk(game_dir: &Path, dir: &Path, t: &mut TextTotals) -> Result<()> {
     let mut disk = Vec::new();
-    collect_archives(dir, &["gxt", "wpl"], &mut disk);
+    collect_archives(dir, &["gxt", "wpl", "wpfl"], &mut disk);
     for p in &disk {
         let rel = p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
         let data = fs::read(p)?;
         if rel.to_ascii_lowercase().ends_with(".gxt") {
             t.add_table(&rel, &data);
+        } else if rel.to_ascii_lowercase().ends_with(".wpfl") {
+            t.add_effects(&rel, &data);
         } else {
             t.add_placement(game_dir, &rel, Ok(data));
         }

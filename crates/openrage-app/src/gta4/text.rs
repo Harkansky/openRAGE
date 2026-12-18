@@ -1,10 +1,10 @@
 //! GTA IV files with a text form that turns back into the file:
-//! placement files (`.wpl`) and animation dictionaries (`.wad`).
+//! placement files (`.wpl`), animation dictionaries (`.wad`) and effect lists (`.wpfl`).
 
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use rage_formats::wad_write;
+use rage_formats::{wad_write, wpfl};
 use rage_resource::Resource;
 
 /// Kinds of files with a text form.
@@ -12,6 +12,7 @@ use rage_resource::Resource;
 pub enum TextForm {
     Placements,
     Animations,
+    Effects,
 }
 
 impl TextForm {
@@ -20,6 +21,7 @@ impl TextForm {
         let lower = name.to_ascii_lowercase();
         match lower.rsplit_once('.')?.1 {
             "wpl" => Some(Self::Placements),
+            "wpfl" => Some(Self::Effects),
             "wad" => Some(Self::Animations),
             _ => None,
         }
@@ -30,6 +32,7 @@ impl TextForm {
         match self {
             Self::Placements => "records",
             Self::Animations => "animations",
+            Self::Effects => "effects and rules",
         }
     }
 
@@ -41,6 +44,7 @@ impl TextForm {
                 let dictionary = wad_write::read(&Resource::from_rsc5(data)?)?;
                 Ok((dictionary.to_text()?, dictionary.names().len()))
             }
+            Self::Effects => Ok(wpfl::text::to_text(&Resource::from_rsc5(data)?)?),
         }
     }
 
@@ -64,6 +68,10 @@ impl TextForm {
                 let back = wad_write::read(&Resource::from_rsc5(&file)?)?;
                 anyhow::ensure!(back.same_as(&dictionary), "the written animations do not read back the same");
                 Ok(Some(file))
+            }
+            Self::Effects => {
+                let (_, flags) = rage_resource::rsc5_header(original).context("no RSC5 header")?;
+                Ok(wpfl::text::from_text(&Resource::from_rsc5(original)?, flags, text)?)
             }
         }
     }

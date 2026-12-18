@@ -647,8 +647,8 @@ pub(crate) fn cmd_import_text(
     let form = TextForm::of(path);
     if table.is_none() && form.is_none() {
         bail!(
-            "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl) \
-             and animations (.wad)"
+            "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
+             animations (.wad) and effect lists (.wpfl)"
         );
     }
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;

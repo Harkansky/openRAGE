@@ -39,7 +39,7 @@ undone.
 | `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | fixed things: see `.wbn`; things that move: see `.wft` |
 | collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, named parts | – | look: window, `model`; new: `replace-model --collision` | with the things that move in `.wbd`: 14,251 vehicle parts and things (243,355 triangles) written with their own triangles read back the same; 13,056 not compared (wheels, round shapes) |
 | `.wad` animations | 1,772 | ✅ | ✅ as text | ✅ text | – | look: window, `clips`; text: `text`, `text --import` | all 1,772 dictionaries (22,866 animations, 1,085,235 tracks, 1.8 billion values) written anew read back the same |
-| `.wpfl` effect lists | 5 | ✅ | ❌ | ❌ | ❌ | `particles`, cutscenes | |
+| `.wpfl` effect lists | 5 | ◐ 3 of 5 | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: `text`, `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
 | sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
 | `.wnv` navigation meshes | 10,839 | ❌ | ❌ | ❌ | ❌ | – | |
@@ -118,7 +118,7 @@ openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --col
 Refused, because it cannot be written yet: wheels, and dictionaries that have
 nothing but spheres and capsules.
 
-## Changing animations
+## Changing animations and effects
 
 These have a text form that is taken out, edited and put back:
 
@@ -134,6 +134,9 @@ with a short description of its lines.
 - `.wad`: the values of every track and frame. Animations can be changed,
   removed and added; a new one needs the tracks of one that is there. Changed
   tracks are stored without loss, so the file grows.
+- `.wpfl`: numbers, colours and curves of effects, emitters and particles.
+  What is left out of the text stays. `gta_entity.wpfl` and `gta_script.wpfl`
+  have another layout (resource type 27 instead of 36) and are not read.
 
 ## Replacing sounds
 
@@ -152,7 +155,7 @@ openrage audio pc/audio/sfx/resident.rpf/resident/weapons --replace 1a2b3c4d.wav
 
 ## What is missing, in order of value
 
-1. Effect lists (`.wpfl`).
-2. Navigation meshes and path nodes, not read yet.
+1. Navigation meshes and path nodes, not read yet.
+2. The two effect lists of the other kind.
 3. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.
