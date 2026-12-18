@@ -69,32 +69,68 @@ pub(crate) enum Route {
     Textures,
 }
 
+/// One line of a game's list: when the flag is set, the route; with `--rebuild` its own
+/// route if it has one; with `first`'s flag set that flag's route before both.
+struct Rule {
+    when: fn(&Flags) -> bool,
+    first: Option<(fn(&Flags) -> bool, Route)>,
+    plain: Route,
+    rebuild: Option<Route>,
+}
+
+/// A rule for a flag with one route.
+const fn only(when: fn(&Flags) -> bool, plain: Route) -> Rule {
+    Rule { when, first: None, plain, rebuild: None }
+}
+
+/// A rule for a flag whose route is another with `--rebuild`.
+const fn or_rebuild(when: fn(&Flags) -> bool, plain: Route, rebuild: Route) -> Rule {
+    Rule { when, first: None, plain, rebuild: Some(rebuild) }
+}
+
+/// What nothing else matched: the route, and the one with `--rebuild`.
+const fn rest(plain: Route, rebuild: Route) -> Rule {
+    Rule { when: |_| true, first: None, plain, rebuild: Some(rebuild) }
+}
+
+/// The check of the first rule whose flag is set; `last` matches always.
+fn pick(rules: &[Rule], last: &Rule, f: &Flags) -> Route {
+    let rule = rules.iter().find(|r| (r.when)(f)).unwrap_or(last);
+    match rule.first {
+        Some((flag, route)) if flag(f) => route,
+        _ if f.rebuild => rule.rebuild.unwrap_or(rule.plain),
+        _ => rule.plain,
+    }
+}
+
 /// The check for `f` in the game `game`.
 pub(crate) fn route(game: Game, f: Flags) -> Route {
     match game {
-        Game::Gta4 => gta4(f),
-        Game::Gta5(_) => gta5(f),
-        Game::Rdr2 => rdr2(f),
-        Game::Gta6 => gta6(f),
+        Game::Gta4 => pick(&GTA4, &GTA4_REST, &f),
+        Game::Gta5(_) => pick(&GENERAL, &GENERAL_REST, &f),
+        Game::Rdr2 => pick(&GENERAL, &RDR2_REST, &f),
+        Game::Gta6 => gta6(&f),
     }
 }
 
 /// GTA VI: archive data, or clip dictionaries; every other flag is an error.
-fn gta6(f: Flags) -> Route {
-    let other = f.textures
-        || f.models
-        || f.audio
-        || f.meta
-        || f.text
-        || f.particles
-        || f.collisions
-        || f.paths
-        || f.scripts
-        || f.media
-        || f.cutscenes
-        || f.rebuild
-        || f.openformats;
-    if other {
+fn gta6(f: &Flags) -> Route {
+    let others = [
+        f.textures,
+        f.models,
+        f.audio,
+        f.meta,
+        f.text,
+        f.particles,
+        f.collisions,
+        f.paths,
+        f.scripts,
+        f.media,
+        f.cutscenes,
+        f.rebuild,
+        f.openformats,
+    ];
+    if others.contains(&true) {
         Route::Gta6Rejected
     } else if f.animations {
         Route::Gta6Animations
@@ -104,91 +140,46 @@ fn gta6(f: Flags) -> Route {
 }
 
 /// GTA IV: its own check for most flags; `--rebuild` without `--textures` rebuilds the tables.
-fn gta4(f: Flags) -> Route {
-    use Route::*;
-    let rebuild = f.rebuild;
-    if f.models {
-        if rebuild { Gta4ModelsRebuild } else { Gta4Models }
-    } else if f.audio {
-        Gta4Sounds
-    } else if f.media {
-        Media
-    } else if f.scripts {
-        Gta4Scripts
-    } else if f.paths {
-        Paths
-    } else if f.collisions {
-        if rebuild { Gta4CollisionsRebuild } else { Gta4Collisions }
-    } else if f.particles {
-        Particles
-    } else if f.text {
-        Gta4Text
-    } else if f.meta {
-        if rebuild { MetaRebuild } else { Meta }
-    } else if f.cutscenes {
-        Gta4Cutscenes
-    } else if f.animations {
-        if rebuild { Gta4AnimationsRebuild } else { Gta4Animations }
-    } else if f.textures {
-        Gta4Textures
-    } else if rebuild {
-        Gta4Tables
-    } else {
-        Gta4Archives
-    }
-}
+const GTA4: [Rule; 12] = [
+    or_rebuild(|f| f.models, Route::Gta4Models, Route::Gta4ModelsRebuild),
+    only(|f| f.audio, Route::Gta4Sounds),
+    only(|f| f.media, Route::Media),
+    only(|f| f.scripts, Route::Gta4Scripts),
+    only(|f| f.paths, Route::Paths),
+    or_rebuild(|f| f.collisions, Route::Gta4Collisions, Route::Gta4CollisionsRebuild),
+    only(|f| f.particles, Route::Particles),
+    only(|f| f.text, Route::Gta4Text),
+    or_rebuild(|f| f.meta, Route::Meta, Route::MetaRebuild),
+    only(|f| f.cutscenes, Route::Gta4Cutscenes),
+    or_rebuild(|f| f.animations, Route::Gta4Animations, Route::Gta4AnimationsRebuild),
+    only(|f| f.textures, Route::Gta4Textures),
+];
+const GTA4_REST: Rule = rest(Route::Gta4Archives, Route::Gta4Tables);
 
-/// GTA V (and a folder of no known game): the general checks; `--cutscenes` is GTA IV's.
-fn gta5(f: Flags) -> Route {
-    general(f, Route::RebuildNeedsTexturesOrModels)
-}
-
-/// RDR2: the general checks; `--rebuild` without `--textures` and without a check of its own rebuilds the archives.
-fn rdr2(f: Flags) -> Route {
-    general(f, Route::Rdr2Rebuild)
-}
-
-/// The checks of the games that share them. `rebuild_alone` is what `--rebuild` means
-/// with no format to rebuild.
-fn general(f: Flags, rebuild_alone: Route) -> Route {
-    use Route::*;
-    let rebuild = f.rebuild;
-    if f.models {
-        if f.openformats {
-            OpenFormats
-        } else if rebuild {
-            ModelWriter
-        } else {
-            Models
-        }
-    } else if f.audio {
-        Audio
-    } else if f.media {
-        Media
-    } else if f.scripts {
-        Scripts
-    } else if f.paths {
-        Paths
-    } else if f.collisions {
-        if rebuild { CollisionWriter } else { Collisions }
-    } else if f.particles {
-        Particles
-    } else if f.text {
-        Text
-    } else if f.meta {
-        if rebuild { MetaRebuild } else { Meta }
-    } else if f.cutscenes {
-        CutscenesNotGta4
-    } else if f.animations {
-        Animations
-    } else if f.textures {
-        Textures
-    } else if rebuild {
-        rebuild_alone
-    } else {
-        Archives
-    }
-}
+/// GTA V (and a folder of no known game) and RDR2: the general checks; `--cutscenes` is GTA IV's.
+const GENERAL: [Rule; 12] = [
+    Rule {
+        when: |f| f.models,
+        first: Some((|f| f.openformats, Route::OpenFormats)),
+        plain: Route::Models,
+        rebuild: Some(Route::ModelWriter),
+    },
+    only(|f| f.audio, Route::Audio),
+    only(|f| f.media, Route::Media),
+    only(|f| f.scripts, Route::Scripts),
+    only(|f| f.paths, Route::Paths),
+    or_rebuild(|f| f.collisions, Route::Collisions, Route::CollisionWriter),
+    only(|f| f.particles, Route::Particles),
+    only(|f| f.text, Route::Text),
+    or_rebuild(|f| f.meta, Route::Meta, Route::MetaRebuild),
+    only(|f| f.cutscenes, Route::CutscenesNotGta4),
+    only(|f| f.animations, Route::Animations),
+    only(|f| f.textures, Route::Textures),
+];
+/// `--rebuild` with no format to rebuild: an error for GTA V, ...
+const GENERAL_REST: Rule = rest(Route::Archives, Route::RebuildNeedsTexturesOrModels);
+/// ... the archives' own rebuild for RDR2.
+const RDR2_REST: Rule = rest(Route::Archives, Route::Rdr2Rebuild);
 
 #[cfg(test)]
 mod tests {
@@ -252,7 +243,8 @@ mod tests {
     }
 
     /// The route of every combination is the one in `verify_route.snap`. A change to
-    /// a route shows as a change of this file: review it line by line.
+    /// a route shows as a change of this file: review it line by line (a checkout with CRLF
+    /// line ends reads the same).
     /// `UPDATE_SNAPSHOT=1 cargo test -p openrage-cli verify_route` rewrites it.
     #[test]
     fn the_routes_are_the_ones_in_the_snapshot() {
@@ -260,7 +252,10 @@ mod tests {
         if std::env::var_os("UPDATE_SNAPSHOT").is_some() {
             std::fs::write(path, table()).unwrap();
         }
-        assert!(include_str!("verify_route.snap") == table(), "the routes changed: see verify_route.snap");
+        assert!(
+            include_str!("verify_route.snap").replace("\r\n", "\n") == table(),
+            "the routes changed: see verify_route.snap"
+        );
     }
 
     #[test]
