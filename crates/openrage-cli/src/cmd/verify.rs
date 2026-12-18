@@ -128,7 +128,7 @@ fn list_failures(errors: &[String], what: &str) -> Result<()> {
 
 /// The game `game_dir` holds, for a command that differs by game. A folder with no known game
 /// is treated as GTA V (the general checks). A folder with the programs of several games is an
-/// error unless `chosen` (`--as`) names one of them: which one to use is not guessed. `chosen`
+/// error unless `chosen` (`--use-game`) names one of them: which one to use is not guessed. `chosen`
 /// must be a game the folder holds.
 pub(crate) fn single_game(game_dir: &Path, chosen: Option<GameChoice>) -> Result<rage_core::game::Game> {
     use rage_core::game::{Detection, Game, Gta5Edition};
@@ -137,9 +137,9 @@ pub(crate) fn single_game(game_dir: &Path, chosen: Option<GameChoice>) -> Result
         let held: Vec<&str> = detection.candidates().iter().map(|g| g.name()).collect();
         return detection.candidates().iter().copied().find(|g| g.key() == want.key()).with_context(|| {
             if held.is_empty() {
-                format!("--as {}: {} holds no known game", want.key(), game_dir.display())
+                format!("--use-game {}: {} holds no known game", want.key(), game_dir.display())
             } else {
-                format!("--as {}: {} holds {}, not that game", want.key(), game_dir.display(), held.join(" and "))
+                format!("--use-game {}: {} holds {}, not that game", want.key(), game_dir.display(), held.join(" and "))
             }
         });
     }
@@ -150,7 +150,7 @@ pub(crate) fn single_game(game_dir: &Path, chosen: Option<GameChoice>) -> Result
             let names: Vec<&str> = games.iter().map(|g| g.name()).collect();
             let keys: Vec<&str> = games.iter().map(|g| g.key()).collect();
             bail!(
-                "{} holds the programs of {}; it is not clear which game to use. Choose one with --as <{}>, or move the programs of the others away",
+                "{} holds the programs of {}; it is not clear which game to use. Choose one with --use-game <{}>, or move the programs of the others away",
                 game_dir.display(),
                 names.join(" and "),
                 keys.join("|")
