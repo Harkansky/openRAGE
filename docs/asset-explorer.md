@@ -1,6 +1,6 @@
 # Seitennavigation und Asset Explorer: Entwurf
 
-Status: Schritte 1–6 gebaut für GTA V (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
+Status: Schritte 1–6 gebaut für GTA V und GTA IV mit seinen Episoden (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
 
 ## 1. Layout
 
@@ -70,12 +70,51 @@ bei jedem Start alle Archive gelesen werden.
 Die Daten liest `openrage_app::assets::catalogue(Kategorie, …)` als gemeinsames
 `Asset`; jeder Bereich behält beim Umschalten Liste, Chip und Suche.
 
-### Spiele ohne Katalog
+### Kategorien in GTA IV
 
-Welche Spiele einen Katalog haben, steht an einer Stelle:
-`openrage_app::assets::supports(Spielordner)` prüft den Ordner,
-`assets::SUPPORTED_GAMES` nennt die Spiele für die Oberfläche (bisher nur GTA V).
-Für alle anderen Spiele (RDR2, GTA IV, GTA VI) blendet die Seitennavigation die
+Die Definitionen sind Textdateien neben den Archiven. Das Grundspiel und die Episoden
+(`TLAD/`, `TBoGT/`) haben je eigene; was beide definieren, steht für jede Episode einzeln
+in der Liste (`EPISODIC_1` ist in jeder eine andere Waffe). Der Filter neben der Suche
+wählt Grundspiel oder Episode. Modelle kommen zuerst aus der Episode, dann aus dem
+Grundspiel.
+
+| Bereich | Einträge | Klasse (Filterchips) | Detailtabellen | Modell |
+|---|---|---|---|---|
+| Fahrzeuge | `cars` aus `vehicles.ide`; Name über den Hash des GameName aus `american.gxt` | `Type`; Autos nach Flags und Animationen (`sports`, `van`, `truck`, `bus`) | vehicles.ide, handling.dat (mit den Zusatzzeilen für Boote, Zweiräder, Fluggeräte) | `.wft`, Lack aus `carcols.dat` |
+| Waffen | `WeaponInfo.xml`, nur mit Modell; Namen aus einer Tabelle im Code | `group` | WeaponInfo.xml, Modellzeile aus default.ide | `.wdr` |
+| Peds | `peds.ide` | Namenspräfix und Typ (`story`, `cutscene`, `gang`, `service` …) | peds.ide, Modelle je Körperteil aus pedVariations.dat | `.wdd`, sonst `.wdr`; Spielfigur aus `playerped.rpf` |
+| Props | `.ide` unter `pc/data/maps/props/`, `int_props`, `procobj` und was Peds in der Hand tragen (`default.ide`); ohne LOD-Modelle | Ordner | `.ide` (Größe, Sichtweite) | `.wdr`/`.wft` |
+
+- Die Waffennamen stehen in den Texten des Spiels nur unter Hashes, deren Schlüssel nicht
+  bekannt sind. Darum die Tabelle `weapons::NAMES`.
+- Welche Fahrzeugfarbe ein Lack nimmt, sagt sein Parameter `matDiffuseColor` (`2, n, n` =
+  Farbe n), nicht die Nummer im Shadernamen. `rage_formats::wdr` nennt den Shader darum
+  nach der Farbe: `gta_vehicle_paint1` die erste, `…paint2` die zweite, `…paint3` keine.
+- Ist die erste Variante eines Körperteils nur ein Platzhalter mit wenigen Punkten
+  (`ig_romanw`), zeigt der Modell-Lader die nächste richtige.
+- Peds sind mal nach +Y, mal nach -Y gebaut; für das Bild zählt die Richtung der Füße
+  (`thumbs::view_of`).
+- Die Farbliste einer Episode setzt die des Grundspiels fort (`gta4::car_colours`).
+- `TLAD` und `TBoGT` haben je einen `hexer`: die Bilder heißen `tlad_hexer.webp` und
+  `tbogt_hexer.webp` (`Source::picture_name`).
+- Für GTA IV gibt es kein Bilderpaket. Es wird auch keins angeboten; die Kacheln zeigen das
+  Kategoriesymbol, bis die Bilder lokal erzeugt sind („fehlende Bilder erzeugen“).
+
+### Spiele mit und ohne Katalog
+
+`openrage_app::assets::Game` nennt die Spiele mit Katalog. Jedes hat ein eigenes Modul
+(`assets/gta5.rs`, `assets/gta4.rs`), das `assets::game::Source` umsetzt: Kurzname für
+Bildpfade und Einstellungen, Erkennung des Ordners, Katalog, Modell laden, DLC oder Episode
+einer Datei, Bildname und ob es ein Bilderpaket gibt. Seiten, Bilder, Pakete und Caches
+fragen nur das Spiel und halten die Spiele über den Kurznamen getrennt.
+
+Ein weiteres Spiel braucht:
+
+1. ein Modul mit seinem `Source`,
+2. eine Variante in `Game`, den Eintrag in `Game::ALL` und den Zweig in `Game::source`,
+3. die Titel seiner Detailtabellen in `asset-meta-title()`/`asset-extra-title()` (`main.slint`).
+
+Für alle anderen Spiele (RDR2, GTA VI) blendet die Seitennavigation die
 Gruppe *Assets* ganz aus, statt sie ausgegraut zu zeigen. Ist beim Öffnen eines
 solchen Spiels gerade ein Asset-Bereich offen, wechselt die Seite in den File
 Explorer. Wird ein Asset-Bereich trotzdem aufgerufen (etwa über
@@ -101,7 +140,7 @@ wird nichts gerendert.
   per Workflow), steht in der CONTRIBUTING.md jenes Repos.
 
 - `openrage-gui --thumbs <ordner> [--only <name>]… [--missing]` rendert ohne Fenster
-  alle Fahrzeuge des eingestellten GTA-V-Spiels mit dem GPU-Renderer (wgpu) im
+  alle Fahrzeuge des eingestellten Spiels (GTA V oder GTA IV) mit dem GPU-Renderer (wgpu) im
   Studiolicht: Haupt-, Füll- und Kantenlicht, Glanzlichter, Spiegelung eines Studios
   (Softboxen) mit Fresnel auf Lack und Glas, filmische Tonkurve. Die Kamera schaut von
   vorne links, das Bild wird auf das Modell zugeschnitten (256×192, verlustfreies WebP).
@@ -153,5 +192,5 @@ wird nichts gerendert.
 3. Fahrzeuge für GTA V: `vehicles.meta` + `handling.meta` lesen, Detailansicht.
 4. Vorschaubilder (`openrage-gui --thumbs`, Bilderpaket je Spiel) und Cache; Anzeige der Bilder.
 5. ModHub-Bereich mit den vorhandenen Mod-Funktionen.
-6. Weitere Kategorien (Waffen, Peds, Props) – GTA V erledigt; weitere Spiele offen.
+6. Weitere Kategorien (Waffen, Peds, Props) – GTA V und GTA IV erledigt; weitere Spiele offen.
 7. Später: Fahrzeug-Mods, Liveries, Ped-Komponenten; Mod Store.

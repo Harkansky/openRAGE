@@ -295,6 +295,9 @@ component Card inherits Rectangle {
 
 // The DLC filter: a pill that opens a list of the DLC packs with their counts.
 component DlcPicker inherits Rectangle {
+    // The packs are GTA IV's episodes.
+    in property <bool> episodes;
+    property <string> all: root.episodes ? @tr("All episodes") : @tr("All DLCs");
     // Empty label: the base game.
     in property <[AssetChip]> dlcs;
     in property <int> total;
@@ -304,7 +307,7 @@ component DlcPicker inherits Rectangle {
     pure function name(label: string) -> string {
         label == "" ? @tr("Base game") : label
     }
-    property <string> current: root.selected <= 0 ? @tr("All DLCs") : root.name(root.dlcs[root.selected - 1].label);
+    property <string> current: root.selected <= 0 ? root.all : root.name(root.dlcs[root.selected - 1].label);
     height: 36px;
     width: row.preferred-width;
     border-radius: self.height / 2;
@@ -312,7 +315,7 @@ component DlcPicker inherits Rectangle {
     border-width: 1px;
     border-color: root.selected > 0 ? Theme.accent : transparent;
     accessible-role: combobox;
-    accessible-label: @tr("DLC pack");
+    accessible-label: root.episodes ? @tr("Episode") : @tr("DLC pack");
     accessible-value: root.current;
     accessible-action-default => { popup.show(); }
     ta := TouchArea {
@@ -363,7 +366,7 @@ component DlcPicker inherits Rectangle {
                         border-radius: Theme.radius-m;
                         background: i == root.selected ? Theme.accent-subtle : item.has-hover ? Theme.hover : transparent;
                         accessible-role: list-item;
-                        accessible-label: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                        accessible-label: i == 0 ? root.all : root.name(root.dlcs[i - 1].label);
                         accessible-item-selected: i == root.selected;
                         accessible-action-default => { root.chosen(i); }
                         item := TouchArea {
@@ -375,7 +378,7 @@ component DlcPicker inherits Rectangle {
                             spacing: Theme.space-s;
                             Text {
                                 horizontal-stretch: 1;
-                                text: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                                text: i == 0 ? root.all : root.name(root.dlcs[i - 1].label);
                                 vertical-alignment: center;
                                 overflow: elide;
                                 font-weight: i == root.selected ? 600 : 400;
@@ -404,6 +407,8 @@ export component AssetExplorer inherits Reveal {
     in property <int> total;
     in property <[AssetChip]> chips;
     in property <int> chip-selected;
+    // Whether the DLC packs are episodes (GTA IV).
+    in property <bool> episodes;
     // DLC packs (empty label: the base game) and the one chosen, 0 = all.
     in property <[AssetChip]> dlcs;
     in property <int> dlc-selected;
@@ -590,6 +595,7 @@ export component AssetExplorer inherits Reveal {
                     alignment: center;
                     DlcPicker {
                         dlcs: root.dlcs;
+                        episodes: root.episodes;
                         total: root.total;
                         selected: root.dlc-selected;
                         chosen(i) => { root.dlc-chosen(i); }

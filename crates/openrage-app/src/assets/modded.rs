@@ -14,7 +14,8 @@ use rage_mods::{Change, ChangeKind, CompareMode};
 use super::Asset;
 
 /// Files of a model and its textures (`adder.yft`, `adder_hi.yft`, `adder.ytd`, `adder+hi.ytd`).
-const MODEL_FILES: [&str; 5] = ["yft", "ydr", "ydd", "ytd", "yld"];
+/// GTA V's, then GTA IV's.
+const MODEL_FILES: [&str; 9] = ["yft", "ydr", "ydd", "ytd", "yld", "wft", "wdr", "wdd", "wtd"];
 
 /// What the mods folder changes, as far as assets go.
 #[derive(Debug, Default, Clone)]

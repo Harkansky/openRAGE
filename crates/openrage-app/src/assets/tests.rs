@@ -4,6 +4,7 @@ use super::paint::{Kinds, Paint, colour_for, parse_palette, parse_variations, pi
 use super::thumbs::{fit, opaque_bounds, relative_path};
 use super::vehicles::{Found, model_name, parse_handling_meta, parse_vehicles_meta, stats, title};
 use super::{Category, dlc_pack, enum_label, peds, props, vehicles, weapons};
+use super::{Game, catalogue, supported_games, supports};
 
 const VEHICLES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <CVehicleModelInfo__InitDataList>
@@ -225,6 +226,9 @@ fn shaders_take_the_colours_of_the_combination() {
         Paint { primary: [1, 1, 1], secondary: [2, 2, 2], wheels: None, interior: Some([3, 3, 3]), dashboard: None };
     assert_eq!(colour_for("vehicle_paint1_enveff", &paint), Some([1, 1, 1]));
     assert_eq!(colour_for("vehicle_paint3", &paint), Some([1, 1, 1]));
+    assert_eq!(colour_for("gta_vehicle_paint1", &paint), Some([1, 1, 1]), "GTA IV");
+    assert_eq!(colour_for("gta_vehicle_paint2", &paint), Some([2, 2, 2]));
+    assert_eq!(colour_for("gta_vehicle_paint3", &paint), None);
     assert_eq!(colour_for("vehicle_paint2", &paint), Some([2, 2, 2]));
     assert_eq!(colour_for("vehicle_interior2", &paint), Some([3, 3, 3]));
     assert_eq!(colour_for("vehicle_dash_emissive", &paint), None);
@@ -478,6 +482,27 @@ fn each_category_has_its_camera() {
 }
 
 #[test]
+fn peds_of_gta4_are_seen_from_the_front_whichever_way_they_are_built() {
+    use super::thumbs::{view, view_of};
+    use rage_formats::drawable::{Bone, Skeleton};
+    let bone = |name: &str, parent: i16, y: f32| Bone {
+        name: name.into(),
+        parent,
+        translation: [0.0, y, 0.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale: [1.0; 3],
+        ..Bone::default()
+    };
+    let facing = |y: f32| Skeleton { bones: vec![bone("Char_L_Foot", -1, 0.5), bone("Char_L_Toe0", 0, y)] };
+    let front = view(Category::Peds).yaw;
+    let yaw = |category, s: &Skeleton| view_of(category, Some(s)).yaw;
+    assert_eq!(yaw(Category::Peds, &facing(-0.1)), front);
+    assert!((yaw(Category::Peds, &facing(0.1)) - front - std::f32::consts::PI).abs() < 1e-6);
+    assert_eq!(yaw(Category::Props, &facing(0.1)), view(Category::Props).yaw);
+    assert_eq!(view_of(Category::Peds, None).yaw, front);
+}
+
+#[test]
 fn a_prop_takes_the_dictionary_its_archetype_names() {
     // The yacht's light rigs are not named like their dictionary.
     let xml = r#"<CMapTypes><archetypes>
@@ -488,4 +513,21 @@ fn a_prop_takes_the_dictionary_its_archetype_names() {
     assert_eq!(props::texture_dictionary(xml, "APA_MP_APA_Y1_L1A"), Some(wanted));
     assert_eq!(props::texture_dictionary(xml, "prop_other"), None);
     assert_eq!(props::texture_dictionary(xml, "prop_missing"), None);
+}
+
+#[test]
+fn every_game_has_a_key_of_its_own() {
+    let keys: std::collections::HashSet<&str> = Game::ALL.into_iter().map(Game::key).collect();
+    assert_eq!(keys.len(), Game::ALL.len());
+    assert!(keys.iter().all(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())));
+    assert_eq!(supported_games().len(), Game::ALL.len());
+}
+
+#[test]
+fn a_folder_without_a_known_game_has_no_catalogue() {
+    // A folder that does not exist holds no game.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-game");
+    assert_eq!(Game::of(&dir), None);
+    assert!(!supports(&dir));
+    assert!(catalogue(Category::Vehicles, &dir, None).is_empty());
 }
