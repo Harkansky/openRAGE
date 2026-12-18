@@ -1,7 +1,7 @@
 //! Which check `openrage verify` runs for a game folder and a set of flags.
 //!
 //! This is the order of the arms `main` used to hold inline, moved here so a
-//! table can pin it down (`route.snap`): the first line that matches wins, and
+//! table can pin it down (`verify_route.snap`): the first line that matches wins, and
 //! each game-specific line is placed where it must not hide a line below it.
 
 /// What the game folder holds, as the checks need it. A folder with the
