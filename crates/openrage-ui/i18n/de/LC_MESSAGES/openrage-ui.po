@@ -1978,6 +1978,7 @@ msgid "Audio container"
 msgstr "Audio-Container"
 
 #: crates/openrage-ui/ui/windows/main.slint:2974
+#: crates/openrage-ui/ui/windows/sound.slint:192
 msgid ""
 "Streamed audio (music, radio, cutscenes) can be played and saved, but not "
 "changed yet."
@@ -1986,6 +1987,7 @@ msgstr ""
 "speichern, aber noch nicht ändern."
 
 #: crates/openrage-ui/ui/windows/main.slint:2975
+#: crates/openrage-ui/ui/windows/sound.slint:193
 msgid "The sounds can be played and saved. Only those of GTA V can be changed."
 msgstr ""
 "Die Sounds lassen sich abspielen und speichern. Ändern lassen sich nur die "
@@ -4382,14 +4384,6 @@ msgstr "Nächsten Titel automatisch abspielen"
 #: crates/openrage-ui/ui/windows/sound.slint:147
 msgid "Show the track name hash"
 msgstr "Hash des Titelnamens anzeigen"
-
-#: crates/openrage-ui/ui/windows/sound.slint:309
-msgid "Streamed audio cannot be changed yet"
-msgstr "Gestreamtes Audio lässt sich noch nicht ändern"
-
-#: crates/openrage-ui/ui/windows/sound.slint:309
-msgid "Only GTA V sounds can be changed"
-msgstr "Nur Sounds von GTA V lassen sich ändern"
 
 #: crates/openrage-ui/ui/windows/sound.slint:338
 msgid "Position in the track"

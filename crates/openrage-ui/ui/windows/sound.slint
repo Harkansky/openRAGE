@@ -3,7 +3,7 @@
 
 import { ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText, IconButton, Spinner } from "../widgets.slint";
+import { CopyText, IconButton, Notice, Spinner } from "../widgets.slint";
 
 // A track of an audio container in the audio player.
 export struct TrackRow {
@@ -182,6 +182,18 @@ export component SoundWindow inherits Window {
             return accept;
         }
         VerticalLayout {
+            // Why Edit is greyed out, where the person looks when it is.
+            if root.locked != 0: Rectangle {
+                background: transparent;
+                VerticalLayout {
+                    padding: Theme.space-s;
+                    Notice {
+                        tone: Theme.info;
+                        text: root.locked == 1 ? @tr("Streamed audio (music, radio, cutscenes) can be played and saved, but not changed yet.")
+                            : @tr("The sounds can be played and saved. Only those of GTA V can be changed.");
+                    }
+                }
+            }
             Rectangle {
                 vertical-stretch: 1;
                 track-list := ListView {
@@ -302,11 +314,6 @@ export component SoundWindow inherits Window {
                 CopyText {
                     horizontal-stretch: 1;
                     text: root.status != "" ? root.status : root.summary;
-                    font-size: Theme.font-small;
-                    color: Theme.text-muted;
-                }
-                if root.locked != 0: Text {
-                    text: root.locked == 1 ? @tr("Streamed audio cannot be changed yet") : @tr("Only GTA V sounds can be changed");
                     font-size: Theme.font-small;
                     color: Theme.text-muted;
                 }
