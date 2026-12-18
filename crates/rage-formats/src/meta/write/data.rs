@@ -18,6 +18,10 @@ pub(super) struct Data<'a> {
     fixes: Vec<Fix>,
     /// Types whose arrays start a block of their own.
     separate: HashSet<u32>,
+    /// Blocks pointed to as a whole: no array goes on in them.
+    data_blocks: HashSet<usize>,
+    /// The blocks of each array over more than one, in the order the reader goes through them.
+    spans: Vec<Vec<usize>>,
 }
 
 /// The items of an array: the type of its blocks, and how many of which size.
@@ -53,7 +57,8 @@ fn chars(len: usize, s: &str) -> R<Vec<u8>> {
 
 impl<'a> Data<'a> {
     pub(super) fn new(meta: &'a Meta, separate: HashSet<u32>) -> Self {
-        Self { meta, blocks: Vec::new(), open: HashMap::new(), fixes: Vec::new(), separate }
+        let (data_blocks, spans) = (HashSet::new(), Vec::new());
+        Self { meta, blocks: Vec::new(), open: HashMap::new(), fixes: Vec::new(), separate, data_blocks, spans }
     }
 
     fn info(&self, hash: u32) -> R<&'a StructInfo> {
@@ -214,6 +219,7 @@ impl<'a> Data<'a> {
             return Ok(());
         }
         self.blocks.push(Block { name: u32::from(ty::UBYTE), data });
+        self.data_blocks.insert(self.blocks.len() - 1);
         self.fixes.push(Fix { block: at.0, at: at.1, target: (self.blocks.len() - 1, 0) });
         Ok(())
     }
@@ -294,23 +300,39 @@ impl<'a> Data<'a> {
         let count = u16::try_from(items.count)
             .map_err(|_| format!("{} items are more than the {} an array holds", items.count, u16::MAX))?;
         let places = self.alloc(items)?;
+        let mut blocks: Vec<usize> = places.iter().map(|p| p.0).collect();
+        blocks.dedup();
+        if blocks.len() > 1 {
+            self.spans.push(blocks);
+        }
         self.fixes.push(Fix { block: at.0, at: at.1, target: places[0] });
         self.put((at.0, at.1 + 8), &count.to_le_bytes())?;
         self.put((at.0, at.1 + 10), &count.to_le_bytes())?;
         Ok(places)
     }
 
-    /// The new numbers of the blocks, in the order they are written: blocks of
-    /// one type stay together, as long arrays go on in the next block.
+    /// The blocks in the order they are written: blocks of one type stay
+    /// together, as long arrays go on in the next block, and blocks pointed to
+    /// as a whole come after those of arrays.
     fn order(&self) -> R<Vec<usize>> {
         let rank = |name: u32| self.meta.blocks.iter().position(|b| b.name == name).unwrap_or(usize::MAX);
         let first = |name: u32| self.blocks.iter().position(|b| b.name == name);
         let mut order: Vec<usize> = (0..self.blocks.len()).collect();
-        order.sort_by_key(|&i| (rank(self.blocks[i].name), first(self.blocks[i].name), i));
+        let key = |i: usize| (rank(self.blocks[i].name), first(self.blocks[i].name), self.data_blocks.contains(&i), i);
+        order.sort_by_key(|&i| key(i));
         if order.len() > MAX_BLOCKS {
             return Err(format!("{} blocks are more than the {MAX_BLOCKS} a file holds", order.len()));
         }
         Ok(order)
+    }
+
+    /// Every array over more than one block must find its next part in the next block.
+    fn check_spans(&self, id: &[usize]) -> R<()> {
+        let apart = |s: &Vec<usize>| s.windows(2).any(|w| id[w[1]] != id[w[0]] + 1);
+        match self.spans.iter().any(apart) {
+            true => Err("an array would not be read back whole: its blocks are apart".into()),
+            false => Ok(()),
+        }
     }
 
     /// Puts the blocks in order and writes the pointers between them; `root` becomes the root block.
@@ -320,6 +342,7 @@ impl<'a> Data<'a> {
         for (n, &i) in order.iter().enumerate() {
             id[i] = n + 1;
         }
+        self.check_spans(&id)?;
         for f in std::mem::take(&mut self.fixes) {
             let pointer = id[f.target.0] as u64 | (f.target.1 as u64) << self.meta.offset_shift;
             self.put((f.block, f.at), &pointer.to_le_bytes())?;
@@ -334,5 +357,56 @@ impl<'a> Data<'a> {
             offset_shift: self.meta.offset_shift,
             gta6: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_data_block_does_not_come_between_the_blocks_of_an_array() {
+        let meta = Meta {
+            name: String::new(),
+            root_block: 1,
+            structs: HashMap::new(),
+            enums: HashMap::new(),
+            blocks: Vec::new(),
+            offset_shift: 12,
+            gta6: false,
+        };
+        let mut data = Data::new(&meta, HashSet::new());
+        let root = data.new_block(0x1234);
+        data.blocks[root].data = vec![0; 0x40];
+        let bytes = |count| Items { block_name: u32::from(ty::UBYTE), size: 1, count };
+        // An array in block A, a data block B, then an array that goes on from A into C.
+        data.array_places((root, 0x00), bytes(0x3000)).unwrap();
+        let doc = Document::parse("<b>01 02</b>").unwrap();
+        data.data_block((root, 0x10), doc.root_element()).unwrap();
+        data.array_places((root, 0x20), bytes(0x2000)).unwrap();
+        let meta = data.finish(root, String::new()).unwrap();
+        let sizes: Vec<usize> = meta.blocks.iter().map(|b| b.data.len()).collect();
+        assert_eq!(sizes, [0x40, 0x4000, 0x1000, 2], "the array's blocks follow each other");
+        let ptr = |at: usize| u64::from_le_bytes(meta.blocks[0].data[at..at + 8].try_into().unwrap());
+        let read = meta.array(ptr(0x20), 0x2000, 1).unwrap();
+        assert_eq!(read.len(), 0x2000);
+        assert_eq!(meta.block(meta.unpack(ptr(0x10)).0).unwrap().data, [1, 2]);
+    }
+
+    #[test]
+    fn an_array_whose_blocks_would_be_apart_is_refused() {
+        let meta = Meta {
+            name: String::new(),
+            root_block: 1,
+            structs: HashMap::new(),
+            enums: HashMap::new(),
+            blocks: Vec::new(),
+            offset_shift: 12,
+            gta6: false,
+        };
+        let mut data = Data::new(&meta, HashSet::new());
+        data.spans.push(vec![0, 2]);
+        assert!(data.check_spans(&[1, 2, 3]).unwrap_err().contains("apart"));
+        assert!(data.check_spans(&[1, 3, 2]).is_ok());
     }
 }
