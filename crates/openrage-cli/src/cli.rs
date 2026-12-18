@@ -114,6 +114,8 @@ pub(crate) enum Command {
         /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
         /// With --collisions: write every GTA V Enhanced collision (.ybn, and those of .ydr) anew
         /// from its own triangles and check that it reads back the same; GTA IV: .wbn, .wbd and .wft.
+        /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
+        /// anew, and check that it reads back the same.
         /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
         /// that it comes out byte for byte the same or at least reads back to the same XML.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
@@ -315,16 +317,17 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt) or a GTA IV placement file (.wpl).
+    /// Show a text table (.gxt2 as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl) or animations (.wad).
     Text {
         /// Virtual path of the file.
         path: String,
-        /// Write the text to this file instead of printing it.
+        /// Write the text to this file instead of printing it; with --import: write the changed
+        /// file there and leave the game alone.
         #[arg(short, long)]
         out: Option<PathBuf>,
         /// Read this edited text and write the file back (mods folder; GTA IV: update folder,
         /// or the game files when chosen; undo with `openrage undo`).
-        #[arg(long, value_name = "TEXT", conflicts_with = "out")]
+        #[arg(long, value_name = "TEXT")]
         import: Option<PathBuf>,
     },
     /// Replace the meshes of a GTA V Enhanced drawable (.ydr), fragment (.yft: vehicles, their

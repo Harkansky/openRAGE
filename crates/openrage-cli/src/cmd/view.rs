@@ -655,15 +655,18 @@ fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wp
 }
 
 pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    if path.to_ascii_lowercase().ends_with(".wpl") {
-        return text_wpl(game_dir, path, out, keys);
+    if let Some(form) = openrage_app::gta4::TextForm::of(path) {
+        let data = read_gta4_or_plain_file(game_dir, path, keys)?;
+        let (text, count) = form.to_text(Some(game_dir), &data)?;
+        return write_or_print(out, &text, count, form.counts());
     }
     text_table(game_dir, path, out, keys)
 }
 
 fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     use openrage_app::texttable::{self, Kind};
-    let kind = Kind::of(path).context("not a text table (.gxt2, .nametable, .gxt) or placement file (.wpl)")?;
+    let kind = Kind::of(path)
+        .context("not a text table (.gxt2, .nametable, .gxt), placement file (.wpl) or GTA IV animations (.wad)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }
@@ -680,13 +683,6 @@ fn read_text_source(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) ->
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     })
-}
-
-/// A GTA IV placement file as text.
-fn text_wpl(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let data = read_gta4_or_plain_file(game_dir, path, keys)?;
-    let (text, count) = openrage_app::gta4::wpl_to_text(Some(game_dir), &data)?;
-    write_or_print(out, &text, count, "records")
 }
 
 /// Writes the text to `out`, or prints it.

@@ -28,9 +28,9 @@ undone.
 
 | Format | Files | Read | Edit | Import | Create | Where | Measured |
 |---|---|---|---|---|---|---|---|
-| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, PNG, DDS | – | look: window, `model`; textures: window; meshes: `replace-model` | 22,471 read back the same; 68 refused, 64 not compared (see below) |
-| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | with `.wft`: 23,085 drawables read back the same; 49 refused, 18 not compared |
-| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdd` |
+| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, PNG, DDS | – | look: window, `model`; textures: window; meshes: `replace-model` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
+| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdr` |
+| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdr` |
 | `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove | ✅ PNG, DDS | – | window, `textures` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
@@ -38,7 +38,7 @@ undone.
 | `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | with the fixed things in `.wbd`: 3,184 collisions (25,939,767 triangles) written with their own triangles read back the same; 2 refused (`boat_house_nj.wbd`, too many triangles) |
 | `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | fixed things: see `.wbn`; things that move: see `.wft` |
 | collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, named parts | – | look: window, `model`; new: `replace-model --collision` | with the things that move in `.wbd`: 14,251 vehicle parts and things (243,355 triangles) written with their own triangles read back the same; 13,056 not compared (wheels, round shapes) |
-| `.wad` animations | 1,772 | ✅ | ❌ | ❌ | ❌ | window, `clips` | |
+| `.wad` animations | 1,772 | ✅ | ✅ as text | ✅ text | – | look: window, `clips`; text: `text`, `text --import` | all 1,772 dictionaries (22,866 animations, 1,085,235 tracks, 1.8 billion values) written anew read back the same |
 | `.wpfl` effect lists | 5 | ✅ | ❌ | ❌ | ❌ | `particles`, cutscenes | |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
 | sounds (`audio/*.rpf`) | 3,286 | ◐ heard in cutscenes only | ❌ | ❌ | ❌ | `cutscene` | |
@@ -65,12 +65,12 @@ openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --mod
 - Every detail level gets the mesh; `--lod` gives further ones their own.
 
 Measured (`openrage verify --models --rebuild`): every one of the 26,711 files
-written anew with its own meshes. 46,765 drawables with 179,648 meshes read
-back the same, 128 were refused (several pieces), 82 were not compared because
-the game's own normals or texture coordinates are not numbers, 0 errors. With
-the vertices in another order, as an import has them, 3.1 % of 81 million get
-another colour, tangent or further texture coordinate than the original:
-several vertices at one place cannot always be told apart.
+written anew with its own meshes. 47,046 drawables with 181,067 meshes read
+back the same, none was refused, 83 were not compared because the game's own
+normals or texture coordinates are not numbers, 0 errors. With the vertices in
+another order, as an import has them, 3.1 % of 81.6 million get another
+colour, tangent or further texture coordinate than the original: several
+vertices at one place cannot always be told apart.
 
 Refused with a message, because it cannot be written yet:
 
@@ -118,11 +118,27 @@ openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --col
 Refused, because it cannot be written yet: wheels, and dictionaries that have
 nothing but spheres and capsules.
 
+## Changing animations
+
+These have a text form that is taken out, edited and put back:
+
+```
+openrage text pc/anim/anim.img/gun@ak47.wad --out ak47.txt
+openrage text pc/anim/anim.img/gun@ak47.wad --import ak47.txt
+```
+
+With `--out FILE` next to `--import`, the new file goes there and the game
+stays as it is. A text that changes nothing writes nothing. Every text starts
+with a short description of its lines.
+
+- `.wad`: the values of every track and frame. Animations can be changed,
+  removed and added; a new one needs the tracks of one that is there. Changed
+  tracks are stored without loss, so the file grows.
+
 ## What is missing, in order of value
 
-1. Animations (`.wad`).
-2. Sounds: a player, then replacing them.
-3. Effect lists (`.wpfl`).
-4. Navigation meshes and path nodes, not read yet.
-5. Scripts (`.sco`): only worth it with an assembler whose output matches the
+1. Sounds: a player, then replacing them.
+2. Effect lists (`.wpfl`).
+3. Navigation meshes and path nodes, not read yet.
+4. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.

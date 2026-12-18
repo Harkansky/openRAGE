@@ -633,12 +633,23 @@ pub(crate) fn cmd_undo(game_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes an edited text back into the text table or placement file (`.wpl`) at `path`.
-pub(crate) fn cmd_import_text(game_dir: &Path, path: &str, file: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+/// Puts an edited text back into the file it came from, or writes the file to `out`.
+pub(crate) fn cmd_import_text(
+    game_dir: &Path,
+    path: &str,
+    file: &Path,
+    out: Option<&Path>,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    use openrage_app::gta4::TextForm;
     use openrage_app::texttable::{self, Kind};
     let table = Kind::of(path);
-    if table.is_none() && !path.to_ascii_lowercase().ends_with(".wpl") {
-        bail!("--import works for text tables (.gxt, .gxt2, .nametable) and GTA IV placement files (.wpl)");
+    let form = TextForm::of(path);
+    if table.is_none() && form.is_none() {
+        bail!(
+            "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl) \
+             and animations (.wad)"
+        );
     }
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
@@ -647,21 +658,25 @@ pub(crate) fn cmd_import_text(game_dir: &Path, path: &str, file: &Path, keys: Op
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     };
-    let (data, unchanged) = match table {
-        Some(kind) => {
+    let changed = match (table, form) {
+        (Some(kind), _) => {
             let data = texttable::from_text(kind, &text).with_context(|| format!("reading {}", file.display()))?;
             // The original may be laid out differently: what counts is what it says.
-            let unchanged = texttable::to_text(kind, &original)?.0 == texttable::to_text(kind, &data)?.0;
-            (data, unchanged)
+            let same = texttable::to_text(kind, &original)?.0 == texttable::to_text(kind, &data)?.0;
+            (!same).then_some(data)
         }
-        None => {
-            let data = openrage_app::gta4::wpl_from_text(&text, Some(&original))?;
-            let unchanged = data == original;
-            (data, unchanged)
+        (None, Some(form)) => {
+            form.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?
         }
+        (None, None) => None,
     };
-    if unchanged {
+    let Some(data) = changed else {
         outln!("No changes.");
+        return Ok(());
+    };
+    if let Some(out) = out {
+        fs::write(out, &data)?;
+        outln!("Saved {}", out.display());
         return Ok(());
     }
     let name = path.rsplit('/').next().unwrap_or(path);
