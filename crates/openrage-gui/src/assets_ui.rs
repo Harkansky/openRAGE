@@ -1,5 +1,5 @@
 //! The navigation bar's areas and the asset explorer: the vehicles, weapons,
-//! peds and props of a GTA V game as cards with preview pictures, filters by
+//! peds and props of the open game as cards with preview pictures, filters by
 //! class and a detail column. Pictures come ready-made (from the picture pack
 //! downloaded for the game, or made on this computer into the cache folder);
 //! none is rendered while browsing.
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
 use openrage_app::assets::paint::{self, Kinds};
-use openrage_app::assets::{self, Asset, Category, thumbs};
+use openrage_app::assets::{self, Asset, Category, Game, thumbs};
 use rayon::prelude::*;
 use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
@@ -34,9 +34,6 @@ use modded::{ModState, check_mods, current_mods, mod_time, modded_file, picture_
 use pictures::thumbs_args;
 pub(crate) use pictures::thumbs_command;
 use pictures::{load, make_pictures, start_pictures};
-
-/// The game folder name of pictures.
-const GAME: &str = "gta5";
 
 /// Section numbers of the navigation bar (`Sections` in nav.slint): the
 /// asset categories follow the vehicles in the order of `Category::ALL`.
@@ -86,6 +83,8 @@ struct State {
     shelves: [Shelf; 4],
     /// The category on screen.
     current: Category,
+    /// The open game, if it has catalogues.
+    game: Option<Game>,
     stop_pictures: Arc<AtomicBool>,
     /// What the mods folder changes.
     mods: ModState,
@@ -152,19 +151,22 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     ui.on_asset_picture_original(move |on| with_ui(&w, |ui| modded::switch_picture(ui, on)));
     paths::wire_paths(ui);
     pack::wire_pack(ui);
-    ui.set_asset_games(assets::SUPPORTED_GAMES.join(", ").into());
+    ui.set_asset_games(assets::supported_games().join(", ").into());
 }
 
 /// A game was opened: the asset explorer starts over. The navigation bar
 /// shows its areas only for games with a catalogue; if one of them is on
 /// screen and the new game has none, the file explorer takes its place.
 pub(crate) fn game_opened(ui: &AppWindow) {
-    let available = with_app(|a| a.game_dir.as_deref().is_some_and(assets::supports));
+    let game = with_app(|a| a.game_dir.as_deref().and_then(Game::of));
+    let available = game.is_some();
     with_state(|s| {
         s.stop_pictures.store(true, Ordering::Relaxed);
-        *s = State { current: s.current, mods: std::mem::take(&mut s.mods), ..State::default() };
+        *s = State { current: s.current, game, mods: std::mem::take(&mut s.mods), ..State::default() };
     });
     ui.set_assets_available(available);
+    ui.set_asset_game(game.map(Game::key).unwrap_or_default().into());
+    pack::game_opened(ui, game);
     ui.set_asset_selected(-1);
     if ui.get_section() >= SECTION_VEHICLES {
         section_chosen(ui, if available { ui.get_section() } else { SECTION_FILES });
@@ -175,12 +177,13 @@ fn section_chosen(ui: &AppWindow, section: i32) {
     ui.set_section(section);
     let Some(category) = category_of(section) else { return };
     with_state(|s| s.current = category);
-    let Some(dir) = with_app(|a| a.game_dir.clone()).filter(|d| assets::supports(d)) else {
+    let dir = with_app(|a| a.game_dir.clone());
+    let Some((dir, game)) = dir.and_then(|d| Game::of(&d).map(|g| (d, g))) else {
         ui.set_asset_state(STATE_UNAVAILABLE);
         return;
     };
     crate::tour::assets::offer(ui);
-    pack::shown(ui);
+    pack::shown(ui, game);
     let (fresh, reading) = with_shelf(|s| (s.game.as_deref() == Some(dir.as_path()), s.reading));
     check_mods(ui, dir.clone());
     if fresh {
@@ -337,22 +340,25 @@ fn apply_filter(ui: &AppWindow) {
 
 /// The shown assets with a model but no picture yet.
 fn missing(list: &[Asset], shown: &[usize]) -> Vec<Asset> {
-    let Some(category) = shown.first().map(|&i| list[i].category) else { return Vec::new() };
-    let cached = cached_names(category);
+    let Some(first) = shown.first().map(|&i| &list[i]) else { return Vec::new() };
+    let cached = cached_names(first.game, first.category);
     shown
         .iter()
         .map(|&i| &list[i])
-        .filter(|a| a.model_path.is_some() && !cached.contains(&file_name(&a.name)) && !in_pack(a.category, &a.name))
+        .filter(|a| a.model_path.is_some() && !cached.contains(&file_name(a)) && !in_pack(a))
         .cloned()
         .collect()
 }
 
-fn file_name(name: &str) -> String {
-    format!("{}.webp", name.to_ascii_lowercase())
+fn file_name(v: &Asset) -> String {
+    format!("{}.webp", v.game.source().picture_name(v).to_ascii_lowercase())
 }
 
-fn relative(category: Category, name: &str) -> String {
-    thumbs::relative_path(GAME, category, name).to_string_lossy().replace('\\', "/")
+/// Where the picture of `v` lies below a picture folder: each game has its own.
+fn relative(v: &Asset) -> String {
+    thumbs::relative_path(v.game.key(), v.category, &v.game.source().picture_name(v))
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 fn fields(list: &[(String, String)]) -> ModelRc<AssetField> {
