@@ -98,21 +98,17 @@ pub fn template(game_dir: &Path, spec: &str) -> Result<Template> {
 /// The first template gives the structures. For a resource the others add those it lacks (a
 /// `.ytyp` with rooms and portals can lend them to one without); a PSO file takes no others.
 pub fn write_file(templates: &[Template], xml: &str, deflate: bool) -> Result<Vec<u8>> {
-    let [first, others @ ..] = templates else { bail!("no template file") };
-    let Template::Resource(base) = first else {
-        let Template::Pso(data) = first else { unreachable!() };
-        if !others.is_empty() {
-            bail!("a PSO file takes no other templates");
-        }
-        return from_xml(data, xml);
-    };
-    let lenders = others
-        .iter()
-        .map(|t| match t {
-            Template::Resource(res) => Ok(res.clone()),
-            Template::Pso(_) => bail!("a resource cannot take structures from a PSO file"),
-        })
-        .collect::<Result<Vec<_>>>()?;
+    match templates {
+        [] => bail!("no template file"),
+        [Template::Pso(data)] => from_xml(data, xml),
+        [Template::Pso(_), ..] => bail!("a PSO file takes no other templates"),
+        [Template::Resource(base), others @ ..] => write_resource(base, others, xml, deflate),
+    }
+}
+
+/// A resource written from `xml` with the structures of `base` and, where it lacks some, of `others`.
+fn write_resource(base: &Resource, others: &[Template], xml: &str, deflate: bool) -> Result<Vec<u8>> {
+    let lenders = others.iter().map(lender).collect::<Result<Vec<_>>>()?;
     let new = meta::write_rdr2::new_from_xml(base, &lenders, xml)?;
     let file = stream_file(&new, deflate)?;
     // As for the others: a second pass must not change the file any more.
@@ -121,6 +117,13 @@ pub fn write_file(templates: &[Template], xml: &str, deflate: bool) -> Result<Ve
         bail!("the written file does not read back as written");
     }
     Ok(file)
+}
+
+fn lender(template: &Template) -> Result<Resource> {
+    match template {
+        Template::Resource(res) => Ok(res.clone()),
+        Template::Pso(_) => bail!("a resource cannot take structures from a PSO file"),
+    }
 }
 
 /// [`from_xml`] for an `RSC8` file with the resource `res`.

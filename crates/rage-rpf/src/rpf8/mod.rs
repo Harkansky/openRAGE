@@ -805,11 +805,16 @@ pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
         return parse_resource_file(file);
     }
     let flags = u64::from_le_bytes(file[8..16].try_into().ok()?);
+    let pages = inflate_pages(&file[16..])?;
     let (virtual_len, physical_len) = ((flags & 0xFFFF_FFF0) as usize, (flags >> 32 & 0xFFFF_FFF0) as usize);
-    let mut pages = Vec::new();
-    flate2::read::DeflateDecoder::new(&file[16..]).take(crate::MAX_UNPACKED).read_to_end(&mut pages).ok()?;
     let graphics = pages.get(virtual_len..virtual_len + physical_len)?.to_vec();
     Some(rage_resource::Resource { version: info & 0xFF, system: pages[..virtual_len].to_vec(), graphics })
+}
+
+fn inflate_pages(deflated: &[u8]) -> Option<Vec<u8>> {
+    let mut pages = Vec::new();
+    flate2::read::DeflateDecoder::new(deflated).take(crate::MAX_UNPACKED).read_to_end(&mut pages).ok()?;
+    Some(pages)
 }
 
 /// A resource without a graphics segment as a file of its own, with the `RSC8` header. With

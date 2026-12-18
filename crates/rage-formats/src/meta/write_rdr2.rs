@@ -38,6 +38,7 @@
 
 mod content;
 mod data;
+mod lend;
 
 use std::collections::{HashMap, HashSet};
 
@@ -47,6 +48,7 @@ use roxmltree::{Document, ParsingOptions};
 use super::*;
 use content::{Content, Padding};
 use data::Data;
+use lend::{Borrowed, Lent, borrow_schema};
 
 type R<T> = Result<T, String>;
 
@@ -131,64 +133,6 @@ fn check_original(template: &Resource, meta: &Meta, before: &Content) -> R<(Vec<
         return Err(lost("its list of object ids lacks some of its objects".into()));
     }
     Ok((ids, others))
-}
-
-/// A structure or enum info taken from another file: the info and its entries.
-struct Borrowed {
-    info: Vec<u8>,
-    entries: Vec<u8>,
-}
-
-/// What `others` lend to `meta`, read from `template`: the infos by names it lacks,
-/// which are added to `meta` as well. Structure infos first, then the enums.
-struct Lent {
-    structs: Vec<Borrowed>,
-    enums: Vec<Borrowed>,
-}
-
-fn borrow_schema(meta: &mut Meta, template: &Resource, others: &[Resource]) -> R<Lent> {
-    let mut lent = Lent { structs: Vec::new(), enums: Vec::new() };
-    let name = |raw: &Borrowed| raw.info.u32_at(0).unwrap_or_default();
-    let mut seen_structs: HashSet<u32> = infos_of(template, 0)?.iter().map(name).collect();
-    let mut seen_enums: HashSet<u32> = infos_of(template, 1)?.iter().map(name).collect();
-    for other in others {
-        let theirs = parse(other).map_err(|e| e.to_string())?;
-        for raw in infos_of(other, 0)? {
-            if seen_structs.insert(name(&raw)) {
-                meta.structs.extend(theirs.structs.get_key_value(&name(&raw)).map(|(k, v)| (*k, v.clone())));
-                lent.structs.push(raw);
-            }
-        }
-        for raw in infos_of(other, 1)? {
-            if seen_enums.insert(name(&raw)) {
-                meta.enums.extend(theirs.enums.get_key_value(&name(&raw)).map(|(k, v)| (*k, v.clone())));
-                lent.enums.push(raw);
-            }
-        }
-    }
-    Ok(lent)
-}
-
-/// The structure (0) or enum (1) infos of `res` with their entries.
-fn infos_of(res: &Resource, which: usize) -> R<Vec<Borrowed>> {
-    let (structs, enums, _) = list_counts(res).map_err(|e| e.to_string())?;
-    let list = &info_lists(structs, enums)[which];
-    if list.count == 0 {
-        return Ok(Vec::new());
-    }
-    let text = |e: ResourceError| e.to_string();
-    let from = res.u64(Resource::ROOT + list.root_at as u64).map_err(text)?;
-    let infos = res.bytes(from, list.count * list.size).map_err(text)?;
-    infos
-        .chunks_exact(list.size)
-        .map(|info| {
-            let at = info.u64_at(list.entries_at).unwrap_or_default();
-            let count = (list.entry_count)(info).unwrap_or_default();
-            let entries =
-                if at == 0 { Vec::new() } else { res.bytes(at, count * list.entry_size).map_err(text)?.to_vec() };
-            Ok(Borrowed { info: info.to_vec(), entries })
-        })
-        .collect()
 }
 
 /// The whole XML of a file, however long, if all of it can be read.
@@ -289,6 +233,14 @@ impl Segment {
         self.data[at..at + 8].copy_from_slice(&to.to_le_bytes());
     }
 
+    /// An info taken from another file, with its entries copied here.
+    fn lend(&mut self, raw: &Borrowed, entries_at: usize) -> Vec<u8> {
+        let mut info = raw.info.clone();
+        let entries = if raw.entries.is_empty() { 0 } else { self.add(&raw.entries) };
+        info[entries_at..][..8].copy_from_slice(&entries.to_le_bytes());
+        info
+    }
+
     /// Copies a list of infos from `res`, with the entries each of them points to.
     fn copy_infos(&mut self, res: &Resource, list: &InfoList, lent: &[Borrowed]) -> Result<(), ResourceError> {
         if list.count == 0 && lent.is_empty() {
@@ -310,10 +262,7 @@ impl Segment {
             }
         }
         for raw in lent {
-            let mut info = raw.info.clone();
-            let entries = if raw.entries.is_empty() { 0 } else { self.add(&raw.entries) };
-            info[list.entries_at..][..8].copy_from_slice(&entries.to_le_bytes());
-            infos.extend(info);
+            infos.extend(self.lend(raw, list.entries_at));
         }
         let at = self.add(&infos);
         self.point(list.root_at, at);
@@ -366,10 +315,7 @@ fn assemble(res: &Resource, new: &Built, ids: Option<&[ObjectId]>, lent: &Lent) 
     root[0x20..0x24].copy_from_slice(&(new.root_block as u32).to_le_bytes());
     let count = i16::try_from(new.blocks.len()).map_err(|_| "too many data blocks".to_owned())?;
     root[0x4C..0x4E].copy_from_slice(&count.to_le_bytes());
-    for (at, n) in [(0x48, structs + lent.structs.len()), (0x4A, enums + lent.enums.len())] {
-        let n = i16::try_from(n).map_err(|_| "too many structures".to_owned())?;
-        root[at..at + 2].copy_from_slice(&n.to_le_bytes());
-    }
+    lent.set_counts(&mut root, structs, enums)?;
 
     let mut out = Segment { data: root };
     let mut blocks = Vec::with_capacity(new.blocks.len() * BLOCK_INFO_SIZE as usize);
