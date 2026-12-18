@@ -126,20 +126,34 @@ fn list_failures(errors: &[String], what: &str) -> Result<()> {
     if errors.is_empty() { Ok(()) } else { bail!("{} {what} failed", errors.len()) }
 }
 
-/// The game `game_dir` holds. A folder with no known game is treated as GTA V (the general
-/// checks); a folder with the programs of several games is an error: which one to check
-/// is not guessed.
-pub(crate) fn single_game(game_dir: &Path) -> Result<rage_core::game::Game> {
+/// The game `game_dir` holds, for a command that differs by game. A folder with no known game
+/// is treated as GTA V (the general checks). A folder with the programs of several games is an
+/// error unless `chosen` (`--as`) names one of them: which one to use is not guessed. `chosen`
+/// must be a game the folder holds.
+pub(crate) fn single_game(game_dir: &Path, chosen: Option<GameChoice>) -> Result<rage_core::game::Game> {
     use rage_core::game::{Detection, Game, Gta5Edition};
-    match Game::detect(game_dir) {
+    let detection = Game::detect(game_dir);
+    if let Some(want) = chosen {
+        let held: Vec<&str> = detection.candidates().iter().map(|g| g.name()).collect();
+        return detection.candidates().iter().copied().find(|g| g.key() == want.key()).with_context(|| {
+            if held.is_empty() {
+                format!("--as {}: {} holds no known game", want.key(), game_dir.display())
+            } else {
+                format!("--as {}: {} holds {}, not that game", want.key(), game_dir.display(), held.join(" and "))
+            }
+        });
+    }
+    match detection {
         Detection::Found(game) => Ok(game),
         Detection::Unknown => Ok(Game::Gta5(Gta5Edition::Legacy)),
         Detection::Ambiguous(games) => {
             let names: Vec<&str> = games.iter().map(|g| g.name()).collect();
+            let keys: Vec<&str> = games.iter().map(|g| g.key()).collect();
             bail!(
-                "{} holds the programs of {}; it is not clear which game to check. Move the programs of the others away, or give --game a folder that holds one",
+                "{} holds the programs of {}; it is not clear which game to use. Choose one with --as <{}>, or move the programs of the others away",
                 game_dir.display(),
-                names.join(" and ")
+                names.join(" and "),
+                keys.join("|")
             )
         }
     }

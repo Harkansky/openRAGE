@@ -89,6 +89,7 @@ fn run() -> Result<()> {
     JSON.store(cli.json, std::sync::atomic::Ordering::Relaxed);
     let mut cfg = Config::load();
     let game_dir = cli.game.clone().or_else(|| cfg.game_dir.clone());
+    let chosen = cli.as_game;
 
     if let Command::Keys { exe, magic, download_magic } = &cli.command {
         let game_dir = game_dir.context("no game directory given; pass --game <DIR>")?;
@@ -262,7 +263,7 @@ fn run() -> Result<()> {
             rebuild,
             openformats,
         } => {
-            let game = single_game(&game_dir)?;
+            let game = single_game(&game_dir, chosen)?;
             let flags = verify_route::Flags {
                 textures,
                 models,
