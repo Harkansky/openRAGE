@@ -123,7 +123,7 @@ fn meta_round_trip(data: &[u8]) -> Result<bool> {
     let res = rage_resource::Resource::from_rsc7(data)?;
     let original = meta::parse(&res)?;
     let (xml, _) = original.to_xml_with_limit(usize::MAX);
-    let written = meta::parse(&rage_resource::Resource::from_rsc7(&meta::from_xml(&res, &xml)?)?)?;
+    let written = rewritten(&res, &xml)?;
     if written.content()? != original.content()? || written.name != original.name {
         bail!("the content differs");
     }
@@ -131,6 +131,12 @@ fn meta_round_trip(data: &[u8]) -> Result<bool> {
         bail!("the XML differs");
     }
     Ok(written.same_blocks(&original))
+}
+
+/// The meta resource `res` written anew from `xml`, as read back.
+fn rewritten(res: &rage_resource::Resource, xml: &str) -> Result<rage_formats::meta::Meta> {
+    use rage_formats::meta;
+    Ok(meta::parse(&rage_resource::Resource::from_rsc7(&meta::from_xml(res, xml)?)?)?)
 }
 
 fn check_meta_resource(data: &[u8], p: &str, c: &mut PsoCounts) {

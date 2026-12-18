@@ -770,6 +770,15 @@ fn write_or_print(out: Option<&Path>, text: &str, count: impl std::fmt::Display,
     Ok(())
 }
 
+/// The bytes of the metadata file at `path` (mods included).
+fn read_metadata_file(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<Vec<u8>> {
+    Ok(match rage_mods::resolve(game_dir, path, keys)?.0 {
+        Node::ArchiveFile(rpf, id) => rpf.read(id)?,
+        Node::PlainFile(p) => fs::read(p)?,
+        _ => bail!("{path} is not a GTA V metadata file"),
+    })
+}
+
 /// Writes a metadata file anew from its edited XML.
 pub(crate) fn cmd_import_xml(
     game_dir: &Path,
@@ -779,11 +788,7 @@ pub(crate) fn cmd_import_xml(
     mods: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
-        Node::ArchiveFile(rpf, id) => rpf.read(id)?,
-        Node::PlainFile(p) => fs::read(p)?,
-        _ => bail!("{path} is not a GTA V metadata file"),
-    };
+    let original = read_metadata_file(game_dir, path, keys.clone())?;
     let xml = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let data = openrage_app::metadata::with_xml(&original, &xml)
         .with_context(|| format!("{} does not fit {path}", file.display()))?;

@@ -1584,7 +1584,8 @@ fn add_materials(
         b.data_mut(list)[i * 8..i * 8 + 8].copy_from_slice(&p.to_le_bytes());
     }
     if legacy::is_legacy(template) {
-        legacy::add_material_shaders(b, sys, template, (group, old_list), materials, (list, old_count), donor)?;
+        let lists = legacy::ShaderLists { group, old_list, list, first: old_count };
+        legacy::add_material_shaders(b, sys, template, lists, materials, donor)?;
         return finish_shader_list(b, sys, group, list, old_count + materials.len());
     }
     // Materials sharing a texture (same name) share its one embedded copy.

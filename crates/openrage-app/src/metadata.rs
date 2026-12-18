@@ -163,17 +163,22 @@ pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
         bail!("files of this encoding can be read but not written yet");
     }
     if rage_formats::pso::is_pso(original) {
-        let file = rage_formats::pso::parse(original)?;
-        if let Some(p) = file.to_xml_with_limit(1 << 30).1.first() {
-            bail!("parts of the file cannot be read ({p}), so it cannot be written back safely");
-        }
-        return Ok(file.from_xml(xml)?);
+        return pso_with_xml(original, xml);
     }
     if is_xml_text(original) {
         roxmltree::Document::parse(xml)?;
         return Ok(xml.as_bytes().to_vec());
     }
     bail!("unknown metadata encoding")
+}
+
+/// A PSO file written anew with the data of `xml`, if all of it can be read.
+fn pso_with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+    let file = rage_formats::pso::parse(original)?;
+    if let Some(p) = file.to_xml_with_limit(1 << 30).1.first() {
+        bail!("parts of the file cannot be read ({p}), so it cannot be written back safely");
+    }
+    Ok(file.from_xml(xml)?)
 }
 
 /// Reads a metadata file (mods included) and converts it to XML.

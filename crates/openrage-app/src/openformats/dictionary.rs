@@ -11,18 +11,10 @@ pub(super) fn import_dictionary(template: &Resource, files: &[OfDrawable], optio
     let mut notes = Vec::new();
     let mut changes = Vec::new();
     for (d, &i) in files.iter().zip(&places) {
-        let mut own = Vec::new();
-        let change = drawable_change(template, Place::Entry(i), &game[i], d, options, &mut own)
-            .with_context(|| format!("drawable {}", d.name))?;
-        notes.extend(own.into_iter().map(|n| format!("{}: {n}", d.name)));
-        if change.meshes.is_some() || !change.textures.is_empty() {
-            changes.push(change);
-        }
+        changes.extend(entry_change(template, (i, &game[i]), d, options, &mut notes)?);
     }
-    for (i, d) in game.iter().enumerate() {
-        if !places.contains(&i) {
-            notes.push(format!("{} is not among the files; it stays as it is", d.name));
-        }
+    for (_, d) in game.iter().enumerate().filter(|(i, _)| !places.contains(i)) {
+        notes.push(format!("{} is not among the files; it stays as it is", d.name));
     }
     let file = write_changes(template, &changes, &mut notes)?;
     notes.push(match changes.len() {
@@ -30,6 +22,22 @@ pub(super) fn import_dictionary(template: &Resource, files: &[OfDrawable], optio
         n => format!("{n} of {} drawables changed", game.len()),
     });
     Ok(Imported { file, notes })
+}
+
+/// What the drawable `d` of the files changes in entry `i` of the game file
+/// (`old`), if anything; its notes carry its name.
+fn entry_change(
+    template: &Resource,
+    (i, old): (usize, &OfDrawable),
+    d: &OfDrawable,
+    options: ImportOptions,
+    notes: &mut Vec<String>,
+) -> Result<Option<DrawableChange>> {
+    let mut own = Vec::new();
+    let change = drawable_change(template, Place::Entry(i), old, d, options, &mut own)
+        .with_context(|| format!("drawable {}", d.name))?;
+    notes.extend(own.into_iter().map(|n| format!("{}: {n}", d.name)));
+    Ok(Some(change).filter(|c| c.meshes.is_some() || !c.textures.is_empty()))
 }
 
 /// For each drawable of the files, the game file's of the same name.

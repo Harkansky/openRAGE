@@ -71,20 +71,13 @@ pub fn slot_of(component: usize) -> usize {
 
 /// The DXGI format of a Legacy component type.
 fn format_of(component: usize, kind: u64) -> Option<u8> {
-    Some(match kind {
-        1 => 34,
-        2 => 41,
-        3 => 10,
-        5 => 16,
-        6 => 6,
-        7 => 2,
-        8 => 30,
-        // Blend indices are typed like colours, but are bytes.
-        9 if component == 2 => 30,
-        9 => 28,
-        10 => 31,
-        _ => return None,
-    })
+    // By type; 0: none.
+    const FORMATS: [u8; 11] = [0, 34, 41, 10, 0, 16, 6, 2, 30, 28, 31];
+    // Blend indices are typed like colours, but are bytes.
+    if kind == 9 && component == 2 {
+        return Some(30);
+    }
+    FORMATS.get(kind as usize).copied().filter(|&f| f != 0)
 }
 
 /// The stride and layout of the vertex buffer at `vb`.
@@ -200,17 +193,27 @@ fn copy_shader(b: &mut Builder, template: &Resource, src: u64) -> Result<(BlockI
     Ok((shader, block))
 }
 
-/// A copy of a template shader per material, put into `list` from `first` on,
-/// with the materials' textures embedded and bound to them.
+/// Where the shaders of the materials come from and go to.
+pub(super) struct ShaderLists {
+    /// The template's shader group and its list of shaders.
+    pub group: u64,
+    pub old_list: u64,
+    /// The new list of shaders, and the first place in it for the materials.
+    pub list: BlockId,
+    pub first: usize,
+}
+
+/// A copy of a template shader per material, put into the new list from its
+/// first place on, with the materials' textures embedded and bound to them.
 pub(super) fn add_material_shaders(
     b: &mut Builder,
     sys: BlockId,
     template: &Resource,
-    (group, old_list): (u64, u64),
+    lists: ShaderLists,
     materials: &[NewMaterial],
-    (list, first): (BlockId, usize),
     donor: Option<&Resource>,
 ) -> Result<(), ResourceError> {
+    let ShaderLists { group, old_list, list, first } = lists;
     // Materials sharing a texture (same name) share its one embedded copy.
     let mut textures: Vec<Texture> = Vec::new();
     // (parameter block, where its pointer is, texture)

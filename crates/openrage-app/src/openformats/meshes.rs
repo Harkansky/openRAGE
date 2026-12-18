@@ -122,19 +122,8 @@ pub(super) fn lod_meshes(
     let old_mask = old.models.first().map(|m| m.mask);
     let mut meshes = Vec::new();
     for (index, m) in lod.models.iter().enumerate() {
-        let bone = (ctx.bone_map)(m.bone as usize)
-            .with_context(|| format!("model on bone {}, which the game file's skeleton does not have", m.bone))?;
-        let skinned = skinned_as_written(ctx, m);
-        if m.skinned && !skinned {
-            note_once(notes, "skinned models became fixed ones: the shaders they use are only there for fixed models");
-        }
-        let model = MeshModel {
-            index: index as u16,
-            skinned,
-            bone: if m.skinned { 0 } else { u8::try_from(bone).context("a model on a bone past 255")? },
-            bone_count: m.bone_count,
-            render_mask: (old_mask != Some(m.mask)).then_some(m.mask),
-        };
+        let (model, bone) = mesh_model(ctx, (index, m), old_mask, notes)?;
+        let skinned = model.skinned;
         // A fixed model written as a skinned one: into model space.
         let to_model = (skinned && !m.skinned && bone != 0).then(|| ctx.world.get(bone)).flatten();
         for g in &m.geometries {
@@ -145,6 +134,29 @@ pub(super) fn lod_meshes(
         }
     }
     Ok(meshes)
+}
+
+/// How model `index` of a level is written, and the bone it is on.
+fn mesh_model(
+    ctx: &MeshCtx,
+    (index, m): (usize, &of::OfModel),
+    old_mask: Option<u8>,
+    notes: &mut Vec<String>,
+) -> Result<(MeshModel, usize)> {
+    let bone = (ctx.bone_map)(m.bone as usize)
+        .with_context(|| format!("model on bone {}, which the game file's skeleton does not have", m.bone))?;
+    let skinned = skinned_as_written(ctx, m);
+    if m.skinned && !skinned {
+        note_once(notes, "skinned models became fixed ones: the shaders they use are only there for fixed models");
+    }
+    let model = MeshModel {
+        index: index as u16,
+        skinned,
+        bone: if m.skinned { 0 } else { u8::try_from(bone).context("a model on a bone past 255")? },
+        bone_count: m.bone_count,
+        render_mask: (old_mask != Some(m.mask)).then_some(m.mask),
+    };
+    Ok((model, bone))
 }
 
 fn note_once(notes: &mut Vec<String>, note: &str) {

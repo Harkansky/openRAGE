@@ -196,7 +196,14 @@ fn import_back(kind: Kind, m: &ModelFile, s: &mut VerifyStats) -> Result<()> {
     let file = imported.file.context("nothing written")?;
     let written = Resource::from_rsc7(&file)?;
     read_by_the_viewer(kind, &written)?;
-    let (before, after) = (drawables(kind, m.name, res)?, drawables(kind, m.name, &written)?);
+    compare_imported(kind, m.name, res, &written)?;
+    s.imported += 1;
+    Ok(())
+}
+
+/// The drawables of a model and of it imported back onto itself must be the same.
+fn compare_imported(kind: Kind, name: &str, res: &Resource, written: &Resource) -> Result<()> {
+    let (before, after) = (drawables(kind, name, res)?, drawables(kind, name, written)?);
     if before.len() != after.len() {
         bail!("{} drawables, {} after importing", before.len(), after.len());
     }
@@ -205,10 +212,9 @@ fn import_back(kind: Kind, m: &ModelFile, s: &mut VerifyStats) -> Result<()> {
             bail!("after importing {}: {d}", a.name);
         }
     }
-    if level_masks(kind, res)? != level_masks(kind, &written)? {
+    if level_masks(kind, res)? != level_masks(kind, written)? {
         bail!("after importing: the masks of the detail levels differ");
     }
-    s.imported += 1;
     Ok(())
 }
 
@@ -226,17 +232,22 @@ fn read_by_the_viewer(kind: Kind, res: &Resource) -> Result<()> {
 /// What the drawables keep about the draw buckets and render masks of their
 /// levels (the text has only the render masks).
 fn level_masks(kind: Kind, res: &Resource) -> Result<Vec<[u32; 4]>> {
+    let mask = |root: u64, k: u64| res.u32(root + 0x80 + k * 4);
+    let masks = |r: u64| Ok([mask(r, 0)?, mask(r, 1)?, mask(r, 2)?, mask(r, 3)?]);
+    drawable_roots(kind, res)?.into_iter().map(masks).collect()
+}
+
+/// Where the drawables of a model file are.
+fn drawable_roots(kind: Kind, res: &Resource) -> Result<Vec<u64>> {
     const ROOT: u64 = 0x5000_0000;
-    let roots = match kind {
+    Ok(match kind {
         Kind::Fragment => vec![res.u64(ROOT + 0x30)?],
         Kind::Dictionary => {
             let list = res.u64(ROOT + 0x30)?;
             (0..u64::from(res.u16(ROOT + 0x38)?)).map(|i| res.u64(list + i * 8)).collect::<Result<_, _>>()?
         }
         Kind::Drawable | Kind::Textures => vec![ROOT],
-    };
-    let mask = |root: u64, k: u64| res.u32(root + 0x80 + k * 4);
-    roots.into_iter().map(|r| Ok([mask(r, 0)?, mask(r, 1)?, mask(r, 2)?, mask(r, 3)?])).collect()
+    })
 }
 
 /// Every drawable of a model file.
