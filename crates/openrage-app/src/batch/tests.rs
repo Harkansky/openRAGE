@@ -438,9 +438,9 @@ fn progress_counts_across_jobs_and_names_the_converting_phase() {
 #[test]
 fn the_game_is_told_by_its_folder() {
     let s = Scratch::new("which");
-    assert_eq!(Game::of(&s.game()), Game::Gta5);
+    assert!(matches!(game_of(&s.game()), Game::Gta5(_)));
     fs::write(s.game().join("RDR2.exe"), b"").expect("exe");
-    assert_eq!(Game::of(&s.game()), Game::Rdr2);
+    assert_eq!(game_of(&s.game()), Game::Rdr2);
 }
 
 #[test]

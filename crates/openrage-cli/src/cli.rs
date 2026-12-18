@@ -2,12 +2,38 @@
 
 use crate::*;
 
+/// The games `--use-game` can name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum GameChoice {
+    Gta4,
+    Gta5,
+    Rdr2,
+    Gta6,
+}
+
+impl GameChoice {
+    /// The `rage_core::game::Game::key` of the game.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Gta4 => "gta4",
+            Self::Gta5 => "gta5",
+            Self::Rdr2 => "rdr2",
+            Self::Gta6 => "gta6",
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(name = "openrage", version, about = "Open-source explorer for RAGE engine game files")]
 pub(crate) struct Cli {
     /// Game installation directory (remembered after `openrage keys`).
     #[arg(long, global = true, env = "OPENRAGE_GAME_DIR")]
     pub(crate) game: Option<PathBuf>,
+    /// Which game to use when the game folder holds the programs of several (`GTAIV.exe` and
+    /// `GTA5.exe`, say): for the commands that differ by game (`verify`, `map`, `text --import`,
+    /// `xml --set`, `audio`, `keys`). It must be one the folder holds.
+    #[arg(long = "use-game", global = true, value_enum, value_name = "GAME")]
+    pub(crate) as_game: Option<GameChoice>,
 
     /// Print results as JSON instead of text (ls, search, history).
     #[arg(long, global = true)]
