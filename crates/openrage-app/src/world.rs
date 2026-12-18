@@ -29,7 +29,7 @@ pub use archetype_textures::add_archetype_textures;
 mod shared;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 7";
+const CACHE_VERSION: &str = "openrage-world 8";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -380,19 +380,24 @@ fn read_cache_line(w: &mut World, line: &str) -> Option<()> {
 /// The world, from the cache or read from the game (and cached). The cache is
 /// rebuilt when the indexed archives changed.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
+    // The index as it was before reading: one that is built meanwhile does
+    // not give the world read with fewer names its stamp.
+    let before = index_state(game_dir);
     if let Some(w) = from_cache(game_dir) {
         return Ok(w);
     }
     let path = cache_path(game_dir).context("no cache directory")?;
     let world = if crate::detect::is_rdr2_dir(game_dir) { build_listed(game_dir)? } else { build(game_dir, keys)? };
-    let _ = save(&world, &path, index_changed(game_dir));
+    if let Some(changed) = before.stamp_until(index_state(game_dir)) {
+        let _ = save(&world, &path, changed);
+    }
     Ok(world)
 }
 
 /// The world as read before, if its cache is still that of the game's archives.
 fn from_cache(game_dir: &Path) -> Option<World> {
     register_names(game_dir);
-    load_cache(&cache_path(game_dir)?, Some(index_changed(game_dir)))
+    load_cache(&cache_path(game_dir)?, Some(index_state(game_dir).cache_stamp()?))
 }
 
 /// The world as read last, however old: for what changes seldom, like which
@@ -402,22 +407,76 @@ fn last_read(game_dir: &Path) -> Option<World> {
     load_cache(&cache_path(game_dir)?, None)
 }
 
-fn register_names(game_dir: &Path) {
-    // Archetype names are hashes in the files; the index knows the names.
-    if rage_formats::names::registered() == 0
-        && let Some(index) = crate::index_path(game_dir).filter(|p| p.exists())
-        && let Ok(names) = rage_index::Index::open(&index).and_then(|i| i.known_names())
-    {
-        rage_formats::names::register(names);
+/// How far the search index is, as far as the world's cache is concerned.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum IndexState {
+    /// There is none.
+    Missing,
+    /// Its first update has not run to its end: it knows only some names.
+    Building,
+    /// Built; when the game's archives last changed as it saw them.
+    Built(Option<i64>),
+}
+
+impl IndexState {
+    /// What a cache made now is stamped with; `None`: none is made or used,
+    /// for the names the world was read with grow until the index is built.
+    /// Without an index the stamp is that of none, which a built one replaces.
+    fn cache_stamp(self) -> Option<Option<i64>> {
+        match self {
+            IndexState::Missing => Some(None),
+            IndexState::Building => None,
+            IndexState::Built(changed) => Some(changed),
+        }
+    }
+
+    /// The stamp of a world read from when the index was in this state until
+    /// it was in state `after`: none if it changed meanwhile.
+    fn stamp_until(self, after: IndexState) -> Option<Option<i64>> {
+        if self == after { self.cache_stamp() } else { None }
     }
 }
 
-/// When the game's archives last changed as the index saw them (not each
-/// time the index merely checked them: building reads every map file).
-fn index_changed(game_dir: &Path) -> Option<i64> {
-    crate::index_path(game_dir)
-        .filter(|p| p.exists())
-        .and_then(|p| rage_index::Index::open(&p).ok()?.changed_at().ok().flatten())
+fn index_state(game_dir: &Path) -> IndexState {
+    let index = crate::index_path(game_dir).filter(|p| p.exists());
+    match index.map(|p| rage_index::Index::open(&p)) {
+        Some(Ok(index)) => index_state_of(&index),
+        _ => IndexState::Missing,
+    }
+}
+
+fn index_state_of(index: &rage_index::Index) -> IndexState {
+    // When the archives last changed, not each time the index merely checked
+    // them: building reads every map file.
+    match index.is_complete() {
+        Ok(true) => IndexState::Built(index.changed_at().ok().flatten()),
+        _ => IndexState::Building,
+    }
+}
+
+/// The index and its state when its names were last made known.
+static NAMES_FROM: std::sync::Mutex<Option<(PathBuf, IndexState)>> = std::sync::Mutex::new(None);
+
+fn register_names(game_dir: &Path) {
+    // Archetype names are hashes in the files; the index knows the names.
+    if let Some(Ok(index)) = crate::index_path(game_dir).filter(|p| p.exists()).map(|p| rage_index::Index::open(&p)) {
+        register_names_from(&index);
+    }
+}
+
+/// Makes the names `index` knows known, unless they are already: from this
+/// index as it is now. Names made known otherwise do not count, and an index
+/// still being built gains names, so they are read from it each time.
+fn register_names_from(index: &rage_index::Index) {
+    let now = (index.path().to_owned(), index_state_of(index));
+    let mut from = NAMES_FROM.lock().unwrap_or_else(|e| e.into_inner());
+    if now.1 != IndexState::Building && from.as_ref() == Some(&now) {
+        return;
+    }
+    if let Ok(names) = index.known_names() {
+        rage_formats::names::register(names);
+        *from = Some(now);
+    }
 }
 
 /// Entities placed within `radius` of `center` (high-detail ones; interiors

@@ -339,8 +339,8 @@ fn cache_lines_hold_space_separated_numbers() {
 
 #[test]
 fn the_cache_header_names_the_format_and_the_index_state() {
-    assert_eq!(cache_header(Some(1234)), "openrage-world 7\t1234");
-    assert_eq!(cache_header(None), "openrage-world 7\t0");
+    assert_eq!(cache_header(Some(1234)), "openrage-world 8\t1234");
+    assert_eq!(cache_header(None), "openrage-world 8\t0");
 }
 
 fn model_with_triangle() -> LoadedModel {
@@ -431,4 +431,48 @@ fn lists_of_instances_place_their_model_once_for_each() {
     assert_eq!((m[..4].to_vec(), m[4..8].to_vec()), (vec![0.0, 2.0, 0.0, 0.0], vec![-2.0, 0.0, 0.0, 0.0]));
     assert_eq!(m[12..], [10.0, 20.0, 30.0, 1.0]);
     assert_eq!(trees[1].placed.transform[12..15], [12.0, 22.0, 32.0]);
+}
+
+/// An index of its own in memory: each test's, whatever the others do.
+fn index_in_memory() -> rage_index::Index {
+    rage_index::Index::open(Path::new(":memory:")).unwrap()
+}
+
+/// Indexes a folder of this crate's source as the game's: its files are loose
+/// files, named by their stems.
+fn update(index: &mut rage_index::Index, folder: &str) {
+    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(folder);
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    index.update(&game, None, &cancel, &mut |_| {}).unwrap();
+}
+
+#[test]
+fn a_world_read_while_the_index_is_first_built_is_not_cached() {
+    let mut index = index_in_memory();
+    // Opened, but its first update has not run to its end.
+    assert_eq!(index_state_of(&index), IndexState::Building);
+    assert_eq!(IndexState::Building.cache_stamp(), None);
+    update(&mut index, "world");
+    let IndexState::Built(changed) = index_state_of(&index) else { panic!("the index is built") };
+    assert!(changed.is_some());
+    assert_eq!(IndexState::Built(changed).cache_stamp(), Some(changed));
+    // Without an index the world is cached as one of no index, which a built one replaces.
+    assert_eq!(IndexState::Missing.cache_stamp(), Some(None));
+    // Built while the world was read: the world has the names of before.
+    assert_eq!(IndexState::Building.stamp_until(IndexState::Built(changed)), None);
+    assert_eq!(IndexState::Built(Some(1)).stamp_until(IndexState::Built(Some(2))), None);
+    assert_eq!(IndexState::Built(changed).stamp_until(IndexState::Built(changed)), Some(changed));
+}
+
+#[test]
+fn the_names_of_the_index_are_read_again_as_it_grows_even_when_others_are_known() {
+    // The only test that makes names known from an index: they would share its key.
+    let mut index = index_in_memory();
+    rage_formats::names::register(["zz_openrage_known_elsewhere"]);
+    register_names_from(&index);
+    // It grows (here: a whole update), and its names are read again.
+    update(&mut index, "gta6");
+    register_names_from(&index);
+    let hash = rage_core::hash::joaat("skins");
+    assert_eq!(rage_formats::names::value(hash), "skins");
 }
