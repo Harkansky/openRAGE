@@ -55,6 +55,15 @@ pub enum Detection {
 }
 
 impl Detection {
+    /// The games the folder may hold: none, the one, or the candidates.
+    pub fn candidates(&self) -> &[Game] {
+        match self {
+            Self::Unknown => &[],
+            Self::Found(game) => std::slice::from_ref(game),
+            Self::Ambiguous(games) => games,
+        }
+    }
+
     /// The game, if the folder holds exactly one.
     pub fn game(&self) -> Option<Game> {
         match self {
@@ -68,9 +77,10 @@ impl Game {
     /// Every game, GTA V in its Legacy edition.
     pub const ALL: [Self; 4] = [Self::Gta4, Self::Gta5(Gta5Edition::Legacy), Self::Rdr2, Self::Gta6];
 
-    /// What the folder `dir` holds. Games are told by their program; GTA VI is
-    /// also told by RPF9 archives when no program of any game is there.
-    pub fn detect(dir: &Path) -> Detection {
+    /// The games whose program is in `dir`, in the order GTA IV, GTA V, RDR2,
+    /// GTA VI. Looks at the program files only, so it is cheap; GTA VI is not
+    /// told by its archives here (see [`Game::detect`]).
+    pub fn programs(dir: &Path) -> Vec<Self> {
         let mut found = Vec::new();
         if dir.join(GTA4_EXE).is_file() {
             found.push(Self::Gta4);
@@ -86,6 +96,13 @@ impl Game {
         if dir.join(GTA6_EXE).is_file() {
             found.push(Self::Gta6);
         }
+        found
+    }
+
+    /// What the folder `dir` holds. Games are told by their program; GTA VI is
+    /// also told by RPF9 archives when no program of any game is there.
+    pub fn detect(dir: &Path) -> Detection {
+        let found = Self::programs(dir);
         match found.as_slice() {
             [] if holds_rpf9(dir) => Detection::Found(Self::Gta6),
             [] => Detection::Unknown,
@@ -145,6 +162,13 @@ impl Game {
     }
 }
 
+/// The first of `games` in the order of `keys` (see [`Game::key`]): where
+/// older code asked "is it X, else is it Y" in a fixed order, this keeps that
+/// order for a folder that holds the programs of several games.
+pub fn prefer(games: &[Game], keys: &[&str]) -> Option<Game> {
+    keys.iter().find_map(|k| games.iter().copied().find(|g| g.key() == *k))
+}
+
 /// Whether `dir` holds an RPF9 archive: `common.rpf`, or any `.rpf` in it.
 fn holds_rpf9(dir: &Path) -> bool {
     if file_is_rpf9(&dir.join("common.rpf")) {
@@ -187,5 +211,20 @@ mod tests {
     #[test]
     fn rpf9_magic_is_the_text_9fpr() {
         assert_eq!(RPF9_MAGIC.to_le_bytes(), *b"9FPR");
+    }
+
+    #[test]
+    fn prefer_keeps_the_order_asked_for() {
+        let both = [Game::Gta4, LEGACY];
+        assert_eq!(prefer(&both, &["gta5", "gta4"]), Some(LEGACY));
+        assert_eq!(prefer(&both, &["gta4", "gta5"]), Some(Game::Gta4));
+        assert_eq!(prefer(&both, &["rdr2"]), None);
+        assert_eq!(prefer(&[], &["gta4"]), None);
+    }
+
+    #[test]
+    fn no_detection_has_no_candidates() {
+        assert_eq!(Detection::Unknown.candidates(), []);
+        assert_eq!(Detection::Found(Game::Rdr2).candidates(), [Game::Rdr2]);
     }
 }

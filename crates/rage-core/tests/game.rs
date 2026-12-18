@@ -102,3 +102,14 @@ fn the_outer_steam_folder_of_gta4_gives_its_inner_one() {
     let s = Scratch::new(&[GTA5_EXE]);
     assert_eq!(Game::normalize_dir(&s.0), s.0);
 }
+
+#[test]
+fn the_programs_alone_do_not_tell_gta6_by_its_archives() {
+    let s = Scratch::new(&[]);
+    fs::write(s.0.join("common.rpf"), RPF9).unwrap();
+    assert_eq!(Game::programs(&s.0), []);
+    assert_eq!(Game::detect(&s.0).candidates(), [Game::Gta6]);
+    let s = Scratch::new(&[GTA4_EXE, RDR2_EXE]);
+    assert_eq!(Game::programs(&s.0), [Game::Gta4, Game::Rdr2]);
+    assert_eq!(Game::detect(&s.0).candidates(), [Game::Gta4, Game::Rdr2]);
+}
