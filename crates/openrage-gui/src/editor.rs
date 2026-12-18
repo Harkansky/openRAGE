@@ -12,6 +12,8 @@ use openrage_app::texttable::{self, Kind};
 
 use crate::{AppWindow, EditorWindow};
 
+pub(crate) mod find;
+
 /// How tabs are shown in the editor (the text field has no glyph for a
 /// tab): as a visible arrow on request, else as blank space.
 pub const TAB_SHOWN: char = '→';
@@ -304,6 +306,7 @@ pub fn open(ui: &AppWindow, doc: Document) {
     wire_main_window_links(&win, ui);
     wire_toggle_tabs(&win, &doc);
     wire_views(&win, &doc);
+    find::wire(&win);
     wire_reload(&win, ui, &doc);
     wire_close(&win, id);
     crate::tour::editor::wire(ui, &win);
