@@ -14,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use rage_core::game::{Game, Gta5Edition};
 
 use crate::journal::Journal;
 
@@ -151,10 +152,11 @@ fn loads_native(value: &str) -> bool {
 
 /// Reads the facts about the ASI mods of a GTA V folder.
 pub fn status(game_dir: &Path) -> Result<Status> {
-    if !crate::detect::is_gta5_dir(game_dir) {
+    let programs = Game::programs(game_dir);
+    if !programs.iter().any(|g| matches!(g, Game::Gta5(_))) {
         bail!("{} is not a GTA V folder: ASI mods are for GTA V", game_dir.display());
     }
-    let enhanced = game_dir.join("GTA5_Enhanced.exe").is_file();
+    let enhanced = programs.contains(&Game::Gta5(Gta5Edition::Enhanced));
     let mut found = scan::game_folder(game_dir)?;
     scan::disabled(&disabled_dir(game_dir), &mut found.mods);
     found.mods.sort_by_key(|m| m.name.to_ascii_lowercase());
