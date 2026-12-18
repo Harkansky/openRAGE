@@ -824,6 +824,10 @@ msgstr "Dejar de ajustar líneas"
 msgid "Tour of this view"
 msgstr "Recorrido por esta vista"
 
+#: crates/openrage-ui/ui/windows/editor.slint:381
+msgid "Lines: {}"
+msgstr "Líneas: {}"
+
 #: crates/openrage-ui/ui/windows/editor.slint:329
 msgid "Read-only until you unlock"
 msgstr "Solo lectura hasta que desbloquees"
