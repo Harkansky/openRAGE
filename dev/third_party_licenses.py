@@ -39,8 +39,8 @@ VENDOR = ROOT / "vendor"
 
 
 def is_own(package: dict) -> bool:
-    """OpenRAGE's own crates: from a local path, except the patched third-party
-    copies in vendor/ (`[patch.crates-io]` in Cargo.toml)."""
+    """Tell whether a crate is one of OpenRAGE's own, from a local path outside vendor/."""
+    # vendor/ holds patched third-party copies ([patch.crates-io] in Cargo.toml).
     if package["source"] is not None:
         return False
     return not Path(package["manifest_path"]).resolve().is_relative_to(VENDOR)
