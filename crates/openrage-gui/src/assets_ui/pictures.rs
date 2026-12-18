@@ -49,6 +49,7 @@ pub(super) fn make_all(
     stop: &AtomicBool,
     progress: impl Fn(usize),
 ) {
+    let _resources = crate::gpu::ThreadResources;
     let mut done = 0;
     for batch in todo.chunks(BATCH) {
         if stop.load(Ordering::Relaxed) {
@@ -70,13 +71,19 @@ pub(super) fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, v: &Asset) -> a
     Ok(Arc::new(model_preview(assets::load(game_dir, keys, v)?)))
 }
 
+/// Writes the picture next to its place first and moves it there when complete:
+/// a failed write (full disk) leaves no file that counts as a picture.
 pub(super) fn write(root: &Path, v: &Asset, data: &[u8]) -> anyhow::Result<()> {
     let file = root.join(relative(v));
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(file, data)?;
-    Ok(())
+    let part = file.with_added_extension("part");
+    let written = std::fs::write(&part, data).and_then(|()| std::fs::rename(&part, &file));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written.with_context(|| format!("writing {}", file.display()))
 }
 
 /// What paint and glass are for the GPU's studio light.

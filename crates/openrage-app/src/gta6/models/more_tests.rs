@@ -353,6 +353,7 @@ fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
         name_hash: 1,
         textures: textures.iter().map(|t| (*t).to_owned()).collect(),
         samplers: textures.iter().map(|t| (DIFFUSE_TEX, (*t).to_owned())).chain([(7, "normal".to_owned())]).collect(),
+        ..Default::default()
     };
     let part = |name: &str, textures: &[&str]| {
         (name.to_owned(), Drawable { shaders: vec![shader(textures)], ..Default::default() })
@@ -380,7 +381,12 @@ fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
 fn skin_wears_what_the_kits_have_for_its_part() {
     use rage_formats::drawable::Shader;
     let part = |name: &str| {
-        let shader = Shader { name_hash: 1, textures: vec!["placeholder".to_owned()], samplers: Vec::new() };
+        let shader = Shader {
+            name_hash: 1,
+            textures: vec!["placeholder".to_owned()],
+            samplers: Vec::new(),
+            ..Default::default()
+        };
         (name.to_owned(), Drawable { shaders: vec![shader], ..Default::default() })
     };
     let mut drawables = vec![
