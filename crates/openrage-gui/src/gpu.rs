@@ -2687,12 +2687,23 @@ fn read_pixels(t: &Targets, taken: usize, (w, h): (u32, u32)) -> Option<slint::S
     Some(pixels)
 }
 
-/// Releases all GPU resources. Must run before the program exits: wgpu's own
-/// thread-local state is gone once thread-locals are destroyed.
+/// Releases all GPU resources. Must run before the program exits, see [`ThreadResources`].
 pub fn shutdown() {
     // Waits for an upload from another thread: the driver must not be used while the program ends.
     *ENDED.write().unwrap_or_else(|e| e.into_inner()) = true;
-    let _ = STATE.try_with(|state| state.take());
+    drop(ThreadResources);
+}
+
+/// Releases what this thread keeps on the graphics card when dropped. Every
+/// thread that draws holds one until it is done: left to the thread-local's own
+/// destructor, the buffers go when wgpu's thread-local state may be gone
+/// already, and wgpu panics there, which aborts the program.
+pub struct ThreadResources;
+
+impl Drop for ThreadResources {
+    fn drop(&mut self) {
+        let _ = STATE.try_with(|state| state.take());
+    }
 }
 
 #[cfg(test)]
