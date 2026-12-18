@@ -69,22 +69,25 @@ pub(crate) enum Route {
     Textures,
 }
 
+/// Whether a flag is set.
+type IsSet = fn(&Flags) -> bool;
+
 /// One line of a game's list: when the flag is set, the route; with `--rebuild` its own
 /// route if it has one; with `first`'s flag set that flag's route before both.
 struct Rule {
-    when: fn(&Flags) -> bool,
-    first: Option<(fn(&Flags) -> bool, Route)>,
+    when: IsSet,
+    first: Option<(IsSet, Route)>,
     plain: Route,
     rebuild: Option<Route>,
 }
 
 /// A rule for a flag with one route.
-const fn only(when: fn(&Flags) -> bool, plain: Route) -> Rule {
+const fn only(when: IsSet, plain: Route) -> Rule {
     Rule { when, first: None, plain, rebuild: None }
 }
 
 /// A rule for a flag whose route is another with `--rebuild`.
-const fn or_rebuild(when: fn(&Flags) -> bool, plain: Route, rebuild: Route) -> Rule {
+const fn or_rebuild(when: IsSet, plain: Route, rebuild: Route) -> Rule {
     Rule { when, first: None, plain, rebuild: Some(rebuild) }
 }
 
