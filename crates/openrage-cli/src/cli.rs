@@ -2,7 +2,7 @@
 
 use crate::*;
 
-/// The games `--as` can name.
+/// The games `--use-game` can name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum GameChoice {
     Gta4,
@@ -32,7 +32,7 @@ pub(crate) struct Cli {
     /// Which game to use when the game folder holds the programs of several (`GTAIV.exe` and
     /// `GTA5.exe`, say): for the commands that differ by game (`verify`, `map`, `text --import`,
     /// `xml --set`, `audio`, `keys`). It must be one the folder holds.
-    #[arg(long = "as", global = true, value_enum, value_name = "GAME")]
+    #[arg(long = "use-game", global = true, value_enum, value_name = "GAME")]
     pub(crate) as_game: Option<GameChoice>,
 
     /// Print results as JSON instead of text (ls, search, history).
