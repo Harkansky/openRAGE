@@ -7,10 +7,20 @@ type R<T> = Result<T, String>;
 
 /// One number as its little-endian bytes; one its type cannot hold is an error.
 pub(super) fn number(kind: u8, s: &str) -> R<Vec<u8>> {
-    let (size, signed) = match kind {
-        ty::BOOLEAN => return Ok(vec![parse_bool(s.trim())?]),
-        ty::FLOAT => return Ok(float(s)?.to_le_bytes().to_vec()),
-        ty::HALF => return half(float(s)?).map(|h| h.to_le_bytes().to_vec()),
+    match kind {
+        ty::BOOLEAN => Ok(vec![parse_bool(s.trim())?]),
+        ty::FLOAT => Ok(float(s)?.to_le_bytes().to_vec()),
+        ty::HALF => half(float(s)?).map(|h| h.to_le_bytes().to_vec()),
+        _ => {
+            let (size, signed) = int_layout(kind).ok_or_else(|| format!("data type {kind:#04x} cannot be written"))?;
+            integer(s, size, signed)
+        }
+    }
+}
+
+/// The bytes of an integer type and whether it is signed.
+fn int_layout(kind: u8) -> Option<(usize, bool)> {
+    Some(match kind {
         ty::SBYTE => (1, true),
         ty::UBYTE | ty::BYTE_ENUM => (1, false),
         ty::SSHORT => (2, true),
@@ -18,8 +28,12 @@ pub(super) fn number(kind: u8, s: &str) -> R<Vec<u8>> {
         ty::SINT => (4, true),
         ty::UINT => (4, false),
         ty::ULONG | ty::ULONG2 => (8, false),
-        other => return Err(format!("data type {other:#04x} cannot be written")),
-    };
+        _ => return None,
+    })
+}
+
+/// An integer of `size` bytes; one outside its range is an error.
+fn integer(s: &str, size: usize, signed: bool) -> R<Vec<u8>> {
     let v = int(s)?;
     let bits = size as u32 * 8;
     let (low, high) = if signed { (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1) } else { (0, (1 << bits) - 1) };
