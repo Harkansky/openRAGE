@@ -233,6 +233,27 @@ impl Segment {
         self.data[at..at + 8].copy_from_slice(&to.to_le_bytes());
     }
 
+    /// Adds the data blocks; the block infos that say where they are.
+    fn add_blocks(&mut self, blocks: &[Block]) -> Vec<u8> {
+        let mut infos = Vec::with_capacity(blocks.len() * BLOCK_INFO_SIZE as usize);
+        for block in blocks {
+            let at = self.add(&block.data);
+            infos.extend(block.name.to_le_bytes());
+            infos.extend((block.data.len() as u32).to_le_bytes());
+            infos.extend(at.to_le_bytes());
+        }
+        infos
+    }
+
+    /// Adds the page counts, as the last of the file.
+    fn add_page_counts(&mut self) {
+        let mut pages = [0; 16];
+        let size = self.data.len().next_multiple_of(16) + pages.len();
+        pages[8] = if size < PAGE || size.is_multiple_of(PAGE) { 1 } else { 2 };
+        let at = self.add(&pages);
+        self.point(PAGES, at);
+    }
+
     /// An info taken from another file, with its entries copied here.
     fn lend(&mut self, raw: &Borrowed, entries_at: usize) -> Vec<u8> {
         let mut info = raw.info.clone();
@@ -308,23 +329,8 @@ fn info_lists(structs: usize, enums: usize) -> [InfoList; 2] {
 fn assemble(res: &Resource, new: &Built, ids: Option<&[ObjectId]>, lent: &Lent) -> R<Resource> {
     let text = |e: ResourceError| e.to_string();
     let (structs, enums, _) = list_counts(res).map_err(|e| e.to_string())?;
-    let mut root = res.bytes(Resource::ROOT, ROOT_SIZE).map_err(text)?.to_vec();
-    for pointer in [PAGES, STRUCTS, ENUMS, BLOCKS, CHECKSUMS, OBJECT_IDS] {
-        root[pointer..pointer + 8].fill(0);
-    }
-    root[0x20..0x24].copy_from_slice(&(new.root_block as u32).to_le_bytes());
-    let count = i16::try_from(new.blocks.len()).map_err(|_| "too many data blocks".to_owned())?;
-    root[0x4C..0x4E].copy_from_slice(&count.to_le_bytes());
-    lent.set_counts(&mut root, structs, enums)?;
-
-    let mut out = Segment { data: root };
-    let mut blocks = Vec::with_capacity(new.blocks.len() * BLOCK_INFO_SIZE as usize);
-    for block in &new.blocks {
-        let at = out.add(&block.data);
-        blocks.extend(block.name.to_le_bytes());
-        blocks.extend((block.data.len() as u32).to_le_bytes());
-        blocks.extend(at.to_le_bytes());
-    }
+    let mut out = Segment { data: new_root(res, new, lent, (structs, enums))? };
+    let blocks = out.add_blocks(&new.blocks);
     let lists = info_lists(structs, enums);
     out.copy_infos(res, &lists[0], &lent.structs).map_err(text)?;
     out.copy_infos(res, &lists[1], &lent.enums).map_err(text)?;
@@ -340,12 +346,21 @@ fn assemble(res: &Resource, new: &Built, ids: Option<&[ObjectId]>, lent: &Lent) 
         let at = out.add(&list);
         out.point(OBJECT_IDS, at);
     }
-    let mut pages = [0; 16];
-    let size = out.data.len().next_multiple_of(16) + pages.len();
-    pages[8] = if size < PAGE || size.is_multiple_of(PAGE) { 1 } else { 2 };
-    let at = out.add(&pages);
-    out.point(PAGES, at);
+    out.add_page_counts();
     Ok(Resource { version: res.version, system: out.data, graphics: Vec::new() })
+}
+
+/// The root of the new file: the original's, with the pointers cleared and the counts of the new content.
+fn new_root(res: &Resource, new: &Built, lent: &Lent, (structs, enums): (usize, usize)) -> R<Vec<u8>> {
+    let mut root = res.bytes(Resource::ROOT, ROOT_SIZE).map_err(|e| e.to_string())?.to_vec();
+    for pointer in [PAGES, STRUCTS, ENUMS, BLOCKS, CHECKSUMS, OBJECT_IDS] {
+        root[pointer..pointer + 8].fill(0);
+    }
+    root[0x20..0x24].copy_from_slice(&(new.root_block as u32).to_le_bytes());
+    let count = i16::try_from(new.blocks.len()).map_err(|_| "too many data blocks".to_owned())?;
+    root[0x4C..0x4E].copy_from_slice(&count.to_le_bytes());
+    lent.set_counts(&mut root, structs, enums)?;
+    Ok(root)
 }
 
 #[cfg(test)]

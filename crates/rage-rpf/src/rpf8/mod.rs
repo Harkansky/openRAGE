@@ -797,18 +797,22 @@ pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
 /// files whose pages are deflated, as the game's streaming folders have them (the version
 /// is then the first byte of the info word).
 pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
-    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC {
-        return None;
-    }
-    let info = u32::from_le_bytes(file[4..8].try_into().ok()?);
+    let (info, flags) = stream_header(file)?;
     if info >> 8 & 0x1F == 0x1F {
         return parse_resource_file(file);
     }
-    let flags = u64::from_le_bytes(file[8..16].try_into().ok()?);
     let pages = inflate_pages(&file[16..])?;
     let (virtual_len, physical_len) = ((flags & 0xFFFF_FFF0) as usize, (flags >> 32 & 0xFFFF_FFF0) as usize);
     let graphics = pages.get(virtual_len..virtual_len + physical_len)?.to_vec();
     Some(rage_resource::Resource { version: info & 0xFF, system: pages[..virtual_len].to_vec(), graphics })
+}
+
+/// The info word and the page flags of the `RSC8` header.
+fn stream_header(file: &[u8]) -> Option<(u32, u64)> {
+    let magic = u32::from_le_bytes(file.get(0..4)?.try_into().ok()?);
+    let info = u32::from_le_bytes(file.get(4..8)?.try_into().ok()?);
+    let flags = u64::from_le_bytes(file.get(8..16)?.try_into().ok()?);
+    (magic == RSC8_MAGIC).then_some((info, flags))
 }
 
 fn inflate_pages(deflated: &[u8]) -> Option<Vec<u8>> {
