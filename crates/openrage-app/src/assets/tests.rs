@@ -525,7 +525,8 @@ fn every_game_has_a_key_of_its_own() {
 
 #[test]
 fn a_folder_without_a_known_game_has_no_catalogue() {
-    let dir = std::env::temp_dir().join(format!("openrage-no-game-{}", std::process::id()));
+    // A folder that does not exist holds no game.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-game");
     assert_eq!(Game::of(&dir), None);
     assert!(!supports(&dir));
     assert!(catalogue(Category::Vehicles, &dir, None).is_empty());
