@@ -1,8 +1,10 @@
-use openrage_app::texttable::Kind;
+use openrage_app::texttable::{self, Kind};
 use rage_formats::gxt2;
 use rage_formats::wpl::{Instance, Wpl};
 
 use crate::editor::*;
+use crate::test_env::{Scratch, main_window};
+use crate::with_app;
 
 #[test]
 fn keeps_line_endings_and_bom() {
@@ -103,12 +105,26 @@ fn a_script_view_is_read_only() {
 }
 
 #[test]
-fn an_rdr2_text_table_shows_tabs_as_spaces_and_is_read_only() {
-    let doc = Document::rdr2_text_table("t/x.yldb".into(), "a\tb".into());
-    assert_eq!(doc.text, "a    b");
-    assert_eq!(doc.name, "x.yldb");
-    assert!(doc.locked_reason.starts_with("Red Dead Redemption 2 text tables"));
-    assert_eq!(doc.converted.as_deref(), Some("RDR2 text table"));
+fn an_rdr2_text_table_is_saved_back_in_its_own_format() {
+    let dir = Scratch::new("editor-yldb");
+    let file = texttable::from_text(Kind::Yldb, "\t0x00000001 = Hello\n").unwrap();
+    dir.write("RDR2.exe", b"");
+    dir.write("t/x.yldb", &file);
+    let _ui = main_window();
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let doc = Document::rdr2_text_table("t/x.yldb").unwrap();
+    assert_eq!((doc.name.as_str(), doc.table), ("x.yldb", Some(Kind::Yldb)));
+    assert_eq!(doc.locked_reason, "");
+    assert_eq!(doc.save_bytes(&doc.text).unwrap(), file);
+    let saved = doc.save_bytes(&doc.text.replace("Hello", "Howdy")).unwrap();
+    assert!(texttable::to_text(Kind::Yldb, &saved).unwrap().0.contains("0x00000001 = Howdy"));
+}
+
+#[test]
+fn rdr2_metadata_is_checked_before_it_is_saved() {
+    let doc = Document::rdr2_metadata("m/a.ymap".into(), "<a/>".into(), "PSO", b"damaged".to_vec());
+    assert_eq!((doc.name.as_str(), doc.locked_reason.as_str()), ("a.ymap (XML)", ""));
+    assert!(doc.save_bytes("<a/>").unwrap_err().starts_with("only PSO files and metadata resources"));
 }
 
 fn gxt2_bytes() -> Vec<u8> {

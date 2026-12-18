@@ -12,6 +12,7 @@ use crate::*;
 
 pub(super) mod dictionaries;
 pub(super) mod resources;
+pub(super) mod texts;
 
 /// Archives larger than this are not copied for the round trip (the copy
 /// goes to the temporary folder); their nested archives are still checked.

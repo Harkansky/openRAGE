@@ -116,8 +116,11 @@ fn check_meta(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<usize, String> {
     Ok(xml.errors.len())
 }
 /// Reads a text table; returns its string count.
-fn check_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<usize, String> {
+fn check_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool) -> Result<usize, String> {
     let res = rpf.read_resource(e).map_err(|err| err.to_string())?;
+    if rebuild {
+        super::verify_rdr2::texts::check(&res)?;
+    }
     Ok(rage_formats::ldb::parse(&res).map_err(|err| err.to_string())?.len())
 }
 /// Decodes every sound of an audio container; `None` when it is not one.
@@ -209,6 +212,21 @@ pub(crate) fn cmd_set_xml(game_dir: &Path, path: &str, xml: &Path) -> Result<()>
     let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
     let applied = openrage_app::rdr2::metadata::set_xml(game_dir, path, &text)?;
     report(&applied, started);
+    Ok(())
+}
+
+/// `openrage text <path> --import <file>`: writes edited text back into a text table.
+pub(crate) fn cmd_import_yldb(game_dir: &Path, path: &str, file: &Path) -> Result<()> {
+    use openrage_app::texttable;
+    if !texttable::is_rdr2_text_table(path) {
+        bail!("--import works for text tables (.yldb) in Red Dead Redemption 2");
+    }
+    let started = Instant::now();
+    let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    match texttable::set_rdr2_text(game_dir, path, &text)? {
+        Some(applied) => report(&applied, started),
+        None => outln!("No changes."),
+    }
     Ok(())
 }
 
@@ -308,12 +326,12 @@ fn scan_models(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
-fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
     // Extension id 76 is `.#ldb` (`.yldb` on PC).
     if !(e.ext_id == 76 && e.is_resource) {
         return;
     }
-    match check_texts(rpf, e) {
+    match check_texts(rpf, e, rebuild) {
         Ok(n) => {
             t.textures += 1;
             t.triangles += n;
@@ -350,7 +368,7 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, at: &At, t
     } else if checks.models {
         scan_models(rpf, e, at, t);
     } else if checks.texts {
-        scan_texts(rpf, e, at, t);
+        scan_texts(rpf, e, checks.rebuild, at, t);
     } else if checks.textures {
         scan_textures(rpf, e, checks.rebuild, at, t);
     } else if let Err(err) = rpf.read(e) {
@@ -492,6 +510,9 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.texts {
         outln!("\n{textures} text tables read ({triangles} strings)");
+    }
+    if checks.texts && checks.rebuild {
+        outln!("Each written from its text, unchanged and with strings changed, added and removed, and read back");
     }
     if checks.meta && checks.rebuild {
         outln!(

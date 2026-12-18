@@ -271,7 +271,7 @@ pub(crate) enum Command {
         #[arg(long)]
         models: bool,
         /// Instead of only reading files, read every text table (.yldb) and count its strings.
-        #[arg(long, conflicts_with_all = ["textures", "models"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models"])]
         text: bool,
         /// Instead of only reading files, convert all metadata (.ymap, .ytyp, .ymt, .ymf) to XML.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text"])]
@@ -279,8 +279,9 @@ pub(crate) enum Command {
         /// With --meta: convert every PSO file to XML and back, and check that it comes out the
         /// same bytes or at least reads back to the same XML; write every metadata resource
         /// (.ymap, .ytyp, some .ymt) from its XML, unchanged and edited. With --textures: write every texture
-        /// dictionary in place, anew, and with textures added, removed and resized. Checks that each
-        /// reads back as written (in memory only).
+        /// dictionary in place, anew, and with textures added, removed and resized. With --text:
+        /// write every text table from its text, unchanged and edited. Checks that each reads
+        /// back as written (in memory only).
         #[arg(long, requires = "rebuildable", conflicts_with = "models")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
@@ -322,14 +323,14 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt) or a GTA IV placement file (.wpl).
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt) or a GTA IV placement file (.wpl).
     Text {
         /// Virtual path of the file.
         path: String,
         /// Write the text to this file instead of printing it.
         #[arg(short, long)]
         out: Option<PathBuf>,
-        /// GTA IV placement file (.wpl): read this edited text and write the file back
+        /// GTA IV placement file (.wpl) or RDR2 text table (.yldb): read this edited text and write the file back
         /// (update folder, or the game files when chosen; undo with `openrage undo`).
         #[arg(long, value_name = "TEXT", conflicts_with = "out")]
         import: Option<PathBuf>,
