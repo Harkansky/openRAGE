@@ -110,15 +110,15 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions", "paths", "scripts", "media"])]
         cutscenes: bool,
         /// With --textures: also rebuild every dictionary and check that it reads back identically.
-        /// With --models: write every GTA V Enhanced drawable (.ydr, .yft, .ydd) anew with its own
+        /// With --models: write every GTA V drawable (.ydr, .yft, .ydd) anew with its own
         /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
-        /// With --collisions: write every GTA V Enhanced collision (.ybn, and those of .ydr) anew
+        /// With --collisions: write every GTA V collision (.ybn, and those of .ydr) anew
         /// from its own triangles and check that it reads back the same; GTA IV: .wbn, .wbd and .wft.
         /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
         /// anew, and check that it reads back the same.
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
-        /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
-        /// that it comes out byte for byte the same or at least reads back to the same XML.
+        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
+        /// and back, and check that it comes out the same or at least holds the same data.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
         /// check that it matches the stored one byte for byte (nothing is written).
         /// RDR2 without --textures: edit a temporary copy of every archive (top-level ones up to
@@ -127,9 +127,9 @@ pub(crate) enum Command {
         #[arg(long)]
         rebuild: bool,
         /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
-        /// OpenIV openFormats text and read it back, checking that nothing changes; GTA V
-        /// Enhanced drawables and fragments are also imported back onto themselves (meshes
-        /// written anew) and must read back as the original.
+        /// OpenIV openFormats text and read it back, checking that nothing changes; models are
+        /// also imported back onto themselves (meshes written anew) and must hold the same
+        /// detail levels, models and vertices as the original.
         #[arg(long, requires = "models")]
         openformats: bool,
     },
@@ -147,6 +147,21 @@ pub(crate) enum Command {
         /// file (.ymap, .ytyp, .ymt, .ymf; in lml/replace).
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
+    },
+    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
+    /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
+    /// can be used; fields left out of the XML become zero.
+    ImportXml {
+        /// Virtual path of the file the XML belongs to.
+        path: String,
+        /// The edited XML.
+        file: PathBuf,
+        /// Write the new game file to this file.
+        #[arg(short, long, required_unless_present = "mods")]
+        out: Option<PathBuf>,
+        /// Put the new file into the mods folder in place of the original (can be undone).
+        #[arg(long, conflicts_with = "out")]
+        mods: bool,
     },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).
@@ -339,7 +354,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEXT")]
         import: Option<PathBuf>,
     },
-    /// Replace the meshes of a GTA V Enhanced drawable (.ydr), fragment (.yft: vehicles, their
+    /// Replace the meshes of a GTA V drawable (.ydr), fragment (.yft: vehicles, their
     /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ model. The
     /// model's shaders and textures stay; OBJ materials go to its shaders in order. Vehicles: OBJ
     /// parts named like a bone (`door_dside_f`, `bonnet`) move with it, parts named after the
@@ -397,9 +412,9 @@ pub(crate) enum Command {
         #[arg(short, long, default_value = ".")]
         out: PathBuf,
     },
-    /// Import openFormats files (.odr, .oft, .otd) onto the game file they belong to: its
+    /// Import openFormats files (.odr, .oft, .odd, .otd) onto the game file they belong to: its
     /// meshes, detail levels and embedded textures (dictionaries: textures) are replaced, its
-    /// shaders, skeleton and physics stay. GTA V Enhanced models; texture dictionaries of both.
+    /// shaders, skeleton and physics stay. GTA V Legacy and Enhanced.
     ImportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,

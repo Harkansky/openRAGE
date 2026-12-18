@@ -26,7 +26,11 @@ pub mod xml;
 
 mod access;
 mod node;
+mod write;
 pub mod write_rdr2;
+mod xml_values;
+
+pub use write::from_xml;
 
 use rage_core::bytes::{LeRead, f16_to_f32};
 use std::collections::HashMap;
@@ -568,6 +572,14 @@ fn vector_len(kind: u8) -> Option<usize> {
     }
 }
 
+/// What the game's files have behind the three numbers of a vector: no value.
+const NO_VALUE: u32 = 0x7F80_0001;
+
+/// The value behind the three numbers of a 16-byte vector, if there is one.
+fn vector_padding(data: &[u8], at: usize) -> Option<u32> {
+    u32_at(data, at + 12).ok().filter(|v| !matches!(*v, 0 | NO_VALUE))
+}
+
 /// The text of a plain number (or boolean) entry; `None` for other kinds.
 fn number_text(kind: u8, ename: &str, data: &[u8], at: usize) -> Result<Option<String>, String> {
     let text = match kind {
@@ -730,7 +742,12 @@ impl Meta {
     /// The file as XML, formatted like CodeWalker's export, plus the problems
     /// found while reading (also written as `<error>` elements).
     pub fn to_xml(&self) -> (String, Vec<String>) {
-        let mut w = Writer::new();
+        self.to_xml_with_limit(xml::MAX_OUTPUT)
+    }
+
+    /// Like [`Meta::to_xml`] with another output limit.
+    pub fn to_xml_with_limit(&self, limit: usize) -> (String, Vec<String>) {
+        let mut w = Writer::with_limit(limit);
         self.node(&mut w, 0, self.root_block, 0, Tag::Structure, 0, 0);
         w.finish()
     }
@@ -852,7 +869,9 @@ impl Meta {
             return Ok(());
         }
         if let Some(n) = vector_len(entry.kind) {
-            w.empty(level, &vector_attrs(ename, &vector(data, at, n)?));
+            // GTA V: some files have a value behind the three numbers, most only a marker.
+            let more = entry.kind == ty::FLOAT_XYZ && self.offset_shift == 12 && vector_padding(data, at).is_some();
+            w.empty(level, &vector_attrs(ename, &vector(data, at, n + usize::from(more))?));
             return Ok(());
         }
         if let Some(text) = self.enum_text(entry, data, at)? {

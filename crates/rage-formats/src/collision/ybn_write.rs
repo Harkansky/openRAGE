@@ -1,4 +1,4 @@
-//! Writing collisions of GTA V Enhanced: a triangle mesh as a bound with a
+//! Writing collisions of GTA V (the same in Legacy and Enhanced): a triangle mesh as a bound with a
 //! bounding volume hierarchy (`phBoundBVH`, type 8), in place of the
 //! collision of a `.ybn` or of a drawable (`.ydr`, at `0xC8`).
 //!

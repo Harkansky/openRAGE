@@ -303,7 +303,7 @@ fn run() -> Result<()> {
         Command::Verify { path, particles: true, .. } => cmd_verify_particles(&game_dir, &path, keys),
         Command::Verify { path, text: true, .. } if gta4 => cmd_verify_gta4_text(&game_dir, &path),
         Command::Verify { path, text: true, .. } => cmd_verify_text(&game_dir, &path, keys),
-        Command::Verify { path, meta: true, rebuild: true, .. } => cmd_verify_pso_rebuild(&game_dir, &path, keys),
+        Command::Verify { path, meta: true, rebuild: true, .. } => cmd_verify_meta_rebuild(&game_dir, &path, keys),
         Command::Verify { path, meta: true, .. } => cmd_verify_meta(&game_dir, &path, keys),
         Command::Verify { path, cutscenes: true, .. } if gta4 => cmd_verify_gta4_cutscenes(&game_dir, &path),
         Command::Verify { cutscenes: true, .. } => bail!("--cutscenes checks GTA IV cutscenes; this is not GTA IV"),
@@ -340,6 +340,9 @@ fn run() -> Result<()> {
         }
         Command::Clips { path, clip } => cmd_clips(&game_dir, &path, clip.as_deref(), keys),
         Command::ExportOpenformats { path, out } => cmd_export_openformats(&game_dir, &path, &out, keys),
+        Command::ImportXml { path, file, out, mods } => {
+            cmd_import_xml(&game_dir, &path, &file, out.as_deref(), mods, keys)
+        }
         Command::ImportOpenformats { path, file, out, mods } => {
             cmd_import_openformats(&game_dir, &path, &file, out.as_deref(), mods, keys)
         }
