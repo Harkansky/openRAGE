@@ -1,11 +1,11 @@
-//! GTA IV files with a text form that turns back into the file:
-//! placement files (`.wpl`), animation dictionaries (`.wad`), effect lists (`.wpfl`)
-//! and path nodes (`.nod`).
+//! GTA IV files with a text form that turns back into the file: placement
+//! files (`.wpl`), animation dictionaries (`.wad`), effect lists
+//! (`.wpfl`), path nodes (`.nod`) and navigation meshes (`.wnv`).
 
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use rage_formats::{nod, wad_write, wpfl};
+use rage_formats::{nod, wad_write, wnv, wpfl};
 use rage_resource::Resource;
 
 /// Kinds of files with a text form.
@@ -15,6 +15,7 @@ pub enum TextForm {
     Animations,
     Effects,
     Paths,
+    NavMesh,
 }
 
 impl TextForm {
@@ -25,6 +26,7 @@ impl TextForm {
             "wpl" => Some(Self::Placements),
             "wpfl" => Some(Self::Effects),
             "nod" => Some(Self::Paths),
+            "wnv" => Some(Self::NavMesh),
             "wad" => Some(Self::Animations),
             _ => None,
         }
@@ -37,6 +39,7 @@ impl TextForm {
             Self::Animations => "animations",
             Self::Effects => "effects and rules",
             Self::Paths => "nodes",
+            Self::NavMesh => "polygons",
         }
     }
 
@@ -52,6 +55,10 @@ impl TextForm {
             Self::Paths => {
                 let nodes = nod::parse(data)?;
                 Ok((nodes.to_text(), nodes.vehicles.len() + nodes.peds.len()))
+            }
+            Self::NavMesh => {
+                let mesh = wnv::parse(&Resource::from_rsc5(data)?)?;
+                Ok((mesh.to_text(), mesh.polygons.len()))
             }
         }
     }
@@ -84,6 +91,10 @@ impl TextForm {
             Self::Paths => {
                 let data = nod::from_text(text, &nod::parse(original)?)?.write()?;
                 Ok((data != original).then_some(data))
+            }
+            Self::NavMesh => {
+                let (_, flags) = rage_resource::rsc5_header(original).context("no RSC5 header")?;
+                Ok(wnv::from_text(&Resource::from_rsc5(original)?, flags, text)?)
             }
         }
     }

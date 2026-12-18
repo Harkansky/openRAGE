@@ -42,7 +42,7 @@ undone.
 | `.wpfl` effect lists | 5 | ◐ 3 of 5 | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: `text`, `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
 | sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
-| `.wnv` navigation meshes | 10,839 | ❌ | ❌ | ❌ | ❌ | – | |
+| `.wnv` navigation meshes | 10,839 | ✅ as text | ◐ vertices, flags, neighbours, links | ✅ text | – | `text`, `text --import` | all 10,839 meshes (5,650,934 polygons, 9,383,402 vertices) go to text and back unchanged; their boxes, centres and search trees are worked out as the game has them |
 | `.nod` path nodes | 192 | ✅ as text | ✅ as text | ✅ text | – | `text`, `text --import` | all 192 files (95,137 nodes) written anew byte for byte |
 | `.wbs`, `.rrr`, `.rbs`, `.whm` | 5,956 | ❌ | ❌ | ❌ | ❌ | – | |
 
@@ -118,7 +118,7 @@ openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --col
 Refused, because it cannot be written yet: wheels, and dictionaries that have
 nothing but spheres and capsules.
 
-## Changing animations, effects and paths
+## Changing animations, effects, paths and navigation meshes
 
 These have a text form that is taken out, edited and put back:
 
@@ -140,6 +140,11 @@ with a short description of its lines.
 - `.nod`: nodes and links can be changed and added. Other areas name nodes by
   number, so the numbers of existing nodes have to stay. Most flags have no
   known meaning and are shown as hexadecimal digits.
+- `.wnv`: moving vertices (the boxes, centres and search tree follow), flags
+  and neighbours of polygons, and links such as ladders. Polygons cannot be
+  added or removed: neighbouring meshes name them by number, so several files
+  would have to change together. Cover points are kept but not shown. Where
+  two meshes meet, their vertices have to be moved in both.
 
 ## Replacing sounds
 
@@ -158,7 +163,7 @@ openrage audio pc/audio/sfx/resident.rpf/resident/weapons --replace 1a2b3c4d.wav
 
 ## What is missing, in order of value
 
-1. Navigation meshes, not read yet.
+1. Polygons of navigation meshes: adding and removing them, and a view in 3D.
 2. The two effect lists of the other kind.
 3. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.

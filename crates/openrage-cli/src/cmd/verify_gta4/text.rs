@@ -11,6 +11,8 @@ struct TextTotals {
     records: usize,
     paths: usize,
     nodes: usize,
+    meshes: usize,
+    nav: rage_formats::wnv::Checked,
     scripts: usize,
     lossy: usize,
     errors: Vec<String>,
@@ -91,6 +93,20 @@ impl TextTotals {
         }
     }
 
+    /// A navigation mesh's text changes nothing, and it is the same with everything written anew.
+    fn add_nav_mesh(&mut self, path: &str, data: Result<Vec<u8>>) {
+        use rage_formats::wnv;
+        let checked = data.and_then(|d| {
+            let (_, flags) = rage_resource::rsc5_header(&d).context("no RSC5 header")?;
+            Ok(wnv::check(&rage_resource::Resource::from_rsc5(&d)?, flags)?)
+        });
+        self.meshes += 1;
+        match checked {
+            Ok(c) => self.nav += c,
+            Err(e) => self.errors.push(format!("{path}: {e:#}")),
+        }
+    }
+
     /// A placement file, or a script whose header must read.
     fn add_archive_entry(&mut self, game_dir: &Path, a: &Gta4Archive, id: Gta4EntryId, p: &str) {
         let lower = a.entry(id).name.to_ascii_lowercase();
@@ -98,6 +114,8 @@ impl TextTotals {
             self.add_placement(game_dir, p, a.read(id).map_err(anyhow::Error::from));
         } else if lower.ends_with(".nod") {
             self.add_paths(p, a.read(id).map_err(anyhow::Error::from));
+        } else if lower.ends_with(".wnv") {
+            self.add_nav_mesh(p, a.read(id).map_err(anyhow::Error::from));
         } else if lower.ends_with(".sco") {
             self.scripts += 1;
             if a.read(id).ok().and_then(|d| rage_formats::sco::header(&d)).is_none() {
@@ -126,7 +144,8 @@ fn check_gta4_text_on_disk(game_dir: &Path, dir: &Path, t: &mut TextTotals) -> R
 }
 
 /// Reads every GTA IV text table (`.gxt`: to text and back, identical), every
-/// placement file (`.wpl`, on disk and in archives), all path nodes (`.nod`) and every script header (`.sco`).
+/// placement file (`.wpl`, on disk and in archives), all path nodes (`.nod`),
+/// navigation meshes (`.wnv`) and every script header (`.sco`).
 pub(crate) fn cmd_verify_gta4_text(game_dir: &Path, within: &str) -> Result<()> {
     let started = Instant::now();
     let dir = match vfs::resolve(game_dir, within, None)? {
@@ -144,6 +163,17 @@ pub(crate) fn cmd_verify_gta4_text(game_dir: &Path, within: &str) -> Result<()> 
     outln!(
         "placement files: text converts back byte for byte; {} records keep leftover bytes only through the original",
         t.lossy
+    );
+    outln!(
+        "{} navigation meshes: {} polygons ({} with another box or centre, {} places in the search tree not listed), \
+         {} vertices, {} links, {} cover points",
+        t.meshes,
+        t.nav.polygons,
+        t.nav.other_bounds,
+        t.nav.other_places,
+        t.nav.vertices,
+        t.nav.links,
+        t.nav.cover_points
     );
     outln!(
         "{} text tables ({} strings), {} placement files ({} records), {} path node files ({} nodes), {} scripts, {} errors ({:.1}s)",

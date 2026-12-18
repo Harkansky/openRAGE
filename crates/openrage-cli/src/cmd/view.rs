@@ -739,7 +739,7 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
 fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     use openrage_app::texttable::{self, Kind};
     let kind = Kind::of(path)
-        .context("not a text table (.gxt2, .nametable, .gxt), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl) or path nodes (.nod)")?;
+        .context("not a text table (.gxt2, .nametable, .gxt), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }
