@@ -32,6 +32,23 @@ impl TextForm {
         }
     }
 
+    /// Whether the window shows and edits the text. Those of the others are
+    /// several megabytes long.
+    pub fn in_window(self) -> bool {
+        matches!(self, Self::Placements | Self::Paths | Self::NavMesh)
+    }
+
+    /// The name of the format.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Placements => "GTA IV placement file",
+            Self::Animations => "GTA IV animations",
+            Self::Effects => "GTA IV effect list",
+            Self::Paths => "GTA IV path nodes",
+            Self::NavMesh => "GTA IV navigation mesh",
+        }
+    }
+
     /// What the number of [`TextForm::to_text`] counts.
     pub fn counts(self) -> &'static str {
         match self {

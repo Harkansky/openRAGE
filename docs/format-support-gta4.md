@@ -42,8 +42,8 @@ undone.
 | `.wpfl` effect lists | 5 | ◐ 3 of 5 | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: `text`, `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
 | sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
-| `.wnv` navigation meshes | 10,839 | ✅ as text | ◐ vertices, flags, neighbours, links | ✅ text | – | `text`, `text --import` | all 10,839 meshes (5,650,934 polygons, 9,383,402 vertices) go to text and back unchanged; their boxes, centres and search trees are worked out as the game has them |
-| `.nod` path nodes | 192 | ✅ as text | ✅ as text | ✅ text | – | `text`, `text --import` | all 192 files (95,137 nodes) written anew byte for byte |
+| `.wnv` navigation meshes | 10,839 | ✅ as text | ◐ vertices, flags, neighbours, links | ✅ text | – | window, `text --import` | all 10,839 meshes (5,650,934 polygons, 9,383,402 vertices) go to text and back unchanged; their boxes, centres and search trees are worked out as the game has them |
+| `.nod` path nodes | 192 | ✅ as text | ✅ as text | ✅ text | – | window, `text --import` | all 192 files (95,137 nodes) written anew byte for byte |
 | `.wbs`, `.rrr`, `.rbs`, `.whm` | 5,956 | ❌ | ❌ | ❌ | ❌ | – | |
 
 ## Replacing a model
@@ -128,7 +128,9 @@ openrage text pc/anim/anim.img/gun@ak47.wad --import ak47.txt
 ```
 
 With `--out FILE` next to `--import`, the new file goes there and the game
-stays as it is. A text that changes nothing writes nothing. Every text starts
+stays as it is. A text that changes nothing writes nothing. The window's text
+editor opens `.nod` and `.wnv` the same way; the texts of the other two are
+too long for it. Every text starts
 with a short description of its lines.
 
 - `.wad`: the values of every track and frame. Animations can be changed,
