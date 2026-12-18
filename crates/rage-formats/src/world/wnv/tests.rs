@@ -156,6 +156,7 @@ fn what_does_not_fit_is_refused() {
     assert!(refused("edge 0 - - 0 0").contains("before any polygon"));
     assert!(refused("polygon 1 0 0 0\nedge 4 - - 0 0").contains("no edge 4"));
     assert!(refused("polygon 1 0 0 0\nedge 0 77 2 0 0").contains("no polygon 2 in area 77"));
+    assert!(refused("polygon 1 0 0 0\nedge 0 5 65535 0 0").contains("cannot lead to polygon 65535"));
     assert!(refused("link 0 1 2 3").contains("expected"));
     assert!(refused("cover 0").contains("\"cover\""));
 }

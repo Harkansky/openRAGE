@@ -249,7 +249,9 @@ impl Rsc5Editor {
     pub fn build(mut self) -> Result<Vec<u8>, ResourceError> {
         let (sys_pages, sys_at) = place_blocks(Pages::system(self.flags), &self.system, SYSTEM_ALIGN, MAX_PAGES)?;
         let kept = if self.keep_graphics { Pages::graphics(self.flags) } else { Pages::default() };
-        let room = MAX_PAGES - sys_pages.number();
+        let room = MAX_PAGES
+            .checked_sub(sys_pages.number())
+            .ok_or_else(|| ResourceError::Format("the system pages leave no room for graphics".into()))?;
         let (gfx_pages, gfx_at) = place_blocks(kept, &self.graphics, GRAPHICS_ALIGN, room)?;
         let address = |b: Block| {
             if b.graphics { GRAPHICS_BASE + gfx_at[b.index] as u64 } else { SYSTEM_BASE + sys_at[b.index] as u64 }

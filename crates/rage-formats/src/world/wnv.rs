@@ -410,6 +410,10 @@ impl NavMesh {
                 let k = index(self.polygons[p].edges.len())?;
                 let [_, _, area, to, a, b] = words else { return expected("AREA POLYGON KIND KIND") };
                 let to = if (*area, *to) == ("-", "-") { None } else { Some(self.target(area, to)?) };
+                // The file marks an open edge with this number; "- -" says so.
+                if to.is_some_and(|(_, polygon)| polygon == 0xFFFF) {
+                    return Err("an edge cannot lead to polygon 65535; an open edge is \"- -\"".into());
+                }
                 self.polygons[p].edges[k] = Edge { to, kinds: [small(a, 16)?, small(b, 16)?] };
             }
             "link" => {
