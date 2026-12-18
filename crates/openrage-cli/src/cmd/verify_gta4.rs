@@ -8,6 +8,7 @@ mod animations;
 mod collisions;
 mod cutscene;
 mod models;
+mod sounds;
 mod text;
 mod textures;
 
@@ -15,6 +16,7 @@ pub(crate) use animations::*;
 pub(crate) use collisions::*;
 pub(crate) use cutscene::*;
 pub(crate) use models::*;
+pub(crate) use sounds::*;
 pub(crate) use text::*;
 pub(crate) use textures::*;
 

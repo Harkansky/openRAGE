@@ -105,11 +105,17 @@ pub enum WavsTo {
 /// The ids a file name can stand for: `0a1b2c3d.wav`, `name_0a1b2c3d.wav` (as sounds are listed and exported)
 /// and `0x0A1B2C3D.wav` (as OpenIV exports them), then the sound's name (`siren_loop.wav`, hashed).
 fn ids_of_name(file: &str) -> (Option<u32>, u32) {
+    let (by_hex, by_name) = hashes_of_name(file);
+    (by_hex.map(|id| id & 0x1FFF_FFFF), by_name & 0x1FFF_FFFF)
+}
+
+/// [`ids_of_name`] with all bits of the hashes, as GTA IV has them.
+pub(crate) fn hashes_of_name(file: &str) -> (Option<u32>, u32) {
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     let hex = stem.rsplit('_').next().unwrap_or(stem);
     let hex = hex.strip_prefix("0x").or_else(|| hex.strip_prefix("0X")).unwrap_or(hex);
     let by_hex = (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten();
-    (by_hex.map(|id| id & 0x1FFF_FFFF), rage_core::hash::joaat(stem) & 0x1FFF_FFFF)
+    (by_hex, rage_core::hash::joaat(stem))
 }
 
 /// The sound of `awc` a file is named after.

@@ -116,6 +116,7 @@ pub(crate) enum Command {
         /// from its own triangles and check that it reads back the same; GTA IV: .wbn, .wbd and .wft.
         /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
         /// anew, and check that it reads back the same.
+        /// With --audio: GTA IV: write every sound file anew and compare the bytes.
         /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
         /// that it comes out byte for byte the same or at least reads back to the same XML.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
@@ -444,14 +445,23 @@ pub(crate) enum Command {
         #[arg(long)]
         map: Option<f32>,
     },
-    /// List the sounds of an audio container (.awc) and optionally export them as WAV,
+    /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
+    /// optionally export them as WAV, give GTA IV's sounds new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
-        /// Virtual path of the .awc or .rel file.
+        /// Virtual path of the .awc or .rel file, or GTA IV sound file.
         path: String,
-        /// Export every sound into this folder as .wav (.awc only).
+        /// Export every sound into this folder as .wav (not for .rel files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
+        /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
+        /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
+        /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
+        #[arg(long, value_name = "WAV", conflicts_with_all = ["export", "entries", "find", "entry"])]
+        replace: Vec<PathBuf>,
+        /// With --replace: write the changed file here and leave the game alone.
+        #[arg(long, value_name = "FILE", requires = "replace")]
+        save: Option<PathBuf>,
         /// For a .rel file: list all its entries (name or hash, type, size).
         #[arg(long, conflicts_with = "export")]
         entries: bool,

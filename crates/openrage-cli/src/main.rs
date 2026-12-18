@@ -286,6 +286,7 @@ fn run() -> Result<()> {
         Command::Verify { path, models: true, openformats: true, .. } => cmd_verify_openformats(&game_dir, &path, keys),
         Command::Verify { path, models: true, rebuild: true, .. } => cmd_verify_model_writer(&game_dir, &path, keys),
         Command::Verify { path, models: true, .. } => cmd_verify_models(&game_dir, &path, keys),
+        Command::Verify { path, audio: true, .. } if gta4 => cmd_verify_gta4_sounds(&game_dir, &path),
         Command::Verify { path, audio: true, .. } => cmd_verify_audio(&game_dir, &path, keys),
         Command::Verify { path, media: true, .. } => cmd_verify_media(&game_dir, &path, keys),
         Command::Verify { path, scripts: true, .. } if gta4 => cmd_verify_gta4_scripts(&game_dir, &path),
@@ -395,7 +396,11 @@ fn run() -> Result<()> {
             cmd_import_text(&game_dir, &path, &file, out.as_deref(), keys)
         }
         Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
-        Command::Audio { path, export, entries, find, entry } => {
+        Command::Audio { path, replace, save, .. } if !replace.is_empty() => {
+            cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref())
+        }
+        Command::Audio { path, export, .. } if gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
+        Command::Audio { path, export, entries, find, entry, .. } => {
             if openrage_app::audiodata::is_audio_data(&path) {
                 let show = AudioDataShow::new(entries, find, entry);
                 cmd_audio_data(&game_dir, &path, &show, keys)

@@ -41,7 +41,7 @@ undone.
 | `.wad` animations | 1,772 | ✅ | ✅ as text | ✅ text | – | look: window, `clips`; text: `text`, `text --import` | all 1,772 dictionaries (22,866 animations, 1,085,235 tracks, 1.8 billion values) written anew read back the same |
 | `.wpfl` effect lists | 5 | ✅ | ❌ | ❌ | ❌ | `particles`, cutscenes | |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
-| sounds (`audio/*.rpf`) | 3,286 | ◐ heard in cutscenes only | ❌ | ❌ | ❌ | `cutscene` | |
+| sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
 | `.wnv` navigation meshes | 10,839 | ❌ | ❌ | ❌ | ❌ | – | |
 | `.nod` path nodes | 192 | ❌ | ❌ | ❌ | ❌ | – | |
 | `.wbs`, `.rrr`, `.rbs`, `.whm` | 5,956 | ❌ | ❌ | ❌ | ❌ | – | |
@@ -135,10 +135,24 @@ with a short description of its lines.
   removed and added; a new one needs the tracks of one that is there. Changed
   tracks are stored without loss, so the file grows.
 
+## Replacing sounds
+
+```
+openrage audio pc/audio/sfx/resident.rpf/resident/weapons --export sounds
+openrage audio pc/audio/sfx/resident.rpf/resident/weapons --replace 1a2b3c4d.wav
+```
+
+- A WAV file is named after the sound it replaces, by name or hash; the sounds
+  of a bank are mono. A stream (music, speech) gets one WAV with one channel or
+  as many as it has.
+- Refused: streams that are not ADPCM, and those whose channels differ.
+- New audio is IMA ADPCM like the game's, up to 48 kHz.
+- The game loads banks into memory of a fixed size (`waveslots.xml`); a note
+  is printed when a bank grows.
+
 ## What is missing, in order of value
 
-1. Sounds: a player, then replacing them.
-2. Effect lists (`.wpfl`).
-3. Navigation meshes and path nodes, not read yet.
-4. Scripts (`.sco`): only worth it with an assembler whose output matches the
+1. Effect lists (`.wpfl`).
+2. Navigation meshes and path nodes, not read yet.
+3. Scripts (`.sco`): only worth it with an assembler whose output matches the
    game's files byte for byte.
