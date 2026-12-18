@@ -257,6 +257,35 @@ fn click_label(win: &ViewerWindow, labels: &[&str]) {
 }
 
 #[test]
+fn a_dropdown_of_the_viewer_opens_on_a_click_and_is_chosen_with_the_keyboard() {
+    let (h, _) = wired_model();
+    h.win.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
+    h.win.show().unwrap();
+    let names: Vec<slint::SharedString> = ["one", "two", "three"].map(Into::into).into();
+    h.win.set_liveries(ModelRc::new(VecModel::from(names)));
+    h.win.set_livery_index(0);
+    h.win.set_model_mode(true);
+    h.win.set_show_info(true);
+    h.win.set_panel_tab(2);
+    let chosen = Rc::new(Cell::new(-1));
+    let c = chosen.clone();
+    h.win.on_livery_selected(move |i| c.set(i));
+    let key = |k: slint::platform::Key| {
+        h.win.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.into() });
+        h.win.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k.into() });
+    };
+    click_label(&h.win, &["Livery", "Lackierung"]);
+    key(slint::platform::Key::DownArrow);
+    key(slint::platform::Key::DownArrow);
+    key(slint::platform::Key::Return);
+    assert_eq!((h.win.get_livery_index(), chosen.get()), (2, 2), "chosen in the open list");
+    // Closed again, the field still has the keyboard.
+    key(slint::platform::Key::UpArrow);
+    assert_eq!((h.win.get_livery_index(), chosen.get()), (1, 1), "chosen in the closed field");
+    h.win.hide().unwrap();
+}
+
+#[test]
 fn one_click_chooses_what_to_export() {
     let (h, _) = wired_model();
     h.win.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
