@@ -438,14 +438,14 @@ impl IndexState {
 }
 
 fn index_state(game_dir: &Path) -> IndexState {
-    match crate::index_path(game_dir).filter(|p| p.exists()) {
-        Some(path) => index_state_of(&path),
-        None => IndexState::Missing,
+    let index = crate::index_path(game_dir).filter(|p| p.exists());
+    match index.map(|p| rage_index::Index::open(&p)) {
+        Some(Ok(index)) => index_state_of(&index),
+        _ => IndexState::Missing,
     }
 }
 
-fn index_state_of(path: &Path) -> IndexState {
-    let Ok(index) = rage_index::Index::open(path) else { return IndexState::Missing };
+fn index_state_of(index: &rage_index::Index) -> IndexState {
     // When the archives last changed, not each time the index merely checked
     // them: building reads every map file.
     match index.is_complete() {
@@ -459,7 +459,7 @@ static NAMES_FROM: std::sync::Mutex<Option<(PathBuf, IndexState)>> = std::sync::
 
 fn register_names(game_dir: &Path) {
     // Archetype names are hashes in the files; the index knows the names.
-    if let Some(index) = crate::index_path(game_dir).filter(|p| p.exists()) {
+    if let Some(Ok(index)) = crate::index_path(game_dir).filter(|p| p.exists()).map(|p| rage_index::Index::open(&p)) {
         register_names_from(&index);
     }
 }
@@ -467,13 +467,13 @@ fn register_names(game_dir: &Path) {
 /// Makes the names `index` knows known, unless they are already: from this
 /// index as it is now. Names made known otherwise do not count, and an index
 /// still being built gains names, so they are read from it each time.
-fn register_names_from(index: &Path) {
-    let now = (index.to_owned(), index_state_of(index));
+fn register_names_from(index: &rage_index::Index) {
+    let now = (index.path().to_owned(), index_state_of(index));
     let mut from = NAMES_FROM.lock().unwrap_or_else(|e| e.into_inner());
     if now.1 != IndexState::Building && from.as_ref() == Some(&now) {
         return;
     }
-    if let Ok(names) = rage_index::Index::open(index).and_then(|i| i.known_names()) {
+    if let Ok(names) = index.known_names() {
         rage_formats::names::register(names);
         *from = Some(now);
     }

@@ -433,31 +433,26 @@ fn lists_of_instances_place_their_model_once_for_each() {
     assert_eq!(trees[1].placed.transform[12..15], [12.0, 22.0, 32.0]);
 }
 
-/// A game folder with these loose files and an index of it, in a folder of its own.
-fn indexed_game(name: &str, files: &[&str]) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("openrage-world-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let game = dir.join("game");
-    std::fs::create_dir_all(&game).unwrap();
-    for f in files {
-        std::fs::write(game.join(f), b"x").unwrap();
-    }
-    (dir.join("index.sqlite"), game)
+/// An index of its own in memory: each test's, whatever the others do.
+fn index_in_memory() -> rage_index::Index {
+    rage_index::Index::open(Path::new(":memory:")).unwrap()
 }
 
-fn update(index: &Path, game: &Path) {
+/// Indexes a folder of this crate's source as the game's: its files are loose
+/// files, named by their stems.
+fn update(index: &mut rage_index::Index, folder: &str) {
+    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(folder);
     let cancel = std::sync::atomic::AtomicBool::new(false);
-    rage_index::Index::open(index).unwrap().update(game, None, &cancel, &mut |_| {}).unwrap();
+    index.update(&game, None, &cancel, &mut |_| {}).unwrap();
 }
 
 #[test]
 fn a_world_read_while_the_index_is_first_built_is_not_cached() {
-    let (index, game) = indexed_game("state", &["zz_state.ydr"]);
+    let mut index = index_in_memory();
     // Opened, but its first update has not run to its end.
-    drop(rage_index::Index::open(&index).unwrap());
     assert_eq!(index_state_of(&index), IndexState::Building);
     assert_eq!(IndexState::Building.cache_stamp(), None);
-    update(&index, &game);
+    update(&mut index, "world");
     let IndexState::Built(changed) = index_state_of(&index) else { panic!("the index is built") };
     assert!(changed.is_some());
     assert_eq!(IndexState::Built(changed).cache_stamp(), Some(changed));
@@ -467,30 +462,17 @@ fn a_world_read_while_the_index_is_first_built_is_not_cached() {
     assert_eq!(IndexState::Building.stamp_until(IndexState::Built(changed)), None);
     assert_eq!(IndexState::Built(Some(1)).stamp_until(IndexState::Built(Some(2))), None);
     assert_eq!(IndexState::Built(changed).stamp_until(IndexState::Built(changed)), Some(changed));
-    let _ = std::fs::remove_dir_all(index.parent().unwrap());
 }
 
 #[test]
-fn the_names_of_the_index_are_made_known_even_when_others_are_known_already() {
-    let (index, game) = indexed_game("names", &["zz_openrage_ground_01.ydr"]);
+fn the_names_of_the_index_are_read_again_as_it_grows_even_when_others_are_known() {
+    // The only test that makes names known from an index: they would share its key.
+    let mut index = index_in_memory();
     rage_formats::names::register(["zz_openrage_known_elsewhere"]);
-    update(&index, &game);
-    register_names_from(&index);
-    let hash = rage_core::hash::joaat("zz_openrage_ground_01");
-    assert_eq!(rage_formats::names::value(hash), "zz_openrage_ground_01");
-    let _ = std::fs::remove_dir_all(index.parent().unwrap());
-}
-
-#[test]
-fn an_index_being_built_is_read_for_names_again_as_it_grows() {
-    let (index, game) = indexed_game("growing", &[]);
-    drop(rage_index::Index::open(&index).unwrap());
     register_names_from(&index);
     // It grows (here: a whole update), and its names are read again.
-    std::fs::write(game.join("zz_openrage_ground_02.ydr"), b"x").unwrap();
-    update(&index, &game);
+    update(&mut index, "gta6");
     register_names_from(&index);
-    let hash = rage_core::hash::joaat("zz_openrage_ground_02");
-    assert_eq!(rage_formats::names::value(hash), "zz_openrage_ground_02");
-    let _ = std::fs::remove_dir_all(index.parent().unwrap());
+    let hash = rage_core::hash::joaat("skins");
+    assert_eq!(rage_formats::names::value(hash), "skins");
 }
