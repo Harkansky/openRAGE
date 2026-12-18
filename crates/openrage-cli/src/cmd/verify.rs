@@ -126,6 +126,54 @@ fn list_failures(errors: &[String], what: &str) -> Result<()> {
     if errors.is_empty() { Ok(()) } else { bail!("{} {what} failed", errors.len()) }
 }
 
+/// Runs the check `route` names (see [`verify_route::route`]).
+pub(crate) fn run_verify(
+    route: verify_route::Route,
+    game_dir: &Path,
+    path: &str,
+    rebuild: bool,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    use verify_route::Route::*;
+    match route {
+        Gta6Rejected => bail!(
+            "GTA VI verification checks archive data, or clip dictionaries with --animations; use `verify <path>` without other format or rebuild flags"
+        ),
+        Gta6Animations | Animations => cmd_verify_animations(game_dir, path, keys),
+        Gta6Archives | Archives => cmd_verify(game_dir, path, keys),
+        Gta4ModelsRebuild => cmd_verify_gta4_models_rebuild(game_dir, path),
+        Gta4Models => cmd_verify_gta4_models(game_dir, path),
+        OpenFormats => cmd_verify_openformats(game_dir, path, keys),
+        ModelWriter => cmd_verify_model_writer(game_dir, path, keys),
+        Models => cmd_verify_models(game_dir, path, keys),
+        Gta4Sounds => cmd_verify_gta4_sounds(game_dir, path),
+        Audio => cmd_verify_audio(game_dir, path, keys),
+        Media => cmd_verify_media(game_dir, path, keys),
+        Gta4Scripts => cmd_verify_gta4_scripts(game_dir, path),
+        Scripts => cmd_verify_scripts(game_dir, path, keys),
+        Paths => cmd_verify_paths(game_dir, path, keys),
+        Gta4CollisionsRebuild => cmd_verify_gta4_collisions_rebuild(game_dir, path),
+        Gta4Collisions => cmd_verify_gta4_collisions(game_dir, path),
+        CollisionWriter => cmd_verify_collision_writer(game_dir, path, keys),
+        Collisions => cmd_verify_collisions(game_dir, path, keys),
+        Particles => cmd_verify_particles(game_dir, path, keys),
+        Gta4Text => cmd_verify_gta4_text(game_dir, path),
+        Text => cmd_verify_text(game_dir, path, keys),
+        MetaRebuild => cmd_verify_meta_rebuild(game_dir, path, keys),
+        Meta => cmd_verify_meta(game_dir, path, keys),
+        Gta4Cutscenes => cmd_verify_gta4_cutscenes(game_dir, path),
+        CutscenesNotGta4 => bail!("--cutscenes checks GTA IV cutscenes; this is not GTA IV"),
+        Gta4AnimationsRebuild => cmd_verify_gta4_animations_rebuild(game_dir, path),
+        Gta4Animations => cmd_verify_gta4_animations(game_dir, path),
+        Rdr2Rebuild => cmd_verify_rdr2_rebuild(game_dir, path),
+        Gta4Tables => cmd_verify_gta4_tables(game_dir, path),
+        RebuildNeedsTexturesOrModels => bail!("--rebuild needs --textures or --models (or a GTA IV or RDR2 game)"),
+        Gta4Archives => cmd_verify_gta4(game_dir, path),
+        Gta4Textures => cmd_verify_gta4_textures(game_dir, path, rebuild),
+        Textures => cmd_verify_textures(game_dir, path, rebuild, keys),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
