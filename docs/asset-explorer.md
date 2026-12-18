@@ -132,9 +132,16 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   Modelle gibt es Bauteile, 368 von 376 haben einen Platz. Ohne passenden Knochen bleiben weg: das Zielfernrohr
   `w_at_optic_scope_03` dreier Gewehre, drei Visierteile, die Rakete des Hauners und der Lappen des Molotows.
   Patronen und der Zubringer im Magazin werden nicht gezeigt.
-- **Farbe der Waffen:** Die Bauteile nennen kein Farbbild; das Spiel mischt ihre Farbe aus Materialien, die nicht
-  gelesen werden. Sie erscheinen in der einen Farbe der groben Fernversion, die am Grundteil hängt und sonst
-  ausgeblendet ist. Einen Anzeigenamen verknüpfen die Dateien nicht.
+- **Farbe der Waffen** (`gta6/surfaces.rs`): Die Bauteile haben kein Farbbild. Jede Ecke sagt, zu welchem von acht
+  Materialplätzen sie gehört: das Grün ihrer Schattierung ist 2, 6 … 30, Platz = Grün / 4. Dasselbe sagt je Pixel das
+  Rot eines Bildes des Shaders (Parameter `8ADB8480`); 724 von 805 Modellen nennen aber eines, das in keinem
+  Texturpool steht, dann zählen die Ecken. Welcher Materialsatz die Plätze füllt, steht am Element in
+  `weapon_metadata.rpf` (`72F5E33E`); genommen wird das Element, das die Waffe ab Werk hat. Sätze und Materialien
+  stehen in `data/weapon_surface_presets.#mt`: ein Satz nennt je Platz ein Material und kann dessen Farbe ersetzen.
+  Gezeigt wird die Oberflächenfarbe (`F574261B`, Ebene 0), gespeichert ABGR (nur so ist die Leuchtpistole orange).
+  Abnutzung, Glanz und die übrigen Ebenen fehlen; was sie bedeuten, sagen die Dateien nicht. Bauteile ohne
+  Materialsatz erscheinen in der einen Farbe der groben Fernversion, die am Grundteil hängt und sonst ausgeblendet
+  ist. Einen Anzeigenamen verknüpfen die Dateien nicht.
 - **Handling:** Viele Einträge bauen auf einem anderen auf (Zeile `parent`). Gezeigt werden nur die
   Werte, die der Eintrag selbst hat.
 - **Aus für GTA VI:** Bilderpaket (Bilder entstehen lokal), Lack, Liveries, Kleidung, Fahrzeug-Mods und das

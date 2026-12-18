@@ -977,7 +977,11 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     let places: Vec<(Mat4, usize)> = gun.parts.iter().map(|part| (part.transform, part.bone)).collect();
     drawables.extend(gun.parts.into_iter().map(|part| (part.name, part.drawable)));
     let mut plain = crate::gta6_models::wear_skin(game_dir, name, &mut drawables);
-    plain.extend(gun.colour);
+    plain.extend(gun.colours);
+    // A weapon, its parts aside, in the colours of its materials.
+    if lower.contains("weapons.rpf/") {
+        plain.extend(crate::gta6::surfaces::wear_model(game_dir, vpath, &mut drawables[..own]));
+    }
     let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
     // A dictionary's drawables have skeletons of their own.
     let worn_on = crate::gta6_models::bind(game_dir, name, &mut drawables);

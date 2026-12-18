@@ -7,6 +7,7 @@ pub mod models;
 pub mod names;
 pub mod rpf9;
 pub mod skins;
+pub(crate) mod surfaces;
 pub mod textures;
 pub mod water;
 pub mod world;

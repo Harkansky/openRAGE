@@ -7,9 +7,9 @@ const XML: &str = r#"<R><L>
  <Item type="hash_454C2E3B"><Name value="gun" /><Elements><Item value="e_base" /></Elements><hash_20FA4150 value="asm" /></Item>
  <Item type="hash_454C2E3B"><Name value="old gun" /><Elements><Item value="e_base" /></Elements><hash_20FA4150 value="bare" /></Item>
  <Item type="hash_454C2E3B"><Name value="fist" /><Elements /><hash_20FA4150 value="0x00000000" /></Item>
- <Item type="hash_85492DC3"><Name value="e_base" /><hash_873EF899 value="base" /></Item>
+ <Item type="hash_85492DC3"><Name value="e_base" /><hash_873EF899 value="base" /><hash_72F5E33E value="black" /></Item>
  <Item type="hash_85492DC3"><Name value="e_short" /><hash_873EF899 value="short" /></Item>
- <Item type="hash_85492DC3"><Name value="e_long" /><hash_873EF899 value="long" /></Item>
+ <Item type="hash_85492DC3"><Name value="e_long" /><hash_873EF899 value="long" /><hash_72F5E33E value="steel" /></Item>
  <Item type="hash_85492DC3"><Name value="e_grip" /><hash_873EF899 value="grip" /></Item>
  <Item type="hash_85492DC3"><Name value="e_ammo" /><hash_873EF899 value="ammo" /></Item>
  <Item type="hash_5AD6772F"><Name value="asm" /><hash_D566F590>
@@ -36,19 +36,23 @@ fn a_gun_has_the_parts_of_its_first_build() {
     let mut found = Found::default();
     found.add(parse(XML));
     let parts = |found: &Found, i: usize| found.parts(&found.weapons[i]);
-    assert_eq!(parts(&found, 0), Some((joaat("base"), vec![joaat("long"), joaat("grip")])));
-    assert_eq!(parts(&found, 1), Some((joaat("base"), vec![])));
+    let base = (joaat("base"), Some(joaat("black")));
+    assert_eq!(parts(&found, 0), Some((base, vec![(joaat("long"), Some(joaat("steel"))), (joaat("grip"), None)])));
+    assert_eq!(parts(&found, 1), Some((base, vec![])));
     assert_eq!(parts(&found, 2), None, "a fist has no assembly");
 
     let path = |name: &str| (joaat(name), format!("data.rpf/W_{name}.#dr"));
     let guns = Guns::of(&found, &Models(HashMap::from([path("base"), path("long")])));
-    assert_eq!(guns.parts("data.rpf/w_base.#dr"), ["data.rpf/W_long.#dr"], "a part without a file is left out");
+    let long = ("data.rpf/W_long.#dr".to_owned(), Some(joaat("steel")));
+    assert_eq!(guns.parts("data.rpf/w_base.#dr"), [long], "a part without a file is left out");
+    assert_eq!(guns.materials("/games/vi/data.rpf/W_Base.#dr"), Some(joaat("black")));
+    assert_eq!(guns.materials("data.rpf/w_long.#dr"), Some(joaat("steel")), "not a gun's base: its element's");
     assert_eq!(guns.parts("/games/vi/data.rpf/W_Base.#dr").len(), 1);
     assert!(guns.parts("data.rpf/w_long.#dr").is_empty());
 
     // Without a build nothing is fitted.
     found.builds.clear();
-    assert_eq!(parts(&found, 0), Some((joaat("base"), vec![joaat("short"), joaat("grip")])));
+    assert_eq!(parts(&found, 0), Some((base, vec![(joaat("short"), None), (joaat("grip"), None)])));
 }
 
 #[test]
@@ -96,7 +100,7 @@ fn gta6_game_gives_parts_with_a_place() {
     let game = PathBuf::from(std::env::var_os("OPENRAGE_GAME_DIR").expect("OPENRAGE_GAME_DIR"));
     crate::rpf9::register(Arc::new(|_| {}));
     let guns = guns(&game);
-    let mut paths: Vec<(&String, &Vec<String>)> = guns.0.iter().filter(|(_, parts)| !parts.is_empty()).collect();
+    let mut paths: Vec<_> = guns.by_base.iter().filter(|(_, parts)| !parts.is_empty()).collect();
     paths.sort();
     let (mut all, mut without) = (0, 0);
     for (path, parts) in &paths {
@@ -106,11 +110,19 @@ fn gta6_game_gives_parts_with_a_place() {
         let base = crate::gta6_models::load(&rpf, i).unwrap();
         let gun = crate::gta6_models::gun_parts(&game, path, &base);
         let placed: HashSet<&str> = gun.parts.iter().map(|part| part.name.split('.').next().unwrap_or("")).collect();
-        let name = |part: &String| part.rsplit('/').next().unwrap_or(part).split('.').next().unwrap_or("").to_owned();
+        let name = |(part, _): &(String, Option<u32>)| {
+            part.rsplit('/').next().unwrap_or(part).split('.').next().unwrap_or("").to_owned()
+        };
         let lost: Vec<String> = parts.iter().map(name).filter(|part| !placed.contains(part.as_str())).collect();
-        println!("{path}: {} of {} parts, instead {}, lost {lost:?}", placed.len(), parts.len(), gun.instead);
+        println!(
+            "{path}: {} of {} parts, instead {}, lost {lost:?}, {} pictures of colours",
+            placed.len(),
+            parts.len(),
+            gun.instead,
+            gun.colours.len()
+        );
         (all, without) = (all + parts.len(), without + lost.len());
     }
-    println!("{} guns of {}, {without} of {all} parts without a place", paths.len(), guns.0.len());
+    println!("{} guns of {}, {without} of {all} parts without a place", paths.len(), guns.by_base.len());
     assert!(paths.len() > 30 && without * 20 < all);
 }

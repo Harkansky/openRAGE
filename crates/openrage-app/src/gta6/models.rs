@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use rage_formats::drawable::param::DIFFUSE_TEX;
-use rage_formats::drawable::{Bone, Drawable, Skeleton};
+use rage_formats::drawable::{Bone, Drawable, Shader, Skeleton};
 use rage_formats::drawable6::{self, ModelError};
 use rage_formats::math;
 use rage_formats::texture::Texture;
@@ -460,8 +460,8 @@ pub(crate) struct GunParts {
     pub parts: Vec<super::guns::Placed>,
     /// Whether the parts take the place of the model they are fixed to.
     pub instead: bool,
-    /// The plain colour they are shown in.
-    pub colour: Option<Texture>,
+    /// The pictures of their colours.
+    pub colours: Vec<Texture>,
 }
 
 /// The parts of a gun; `vpath` is the model they are fixed to, `drawables`
@@ -475,9 +475,18 @@ pub(crate) fn gun_parts(game: &Path, vpath: &str, drawables: &[(String, Drawable
         return GunParts::default();
     }
     let mut parts = Vec::new();
-    for path in super::guns::guns(game).parts(vpath) {
+    let mut colours = Vec::new();
+    // Those without materials of their own get the colour of the far copy.
+    let mut plain = Vec::new();
+    for (path, set) in super::guns::guns(game).parts(vpath) {
         let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, path, None) else { continue };
-        parts.extend(load(&rpf, i).unwrap_or_default());
+        let mut read = load(&rpf, i).unwrap_or_default();
+        let made = set.map(|set| super::surfaces::wear(game, set, &mut read)).unwrap_or_default();
+        if made.is_empty() {
+            plain.extend(parts.len()..parts.len() + read.len());
+        }
+        colours.extend(made);
+        parts.extend(read);
     }
     if parts.is_empty() {
         return GunParts::default();
@@ -485,15 +494,15 @@ pub(crate) fn gun_parts(game: &Path, vpath: &str, drawables: &[(String, Drawable
     let far = far_colour(drawables);
     let catalog = crate::gta6_textures::catalog(game);
     let texture = far.as_ref().and_then(|name| catalog.texture(u64::from_str_radix(name, 16).ok()?));
-    let colour = texture.as_ref().and_then(super::kits::average);
-    if let Some(colour) = &colour {
+    if let Some(colour) = texture.as_ref().and_then(super::kits::average).filter(|_| !plain.is_empty()) {
         let stored = in_pools(game);
-        for (_, part) in &mut parts {
-            paint(part, &colour.name, &stored);
+        for i in plain {
+            paint(&mut parts[i].1, &colour.name, &stored);
         }
+        colours.push(colour);
     }
     let parts = super::guns::place(base, parts);
-    GunParts { instead: !parts.is_empty() && far.is_some(), parts, colour }
+    GunParts { instead: !parts.is_empty() && far.is_some(), parts, colours }
 }
 
 /// The colour picture of the rough copy of a gun: of the mesh with the most
@@ -596,12 +605,17 @@ fn paint(drawable: &mut Drawable, name: &str, stored: &dyn Fn(&str) -> bool) -> 
         if shader.textures.iter().any(|texture| stored(texture)) {
             continue;
         }
-        shader.samplers.retain(|(parameter, _)| *parameter != DIFFUSE_TEX);
-        shader.samplers.insert(0, (DIFFUSE_TEX, name.to_owned()));
-        shader.textures = vec![name.to_owned()];
+        put_colours(shader, name);
         painted = true;
     }
     painted
+}
+
+/// Makes the texture `name` a shader's colours.
+pub(super) fn put_colours(shader: &mut Shader, name: &str) {
+    shader.samplers.retain(|(parameter, _)| *parameter != DIFFUSE_TEX);
+    shader.samplers.insert(0, (DIFFUSE_TEX, name.to_owned()));
+    shader.textures = vec![name.to_owned()];
 }
 
 /// Whether the pools of `game` have the texture with this name.

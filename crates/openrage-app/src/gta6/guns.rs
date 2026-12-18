@@ -8,6 +8,9 @@
 //!
 //! Where a part goes is in the models: the first bone of a part is called
 //! `AAP_Barrel` and sits on the bone `WAP_Barrel` of another part.
+//!
+//! An element also names the set of materials its model is painted with
+//! (see [`super::surfaces`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -45,6 +48,8 @@ const ANY: u32 = 0xFED5_F24B;
 const ALL: u32 = 0xE6B9_CF20;
 const CONDITIONS: &str = "hash_D566F590";
 const NOT: u32 = 0x53EB_52D6;
+/// An element's set of materials.
+const MATERIALS: &str = "hash_72F5E33E";
 
 #[derive(Debug, Clone, PartialEq)]
 enum Condition {
@@ -87,6 +92,9 @@ impl Condition {
 /// A slot's options: the element and when it is the one.
 type Slot = Vec<(u32, Condition)>;
 
+/// A model (the hash of its name) and its set of materials.
+type Part = (u32, Option<u32>);
+
 struct Weapon {
     name: u32,
     elements: Vec<u32>,
@@ -99,6 +107,8 @@ struct Found {
     weapons: Vec<Weapon>,
     /// The model of each element.
     elements: HashMap<u32, u32>,
+    /// The set of materials of each element.
+    materials: HashMap<u32, u32>,
     assemblies: HashMap<u32, Vec<Slot>>,
     /// An item's name, its weapon and its own assembly.
     items: Vec<(u32, u32, Option<u32>)>,
@@ -117,6 +127,8 @@ fn parse(xml: &str) -> Found {
     found.weapons = items_of(&doc, WEAPON).filter_map(weapon).collect();
     let element = |item| Some((child_hash(item, "Name")?, child_hash(item, ELEMENT_MODEL)?));
     found.elements = items_of(&doc, ELEMENT).filter_map(element).collect();
+    let materials = |item| Some((child_hash(item, "Name")?, child_hash(item, MATERIALS)?));
+    found.materials = items_of(&doc, ELEMENT).filter_map(materials).collect();
     let assembly = |item| {
         let slots = list(item, SLOTS).into_iter().filter(|slot| child_hash(*slot, SLOT_KIND) != Some(INSIDE));
         Some((child_hash(item, "Name")?, slots.map(slot).collect()))
@@ -139,14 +151,15 @@ impl Found {
     fn add(&mut self, other: Found) {
         self.weapons.extend(other.weapons);
         self.elements.extend(other.elements);
+        self.materials.extend(other.materials);
         self.assemblies.extend(other.assemblies);
         self.items.extend(other.items);
         self.builds.extend(other.builds);
     }
 
-    /// The models of a weapon as it comes: the piece the others are fixed to,
-    /// then the others.
-    fn parts(&self, weapon: &Weapon) -> Option<(u32, Vec<u32>)> {
+    /// The models of a weapon as it comes, each with its set of materials:
+    /// the piece the others are fixed to, then the others.
+    fn parts(&self, weapon: &Weapon) -> Option<(Part, Vec<Part>)> {
         let items = || self.items.iter().filter(|(_, of, _)| *of == weapon.name);
         let build = |(name, _, own): &(u32, u32, Option<u32>)| {
             let (_, fitted) = self.builds.iter().find(|(item, fitted)| item == name && !fitted.is_empty())?;
@@ -154,12 +167,12 @@ impl Found {
         };
         let (own, fitted) = items().find_map(build).unwrap_or_default();
         let slots = self.assemblies.get(&own.or(weapon.assembly)?)?;
-        let model = |element: &u32| self.elements.get(element).copied();
+        let model = |element: &u32| Some((*self.elements.get(element)?, self.materials.get(element).copied()));
         let base = weapon.elements.first().and_then(model).or_else(|| model(&slots.first()?.first()?.0))?;
-        let mut parts = Vec::new();
+        let mut parts: Vec<Part> = Vec::new();
         for slot in slots {
             let part = slot.iter().find(|(_, when)| when.met(&fitted)).and_then(|(element, _)| model(element));
-            if let Some(part) = part.filter(|part| *part != base && !parts.contains(part)) {
+            if let Some(part) = part.filter(|part| part.0 != base.0 && parts.iter().all(|known| known.0 != part.0)) {
                 parts.push(part);
             }
         }
@@ -167,9 +180,15 @@ impl Found {
     }
 }
 
-/// The parts of each gun, by the path of the model the others are fixed to.
+/// The parts of each gun with their sets of materials, by the path of the
+/// model the others are fixed to; the set of materials of that model; and
+/// a set an element gives any model, by its path.
 #[derive(Default)]
-pub(crate) struct Guns(HashMap<String, Vec<String>>);
+pub(crate) struct Guns {
+    by_base: HashMap<String, Vec<(String, Option<u32>)>>,
+    bases: HashMap<String, u32>,
+    models: HashMap<String, u32>,
+}
 
 impl Guns {
     fn read(game: &Path) -> Guns {
@@ -185,23 +204,47 @@ impl Guns {
     fn of(found: &Found, models: &Models) -> Guns {
         let mut guns = Guns::default();
         for (base, parts) in found.weapons.iter().filter_map(|weapon| found.parts(weapon)) {
-            let Some(base) = models.0.get(&base) else { continue };
-            let parts: Vec<String> = parts.iter().filter_map(|part| models.0.get(part).cloned()).collect();
-            let known = guns.0.entry(base.to_ascii_lowercase()).or_default();
-            if parts.len() > known.len() {
+            let Some(path) = models.0.get(&base.0).map(|path| path.to_ascii_lowercase()) else { continue };
+            let parts: Vec<_> =
+                parts.iter().filter_map(|(part, set)| Some((models.0.get(part)?.clone(), *set))).collect();
+            let known = guns.by_base.entry(path.clone()).or_default();
+            if parts.len() > known.len() || known.is_empty() && !guns.bases.contains_key(&path) {
                 *known = parts;
+                guns.bases.remove(&path);
+                guns.bases.extend(base.1.map(|set| (path, set)));
+            }
+        }
+        // A model that is in no gun as it comes, or a part of one: the set of
+        // its element; of several, the one whose name has the lowest hash.
+        let mut elements: Vec<(&u32, &u32)> = found.elements.iter().collect();
+        elements.sort_unstable();
+        for (element, model) in elements {
+            if let (Some(set), Some(path)) = (found.materials.get(element), models.0.get(model)) {
+                guns.models.entry(path.to_ascii_lowercase()).or_insert(*set);
             }
         }
         guns
     }
 
     /// The paths of the parts that belong on the model at `vpath` (which may
-    /// start at the game folder or be a full one); none if it is no gun.
-    pub fn parts(&self, vpath: &str) -> &[String] {
-        let lower = vpath.to_ascii_lowercase();
-        let starts = std::iter::once(0).chain(lower.match_indices('/').map(|(i, _)| i + 1));
-        starts.filter_map(|at| self.0.get(&lower[at..])).map(Vec::as_slice).next().unwrap_or_default()
+    /// start at the game folder or be a full one), each with its set of
+    /// materials; none if it is no gun.
+    pub fn parts(&self, vpath: &str) -> &[(String, Option<u32>)] {
+        found_by_path(&self.by_base, vpath).map(Vec::as_slice).unwrap_or_default()
     }
+
+    /// The set of materials of the model at `vpath`: the one of the gun it is
+    /// the base of, else the first one an element gives it.
+    pub fn materials(&self, vpath: &str) -> Option<u32> {
+        found_by_path(&self.bases, vpath).or_else(|| found_by_path(&self.models, vpath)).copied()
+    }
+}
+
+/// What `by_path` has for `vpath`, which may start at the game folder or be a full path.
+fn found_by_path<'a, T>(by_path: &'a HashMap<String, T>, vpath: &str) -> Option<&'a T> {
+    let lower = vpath.to_ascii_lowercase();
+    let starts = std::iter::once(0).chain(lower.match_indices('/').map(|(i, _)| i + 1));
+    starts.filter_map(|at| by_path.get(&lower[at..])).next()
 }
 
 /// The guns of a game; read on first use and kept.
