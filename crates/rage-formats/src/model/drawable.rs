@@ -1217,6 +1217,15 @@ fn legacy_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, 
 /// in which buffer it is (6 bits), at which byte (12) and how long (12); the
 /// shader has a list of its buffers at 0x08.
 fn sga_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, ResourceError> {
+    let Some(slot) = sga_number_slot(res, s, name)? else {
+        return Ok(None);
+    };
+    let buffer = res.u64(res.u64(s + 0x08)? + u64::from(slot >> 2 & 0x3F) * 8)?;
+    floats(res, buffer + u64::from(slot >> 8 & 0xFFF)).map(Some)
+}
+
+/// The slot of the Enhanced shader at `s` that holds `name` as at least three numbers.
+fn sga_number_slot(res: &Resource, s: u64, name: u32) -> Result<Option<u32>, ResourceError> {
     let infos = res.u64(s + 0x20)?;
     if infos == 0 {
         return Ok(None);
@@ -1224,8 +1233,7 @@ fn sga_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, Res
     for k in 0..u64::from(res.u8(infos + 4)?).min(MAX_SHADER_PARAMETERS) {
         let slot = res.u32(infos + 12 + k * 8)?;
         if slot & 3 == 3 && slot >> 20 >= 12 && res.u32(infos + 8 + k * 8)? == name {
-            let buffer = res.u64(res.u64(s + 0x08)? + u64::from(slot >> 2 & 0x3F) * 8)?;
-            return floats(res, buffer + u64::from(slot >> 8 & 0xFFF)).map(Some);
+            return Ok(Some(slot));
         }
     }
     Ok(None)
