@@ -54,7 +54,27 @@ Any file can also be replaced as a whole with one made by another program
 
 ## Measured
 
-<!-- MEASURED -->
+Every file of the kind in both games, written anew and read again:
+
+| | Legacy | Enhanced |
+|---|---|---|
+| Models (`.ydr`, `.yft`, `.ydd`) as openFormats and back onto themselves | 171,057 of 171,122 (65 refused with a message) | 168,714 of 168,779 (65 refused with a message) |
+| Maps, types and other RSC meta as XML and back | 27,651 of 27,651 (26,523 with the same blocks, the others with the same content) | 25,146 of 25,146 (24,246 with the same blocks) |
+| PSO as XML and back | 5,513 of 5,513 (4,618 byte for byte, the others with the same XML) | 4,943 of 4,943 (3,973 byte for byte) |
+| Collisions with triangles the writer takes | 28,696 of 28,699 | 26,606 of 26,607 |
+
+The refused models have a vertex on a bone their skeleton lacks (bone 255 in
+most) or no meshes at all. In Legacy 85 files could not be read to begin with
+(broken compressed data, resource version 160); in Enhanced one volume texture
+(`cloudnoisevolume` in `graphics.ytd`) does not come back from `.otd`.
+
+Another 4,109 and 3,695 collisions have no triangles or too many for the
+writer. The one that differs in both games (`ch1_roadsb_0.ybn`) loses 228 of
+3,840 tiny triangles to rounding, see below; two in Legacy
+(`des_ranchsafe001_start.ydr`, `_end.ydr`) cannot be read in full and are
+refused. The Legacy folder also held `forest_n`, a pack that does not look like
+one of the game's own: the models leave it and the car mod `rmodlp770` out, the other rows include it
+except for 22 collisions whose own hierarchy is broken.
 
 Run it yourself (a path after the options checks one archive):
 
@@ -75,7 +95,9 @@ text formats can name other parameter values, but these are not taken over yet
 be added. Meshes whose bones the skeleton does not have are refused.
 
 **Collisions.** One mesh with at most 32,767 triangles. It replaces the whole
-collision, boxes, spheres and capsules included.
+collision, boxes, spheres and capsules included. The corners are rounded to a
+grid over the size of the whole collision, so triangles smaller than its step
+vanish without a message.
 
 **Metadata.** Only structures the original file describes can be used: a
 `.ytyp` without interiors cannot get one. Use a file that has what you need as
