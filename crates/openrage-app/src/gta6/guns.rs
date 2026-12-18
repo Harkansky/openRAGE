@@ -117,29 +117,45 @@ struct Found {
 }
 
 fn parse(xml: &str) -> Found {
-    let mut found = Found::default();
-    let Ok(doc) = Document::parse(xml) else { return found };
-    let hashes = |node, name| list(node, name).into_iter().filter_map(item_hash);
-    let weapon = |item| {
-        let elements = hashes(item, "Elements").collect();
-        Some(Weapon { name: child_hash(item, "Name")?, elements, assembly: child_hash(item, USUAL_ASSEMBLY) })
-    };
-    found.weapons = items_of(&doc, WEAPON).filter_map(weapon).collect();
-    let element = |item| Some((child_hash(item, "Name")?, child_hash(item, ELEMENT_MODEL)?));
-    found.elements = items_of(&doc, ELEMENT).filter_map(element).collect();
-    let materials = |item| Some((child_hash(item, "Name")?, child_hash(item, MATERIALS)?));
-    found.materials = items_of(&doc, ELEMENT).filter_map(materials).collect();
-    let assembly = |item| {
-        let slots = list(item, SLOTS).into_iter().filter(|slot| child_hash(*slot, SLOT_KIND) != Some(INSIDE));
-        Some((child_hash(item, "Name")?, slots.map(slot).collect()))
-    };
-    found.assemblies = items_of(&doc, ASSEMBLY).filter_map(assembly).collect();
-    let item =
-        |item| Some((child_hash(item, "Name")?, child_hash(item, ITEM_WEAPON)?, child_hash(item, USUAL_ASSEMBLY)));
-    found.items = items_of(&doc, ITEM).filter_map(item).collect();
-    let build = |item| Some((child_hash(item, BUILD_ITEM)?, hashes(item, BUILD_FITTED).collect()));
-    found.builds = items_of(&doc, BUILD).filter_map(build).collect();
-    found
+    let Ok(doc) = Document::parse(xml) else { return Found::default() };
+    Found {
+        weapons: items_of(&doc, WEAPON).filter_map(weapon).collect(),
+        elements: items_of(&doc, ELEMENT).filter_map(element_model).collect(),
+        materials: items_of(&doc, ELEMENT).filter_map(element_materials).collect(),
+        assemblies: items_of(&doc, ASSEMBLY).filter_map(assembly).collect(),
+        items: items_of(&doc, ITEM).filter_map(item).collect(),
+        builds: items_of(&doc, BUILD).filter_map(build).collect(),
+    }
+}
+
+fn hashes(node: Xml, name: &str) -> Vec<u32> {
+    list(node, name).into_iter().filter_map(item_hash).collect()
+}
+
+fn weapon(item: Xml) -> Option<Weapon> {
+    let elements = hashes(item, "Elements");
+    Some(Weapon { name: child_hash(item, "Name")?, elements, assembly: child_hash(item, USUAL_ASSEMBLY) })
+}
+
+fn element_model(item: Xml) -> Option<(u32, u32)> {
+    Some((child_hash(item, "Name")?, child_hash(item, ELEMENT_MODEL)?))
+}
+
+fn element_materials(item: Xml) -> Option<(u32, u32)> {
+    Some((child_hash(item, "Name")?, child_hash(item, MATERIALS)?))
+}
+
+fn assembly(item: Xml) -> Option<(u32, Vec<Slot>)> {
+    let slots = list(item, SLOTS).into_iter().filter(|slot| child_hash(*slot, SLOT_KIND) != Some(INSIDE));
+    Some((child_hash(item, "Name")?, slots.map(slot).collect()))
+}
+
+fn item(item: Xml) -> Option<(u32, u32, Option<u32>)> {
+    Some((child_hash(item, "Name")?, child_hash(item, ITEM_WEAPON)?, child_hash(item, USUAL_ASSEMBLY)))
+}
+
+fn build(item: Xml) -> Option<(u32, HashSet<u32>)> {
+    Some((child_hash(item, BUILD_ITEM)?, hashes(item, BUILD_FITTED).into_iter().collect()))
 }
 
 fn slot(item: Xml) -> Slot {
@@ -160,23 +176,33 @@ impl Found {
     /// The models of a weapon as it comes, each with its set of materials:
     /// the piece the others are fixed to, then the others.
     fn parts(&self, weapon: &Weapon) -> Option<(Part, Vec<Part>)> {
-        let items = || self.items.iter().filter(|(_, of, _)| *of == weapon.name);
-        let build = |(name, _, own): &(u32, u32, Option<u32>)| {
-            let (_, fitted) = self.builds.iter().find(|(item, fitted)| item == name && !fitted.is_empty())?;
-            Some((own.filter(|own| self.assemblies.contains_key(own)), fitted.clone()))
-        };
-        let (own, fitted) = items().find_map(build).unwrap_or_default();
+        let (own, fitted) = self.usual_build(weapon);
         let slots = self.assemblies.get(&own.or(weapon.assembly)?)?;
-        let model = |element: &u32| Some((*self.elements.get(element)?, self.materials.get(element).copied()));
-        let base = weapon.elements.first().and_then(model).or_else(|| model(&slots.first()?.first()?.0))?;
+        let base =
+            weapon.elements.first().and_then(|e| self.model(e)).or_else(|| self.model(&slots.first()?.first()?.0))?;
         let mut parts: Vec<Part> = Vec::new();
         for slot in slots {
-            let part = slot.iter().find(|(_, when)| when.met(&fitted)).and_then(|(element, _)| model(element));
+            let part = slot.iter().find(|(_, when)| when.met(&fitted)).and_then(|(element, _)| self.model(element));
             if let Some(part) = part.filter(|part| part.0 != base.0 && parts.iter().all(|known| known.0 != part.0)) {
                 parts.push(part);
             }
         }
         Some((base, parts))
+    }
+
+    /// The model of an element and its set of materials.
+    fn model(&self, element: &u32) -> Option<Part> {
+        Some((*self.elements.get(element)?, self.materials.get(element).copied()))
+    }
+
+    /// The assembly of the first item of a weapon that has a build, if it
+    /// is known, and what that build fits.
+    fn usual_build(&self, weapon: &Weapon) -> (Option<u32>, HashSet<u32>) {
+        let build = |(name, _, own): &(u32, u32, Option<u32>)| {
+            let (_, fitted) = self.builds.iter().find(|(item, fitted)| item == name && !fitted.is_empty())?;
+            Some((own.filter(|own| self.assemblies.contains_key(own)), fitted.clone()))
+        };
+        self.items.iter().filter(|(_, of, _)| *of == weapon.name).find_map(build).unwrap_or_default()
     }
 }
 
