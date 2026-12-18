@@ -279,15 +279,22 @@ fn run() -> Result<()> {
             }
             cmd_verify(&game_dir, &path, keys)
         }
+        Command::Verify { path, models: true, rebuild: true, .. } if gta4 => {
+            cmd_verify_gta4_models_rebuild(&game_dir, &path)
+        }
         Command::Verify { path, models: true, .. } if gta4 => cmd_verify_gta4_models(&game_dir, &path),
         Command::Verify { path, models: true, openformats: true, .. } => cmd_verify_openformats(&game_dir, &path, keys),
         Command::Verify { path, models: true, rebuild: true, .. } => cmd_verify_model_writer(&game_dir, &path, keys),
         Command::Verify { path, models: true, .. } => cmd_verify_models(&game_dir, &path, keys),
+        Command::Verify { path, audio: true, .. } if gta4 => cmd_verify_gta4_sounds(&game_dir, &path),
         Command::Verify { path, audio: true, .. } => cmd_verify_audio(&game_dir, &path, keys),
         Command::Verify { path, media: true, .. } => cmd_verify_media(&game_dir, &path, keys),
         Command::Verify { path, scripts: true, .. } if gta4 => cmd_verify_gta4_scripts(&game_dir, &path),
         Command::Verify { path, scripts: true, .. } => cmd_verify_scripts(&game_dir, &path, keys),
         Command::Verify { path, paths: true, .. } => cmd_verify_paths(&game_dir, &path, keys),
+        Command::Verify { path, collisions: true, rebuild: true, .. } if gta4 => {
+            cmd_verify_gta4_collisions_rebuild(&game_dir, &path)
+        }
         Command::Verify { path, collisions: true, .. } if gta4 => cmd_verify_gta4_collisions(&game_dir, &path),
         Command::Verify { path, collisions: true, rebuild: true, .. } => {
             cmd_verify_collision_writer(&game_dir, &path, keys)
@@ -302,6 +309,9 @@ fn run() -> Result<()> {
         Command::Verify { cutscenes: true, .. } => bail!("--cutscenes checks GTA IV cutscenes; this is not GTA IV"),
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
+        Command::Verify { path, animations: true, rebuild: true, .. } if gta4 => {
+            cmd_verify_gta4_animations_rebuild(&game_dir, &path)
+        }
         Command::Verify { path, animations: true, .. } if gta4 => cmd_verify_gta4_animations(&game_dir, &path),
         Command::Verify { path, animations: true, .. } => cmd_verify_animations(&game_dir, &path, keys),
         Command::Verify { path, textures: false, models: false, rebuild: true, .. } if rdr2 => {
@@ -382,9 +392,15 @@ fn run() -> Result<()> {
         Command::Script { path, out, strings } => cmd_script(&game_dir, &path, out.as_deref(), strings, keys),
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
-        Command::Text { path, import: Some(file), .. } => cmd_import_wpl(&game_dir, &path, &file, keys),
+        Command::Text { path, out, import: Some(file) } => {
+            cmd_import_text(&game_dir, &path, &file, out.as_deref(), keys)
+        }
         Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
-        Command::Audio { path, export, entries, find, entry } => {
+        Command::Audio { path, replace, save, .. } if !replace.is_empty() => {
+            cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref())
+        }
+        Command::Audio { path, export, .. } if gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
+        Command::Audio { path, export, entries, find, entry, .. } => {
             if openrage_app::audiodata::is_audio_data(&path) {
                 let show = AudioDataShow::new(entries, find, entry);
                 cmd_audio_data(&game_dir, &path, &show, keys)

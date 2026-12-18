@@ -507,7 +507,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// Face normals averaged per vertex.
-fn smooth_normals(m: &NewMesh) -> Vec<[f32; 3]> {
+pub(super) fn smooth_normals(m: &NewMesh) -> Vec<[f32; 3]> {
     let mut n = vec![[0.0f32; 3]; m.positions.len()];
     for t in m.indices.as_chunks::<3>().0 {
         let [a, b, c] = [t[0] as usize, t[1] as usize, t[2] as usize];
@@ -522,7 +522,7 @@ fn smooth_normals(m: &NewMesh) -> Vec<[f32; 3]> {
 }
 
 /// Tangents from the texture coordinates (`w` is the handedness).
-fn tangents(m: &NewMesh, normals: &[[f32; 3]]) -> Vec<[f32; 4]> {
+pub(super) fn tangents(m: &NewMesh, normals: &[[f32; 3]]) -> Vec<[f32; 4]> {
     let n = m.positions.len();
     if m.uvs.len() != n {
         return normals
@@ -695,7 +695,7 @@ fn put_f32(d: &mut [u8], at: usize, v: f32) {
 }
 
 /// Bounds of a set of points: (min, max).
-fn bounds<'a>(points: impl Iterator<Item = &'a [f32; 3]>) -> ([f32; 3], [f32; 3]) {
+pub(super) fn bounds<'a>(points: impl Iterator<Item = &'a [f32; 3]>) -> ([f32; 3], [f32; 3]) {
     let mut min = [f32::MAX; 3];
     let mut max = [f32::MIN; 3];
     for p in points {
