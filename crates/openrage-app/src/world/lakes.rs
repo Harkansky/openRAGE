@@ -51,27 +51,42 @@ pub(super) struct Quad {
 pub(super) fn quads(xml: &str) -> Vec<Quad> {
     let Ok(doc) = roxmltree::Document::parse(xml) else { return Vec::new() };
     let Some(quads) = doc.descendants().find(|n| n.has_tag_name("WaterQuads")) else { return Vec::new() };
-    let value = |item: roxmltree::Node, name: &str| {
-        item.children().find(|c| c.has_tag_name(name)).and_then(|c| c.attribute("value")).map(str::to_owned)
-    };
-    let number = |item, name| value(item, name).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite());
     quads
         .children()
         .filter(|c| c.has_tag_name("Item"))
-        .filter(|item| value(*item, "IsInvisible").as_deref() != Some("true"))
-        .filter_map(|item| {
-            let area = [number(item, "minX")?, number(item, "minY")?, number(item, "maxX")?, number(item, "maxY")?];
-            let shape = match value(item, "Type").as_deref() {
-                Some("1") => Shape::SouthWest,
-                Some("2") => Shape::NorthWest,
-                Some("3") => Shape::NorthEast,
-                Some("4") => Shape::SouthEast,
-                _ => Shape::Whole,
-            };
-            Some(Quad { area, height: number(item, "z")?, shape })
-        })
+        .filter(|item| value(*item, "IsInvisible") != Some("true"))
+        .filter_map(quad)
         .filter(|q| q.area[0] < q.area[2] && q.area[1] < q.area[3])
         .collect()
+}
+
+/// One water of the file, if its numbers can be read.
+fn quad(item: roxmltree::Node) -> Option<Quad> {
+    let area = [number(item, "minX")?, number(item, "minY")?, number(item, "maxX")?, number(item, "maxY")?];
+    Some(Quad { area, height: number(item, "z")?, shape: Shape::of(value(item, "Type")) })
+}
+
+impl Shape {
+    /// The shape a water's `Type` names.
+    fn of(kind: Option<&str>) -> Shape {
+        match kind {
+            Some("1") => Shape::SouthWest,
+            Some("2") => Shape::NorthWest,
+            Some("3") => Shape::NorthEast,
+            Some("4") => Shape::SouthEast,
+            _ => Shape::Whole,
+        }
+    }
+}
+
+/// The `value` of an item's child of this name.
+fn value<'a>(item: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
+    item.children().find(|c| c.has_tag_name(name)).and_then(|c| c.attribute("value"))
+}
+
+/// The `value` of an item's child of this name, as a finite number.
+fn number(item: roxmltree::Node, name: &str) -> Option<f32> {
+    value(item, name).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite())
 }
 
 /// The visible waters of `water.xml` that lie above the sea.
