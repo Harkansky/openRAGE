@@ -1,13 +1,15 @@
 //! Writing edited XML back into Red Dead Redemption 2's metadata files.
 //!
-//! Only `PSO` files (most `.ymt` and `.ymf`) so far: their schema is taken
-//! from the file itself. Maps, map types and other resource metadata are
-//! read-only.
+//! Both kinds: `PSO` files (most `.ymt` and `.ymf`) and resources (`.ymap`,
+//! `.ytyp` and many `.ymt`). Their fields and types are taken from the file
+//! itself.
 
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use rage_formats::pso;
+use rage_formats::{meta, pso};
+use rage_resource::Resource;
+use rage_rpf::rpf8::parse_resource_file;
 use rage_rpf::vfs::Node;
 
 use crate::install::{Applied, Op, apply_at};
@@ -18,37 +20,33 @@ const MAX_XML: usize = 1 << 30;
 /// Writes `xml`, an edited copy of what [`crate::metadata::load`] gives for
 /// the file at `vpath`, back into that file in `lml/replace`.
 pub fn set_xml(game_dir: &Path, vpath: &str, xml: &str) -> Result<Applied> {
-    let (node, _) = rage_mods::resolve(game_dir, vpath, None)?;
-    let original = match node {
-        Node::Rpf8File(rpf, i) => {
-            let entry = rpf.entries().and_then(|e| e.get(i)).with_context(|| format!("{vpath} not found"))?;
-            if entry.is_resource {
-                bail!(resource_metadata(vpath));
-            }
-            rpf.read(entry)?
-        }
-        Node::PlainFile(path) => std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?,
-        _ => bail!("{vpath} is not a file"),
-    };
-    let file = from_xml(&original, xml).with_context(|| vpath.to_owned())?;
+    let original = file(game_dir, vpath)?;
+    let new = from_xml(&original, xml).with_context(|| vpath.to_owned())?;
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
-    apply_at(game_dir, None, vpath, Op::Set(file), &format!("Changed the metadata of {name}"))
+    apply_at(game_dir, None, vpath, Op::Set(new), &format!("Changed the metadata of {name}"))
 }
 
-fn resource_metadata(vpath: &str) -> String {
-    format!(
-        "{vpath} is resource metadata (maps, map types and the like), which cannot be written yet; only PSO files can"
-    )
+/// The file at `vpath` as it is outside an archive (a resource with its
+/// `RSC8` header); one in `lml/replace` comes before the game's.
+pub fn file(game_dir: &Path, vpath: &str) -> Result<Vec<u8>> {
+    match rage_mods::resolve(game_dir, vpath, None)?.0 {
+        Node::Rpf8File(rpf, i) => {
+            let entry = rpf.entries().and_then(|e| e.get(i)).with_context(|| format!("{vpath} not found"))?;
+            Ok(if entry.is_resource { rpf.resource_file(entry)? } else { rpf.read(entry)? })
+        }
+        Node::PlainFile(path) => std::fs::read(&path).with_context(|| format!("reading {}", path.display())),
+        _ => bail!("{vpath} is not a file"),
+    }
 }
 
 /// The file `original` with the content `xml` says instead of its own.
 /// Reading the result gives that content again, or it is an error.
 pub fn from_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
-    if rage_rpf::rpf8::parse_resource_file(original).is_some() {
-        bail!(resource_metadata("The file"));
+    if let Some(res) = parse_resource_file(original) {
+        return resource_from_xml(original, &res, xml);
     }
     if !pso::is_pso(original) {
-        bail!("only PSO metadata can be written from XML");
+        bail!("only PSO files and metadata resources can be written from XML");
     }
     let old = pso::parse_rdr2(original)?;
     if let Some(problem) = old.to_xml_with_limit(MAX_XML).1.first() {
@@ -63,6 +61,21 @@ pub fn from_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
         bail!("the written file does not read back ({problem})");
     }
     if written.from_xml(&again)? != file {
+        bail!("the written file does not read back as written");
+    }
+    Ok(file)
+}
+
+/// [`from_xml`] for an `RSC8` file with the resource `res`.
+fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u8>> {
+    if !meta::is_meta(res.version) {
+        bail!("the file is a resource, but not metadata (version {})", res.version);
+    }
+    let new = meta::write_rdr2::from_xml(res, xml)?;
+    let file = super::textures::with_pages(original, &new);
+    // As for PSO files: a second pass must not change the file any more.
+    let read = parse_resource_file(&file).context("the written file is no resource")?;
+    if meta::write_rdr2::from_xml(&read, &meta::write_rdr2::whole_xml(&read)?)?.system != read.system {
         bail!("the written file does not read back as written");
     }
     Ok(file)
@@ -116,9 +129,17 @@ mod tests {
 
     #[test]
     fn other_kinds_of_metadata_are_refused_by_name() {
-        assert_eq!(from_xml(b"<a/>", "<a/>").unwrap_err().to_string(), "only PSO metadata can be written from XML");
+        assert_eq!(
+            from_xml(b"<a/>", "<a/>").unwrap_err().to_string(),
+            "only PSO files and metadata resources can be written from XML"
+        );
         let resource = [rage_rpf::rpf8::RSC8_MAGIC, 0x1F02, 0, 2].map(u32::to_le_bytes).concat();
         let err = from_xml(&resource, "<a/>").unwrap_err().to_string();
-        assert!(err.contains("resource metadata"), "{err}");
+        assert!(
+            err.contains("not metadata (version 2)")
+                || err.contains("no data blocks")
+                || err.contains("not a metadata resource"),
+            "{err}"
+        );
     }
 }

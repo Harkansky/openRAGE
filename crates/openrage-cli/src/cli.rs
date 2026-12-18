@@ -141,7 +141,7 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         tree: bool,
         /// RDR2: write this XML file, an edited copy of what `--out` gives, back into the metadata
-        /// file (in lml/replace; PSO files only).
+        /// file (.ymap, .ytyp, .ymt, .ymf; in lml/replace).
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
     },
@@ -277,9 +277,10 @@ pub(crate) enum Command {
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text"])]
         meta: bool,
         /// With --meta: convert every PSO file to XML and back, and check that it comes out the
-        /// same bytes or at least reads back to the same XML. With --textures: write every texture
-        /// dictionary in place, anew, and with textures added, removed and resized, and check that
-        /// each reads back as written (in memory only).
+        /// same bytes or at least reads back to the same XML; write every metadata resource
+        /// (.ymap, .ytyp, some .ymt) from its XML, unchanged and edited. With --textures: write every texture
+        /// dictionary in place, anew, and with textures added, removed and resized. Checks that each
+        /// reads back as written (in memory only).
         #[arg(long, requires = "rebuildable", conflicts_with = "models")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.

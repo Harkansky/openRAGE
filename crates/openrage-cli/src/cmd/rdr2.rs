@@ -47,6 +47,7 @@ struct Tally {
     triangles: usize,
     /// PSO files rebuilt byte for byte, and ones not fully readable.
     identical: usize,
+    resources: usize,
     unreadable: usize,
     /// Fragment children with meshes (wheels) and cloths.
     parts: usize,
@@ -224,7 +225,7 @@ fn pso_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<super::ve
 }
 
 /// The XML with its first number changed; `None` without one.
-fn with_changed_number(xml: &str) -> Option<String> {
+pub(super) fn with_changed_number(xml: &str) -> Option<String> {
     const VALUE: &str = " value=\"";
     let mut from = 0;
     while let Some(at) = xml[from..].find(VALUE) {
@@ -254,7 +255,14 @@ fn pso_changed(data: &[u8]) -> Result<(), String> {
 }
 fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     use super::verify::PsoRoundTrip;
-    if !(matches!(e.ext_id, 1 | 11 | 73 | 74) && !e.is_resource) {
+    if !matches!(e.ext_id, 1 | 11 | 73 | 74) {
+        return;
+    }
+    if e.is_resource {
+        match super::verify_rdr2::resources::check_entry(rpf, e) {
+            Ok(()) => t.resources += 1,
+            Err(err) => t.fail(at, err),
+        }
         return;
     }
     match pso_rebuild(rpf, e) {
@@ -441,6 +449,7 @@ struct Totals {
     textures: usize,
     triangles: usize,
     identical: usize,
+    resources: usize,
     unreadable: usize,
     parts: usize,
     cloths: usize,
@@ -459,6 +468,7 @@ impl Totals {
         self.textures += t.textures;
         self.triangles += t.triangles;
         self.identical += t.identical;
+        self.resources += t.resources;
         self.unreadable += t.unreadable;
         self.parts += t.parts;
         self.cloths += t.cloths;
@@ -488,6 +498,11 @@ fn print_check_summary(t: &Totals, checks: Checks) {
             "\n{textures} PSO files converted to XML and back: {identical} identical, {} with other bytes but \
              the same XML, {unreadable} not fully readable (skipped)",
             textures - identical - unreadable
+        );
+        outln!(
+            "{} metadata resources written from their XML, unchanged, with a changed number and (maps) with an \
+             object added, each read back as written",
+            t.resources
         );
     } else if checks.meta {
         outln!("\n{textures} metadata files converted ({triangles} parts not read)");

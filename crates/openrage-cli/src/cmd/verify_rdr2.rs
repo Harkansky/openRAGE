@@ -11,6 +11,7 @@ use rage_rpf::rpf8_editor::Rpf8Editor;
 use crate::*;
 
 pub(super) mod dictionaries;
+pub(super) mod resources;
 
 /// Archives larger than this are not copied for the round trip (the copy
 /// goes to the temporary folder); their nested archives are still checked.

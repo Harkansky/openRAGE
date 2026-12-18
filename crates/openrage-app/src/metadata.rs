@@ -57,7 +57,7 @@ pub struct Xml {
     pub errors: Vec<String>,
 }
 
-/// Converts the bytes of a metadata file (as stored in the archive: RSC7, PSO or text).
+/// Converts the bytes of a metadata file (as stored in the archive: RSC7, PSO or text; RDR2: RSC8).
 pub fn from_bytes(data: &[u8]) -> Result<Xml> {
     from_bytes_for(data, false)
 }
@@ -70,6 +70,10 @@ pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
 fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
     if data.starts_with(b"RSC7") {
         return from_meta_resource(&Resource::from_rsc7(data)?);
+    }
+    // Red Dead Redemption 2's resources as files of their own (in `lml/replace`).
+    if let Some(res) = rage_rpf::rpf8::parse_resource_file(data) {
+        return from_meta_resource(&res);
     }
     if rage_formats::psin::is_psin(data) {
         return from_psin(data);
@@ -157,6 +161,7 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
     let (node, _) = rage_mods::resolve(game_dir, vpath, keys)?;
     let data = match node {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
+        Node::PlainFile(p) if rage_mods::overlay::is_rdr2(game_dir) => return from_bytes_rdr2(&std::fs::read(p)?),
         Node::PlainFile(p) => std::fs::read(p)?,
         Node::Rpf8File(rpf, i) => return from_rpf8(&rpf, i),
         Node::Rpf9File(rpf, i) => return from_rpf9(&rpf, i),
