@@ -290,6 +290,15 @@ fn cache_header(index_changed: Option<i64>) -> String {
 }
 
 fn save(world: &World, path: &Path, index_changed: Option<i64>) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, cache_text(world, index_changed))?;
+    Ok(())
+}
+
+/// The cache file's text for `world`.
+fn cache_text(world: &World, index_changed: Option<i64>) -> String {
     let mut s = cache_header(index_changed);
     s.push('\n');
     for (p, lo, hi) in &world.maps {
@@ -315,11 +324,7 @@ fn save(world: &World, path: &Path, index_changed: Option<i64>) -> Result<()> {
     for (child, parent) in &world.parents {
         s.push_str(&format!("P\t{child}\t{parent}\n"));
     }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, s)?;
-    Ok(())
+    s
 }
 
 fn floats<const N: usize>(s: &str) -> Option<[f32; N]> {
@@ -330,7 +335,11 @@ fn floats<const N: usize>(s: &str) -> Option<[f32; N]> {
 /// The cached world; `index_changed`: only if it is that of the archives as
 /// they are now (`None`: as old as it may be).
 fn load_cache(path: &Path, index_changed: Option<Option<i64>>) -> Option<World> {
-    let text = std::fs::read_to_string(path).ok()?;
+    read_cache(&std::fs::read_to_string(path).ok()?, index_changed)
+}
+
+/// The world in a cache file's text; as [`load_cache`].
+fn read_cache(text: &str, index_changed: Option<Option<i64>>) -> Option<World> {
     let mut lines = text.lines();
     let header = lines.next()?;
     if index_changed.is_some_and(|changed| header != cache_header(changed)) {

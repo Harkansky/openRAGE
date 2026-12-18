@@ -274,11 +274,7 @@ fn hulls_that_only_cast_shadows_are_not_placed() {
 
 #[test]
 fn the_cache_keeps_which_archetypes_are_shadow_hulls() {
-    let dir = std::env::temp_dir().join(format!("openrage-world-hulls-{}", std::process::id()));
-    let path = dir.join("world.tsv");
-    save(&hull_and_wall(), &path, None).unwrap();
-    let read = load_cache(&path, Some(None)).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let read = read_cache(&cache_text(&hull_and_wall(), None), Some(None)).unwrap();
     assert!(read.archetypes["hull"].shadow_proxy && !read.archetypes["wall"].shadow_proxy);
 }
 
