@@ -16,11 +16,12 @@ pub(crate) fn edit_packed(rpf: Arc<rage_rpf::Rpf8>, i: usize, vpath: &str, edits
 }
 
 /// A dictionary already replaced in `lml/replace` (an `RSC8` file); `None`
-/// when `path` is not one.
+/// when there is no file at `path` or it is not one.
 pub(crate) fn edit_replaced(path: &Path, edits: &[Edit]) -> Result<Option<EditResult>> {
     match std::fs::read(path) {
         Ok(file) => edit_file(&file, edits),
-        Err(_) => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
     }
 }
 
@@ -119,6 +120,10 @@ mod tests {
     fn a_file_that_is_no_resource_is_told_apart_from_a_broken_dictionary() {
         assert!(edit_file(b"hello", &[]).unwrap().is_none());
         assert!(edit_replaced(Path::new("this-file-does-not-exist.ytd"), &[]).unwrap().is_none());
+        // A file that is there but cannot be read is an error, not "no file".
+        let folder = std::env::temp_dir();
+        let err = edit_replaced(&folder, &[]).unwrap_err();
+        assert!(err.to_string().starts_with("reading "), "{err}");
         let broken = with_pages(
             &[RSC8_MAGIC, 0x1F02, 0, 2].map(u32::to_le_bytes).concat(),
             &Resource { version: 2, system: Vec::new(), graphics: Vec::new() },

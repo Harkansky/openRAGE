@@ -140,9 +140,11 @@ impl<'a> Data<'a> {
             ty::ARRAY_OF_BYTES => self.inline_array(f, e, node),
             ty::ARRAY_OF_CHARS => {
                 let s = text(node);
-                // (A terminator is not needed: the reader stops at the field's end.)
-                if s.len() > e.key as usize {
-                    return Err(format!("\"{s}\" is longer than the {} bytes the field holds", e.key));
+                // The game's strings always end in a zero inside the field
+                // (measured: none of them fills it).
+                if s.len() >= e.key as usize {
+                    let most = (e.key as usize).saturating_sub(1);
+                    return Err(format!("\"{s}\" is longer than the {most} characters the field holds"));
                 }
                 self.put(f.at, s.as_bytes())
             }
@@ -225,7 +227,7 @@ impl<'a> Data<'a> {
         let digits = tokens(node).concat();
         let data = inline_bytes(ty::DATA_BLOCK_POINTER, digits.len() / 2, node)?;
         if let Some(size) = f.owner.entries.get(e.key as usize).filter(|s| s.kind == ty::UINT && s.offset < e.offset) {
-            let at = f.at.at - e.offset + size.offset;
+            let at = f.at.at.checked_sub(e.offset).ok_or("a data block outside a structure")? + size.offset;
             let told = u32_at(&self.blocks[f.at.block].data, at)? as usize;
             if told != data.len() {
                 return Err(format!("{} says {told} bytes, there are {}", names::field(size.name), data.len()));

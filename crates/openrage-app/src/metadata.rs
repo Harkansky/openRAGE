@@ -75,7 +75,8 @@ fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
     if let Some(res) = rage_rpf::rpf8::parse_resource_file(data) {
         return from_meta_resource(&res);
     }
-    if rage_formats::psin::is_psin(data) {
+    // GTA VI's layout. RDR2's files are read as PSO, which is what can be written back.
+    if !rdr2 && rage_formats::psin::is_psin(data) {
         return from_psin(data);
     }
     if rage_formats::pso::is_pso(data) {

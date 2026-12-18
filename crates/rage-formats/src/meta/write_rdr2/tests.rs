@@ -35,6 +35,7 @@ fn structures() -> Vec<(u32, u32, Vec<E>)> {
         (AI, 0, ty::STRUCTURE, joaat("Bounds")),
         (joaat("box"), 112, ty::STRUCTURE, joaat("Bounds")),
         (joaat("extra"), 144, ty::STRUCTURE, joaat("Extra")),
+        (joaat("code"), 200, ty::ARRAY_OF_CHARS, 8),
     ];
     let extra = vec![
         (joaat("wide"), 0, ty::SHORT_FLAGS, joaat("eWide")),
@@ -177,6 +178,7 @@ const FILLED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   </tags>
   <masks>18446744073709551615 1</masks>
  </extra>
+ <code>abc</code>
 </CMapData>
 "#;
 
@@ -184,7 +186,7 @@ fn register() {
     names::register([
         "Object", "Bounds", "name", "flags", "mode", "small", "half", "entities", "heights", "rows", "boxes", "bytes",
         "box", "id", "owner", "position", "note", "tint", "min", "solid", "red", "blue", "off", "on", "test_map",
-        "adder", "banshee", "extra", "Extra", "wide", "size", "verts", "tags", "masks",
+        "adder", "banshee", "extra", "Extra", "wide", "size", "verts", "tags", "masks", "code",
     ]);
 }
 
@@ -295,6 +297,7 @@ fn xml_that_does_not_fit_is_refused() {
     for (from, to, message) in [
         ("<CMapData>", "<CMapData name=\"other\">", "name attribute"),
         ("<tint value=\"-1\" />", "<tint value=\"3000000000\" />", "is not between"),
+        ("<code>abc</code>", "<code>abcdefgh</code>", "longer than the 7 characters"),
         ("<tint value=\"-1\" />", "<color value=\"1\" />", "no field color"),
         ("<tint value=\"-1\" />", "<tint value=\"1\" /><tint value=\"1\" />", "twice"),
         ("type=\"Object\"", "type=\"CPed\"", "CPed is not described"),
