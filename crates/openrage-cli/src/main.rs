@@ -24,6 +24,7 @@ use openrage_app::detect::{collect_archives, collect_rpfs};
 use openrage_app::extract::{extract_entry, human_size as human};
 use openrage_app::install::{self, Op};
 use openrage_app::setup::{self, KeySource};
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 use rage_rpf::vfs::{self, Node};
 use rage_rpf::{EntryId, Rpf7};
@@ -93,7 +94,7 @@ fn run() -> Result<()> {
     if let Command::Keys { exe, magic, download_magic } = &cli.command {
         let game_dir = game_dir.context("no game directory given; pass --game <DIR>")?;
         let game_dir = openrage_app::gta4::normalize_dir(&game_dir);
-        if openrage_app::gta4::is_gta4_dir(&game_dir) {
+        if single_game(&game_dir, chosen)? == Game::Gta4 {
             cmd_gta4_keys(&game_dir)?;
             cfg.remember_game(&game_dir);
             cfg.game_dir = Some(game_dir);
@@ -189,13 +190,18 @@ fn run() -> Result<()> {
 
     let game_dir = game_dir.context("no game directory configured; run `openrage --game <DIR> keys` first")?;
     let game_dir = openrage_app::gta4::normalize_dir(&game_dir);
-    let gta4 = openrage_app::gta4::is_gta4_dir(&game_dir);
-    if gta4 && let Err(e) = openrage_app::gta4::register(&game_dir) {
-        eprintln!("warning: GTA IV archive key: {e:#}");
-    }
-    let rdr2 = openrage_app::detect::is_rdr2_dir(&game_dir);
-    if rdr2 {
-        openrage_app::rdr2::register(&game_dir)?;
+    for game in Game::detect(&game_dir).candidates().iter().filter(|g| chosen.is_none_or(|c| c.key() == g.key())) {
+        match game {
+            Game::Gta4 => {
+                if let Err(e) = openrage_app::gta4::register(&game_dir) {
+                    eprintln!("warning: GTA IV archive key: {e:#}");
+                }
+            }
+            Game::Rdr2 => {
+                openrage_app::rdr2::register(&game_dir)?;
+            }
+            Game::Gta5(_) | Game::Gta6 => {}
+        }
     }
     let keys = openrage_app::load_keys().unwrap_or_else(|e| {
         eprintln!("warning: {e}");
@@ -327,12 +333,12 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Command::Map { path, render, yaw, export, check } if gta4 => {
-            cmd_map_gta4(&game_dir, path.as_deref(), render.as_deref(), yaw, export.as_deref(), check)
-        }
-        Command::Map { path, render, yaw, export, check } => {
-            cmd_map(&game_dir, path.as_deref(), render.as_deref(), yaw, export.as_deref(), check, keys)
-        }
+        Command::Map { path, render, yaw, export, check } => match single_game(&game_dir, chosen)? {
+            Game::Gta4 => cmd_map_gta4(&game_dir, path.as_deref(), render.as_deref(), yaw, export.as_deref(), check),
+            Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => {
+                cmd_map(&game_dir, path.as_deref(), render.as_deref(), yaw, export.as_deref(), check, keys)
+            }
+        },
         Command::Natives { file } => {
             let n = openrage_app::natives::import(&file)?;
             outln!("Imported {n} native names; script disassemblies now show them.");
@@ -344,25 +350,30 @@ fn run() -> Result<()> {
         Command::Script { path, out, strings } => cmd_script(&game_dir, &path, out.as_deref(), strings, keys),
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
-        Command::Text { path, import: Some(file), .. } if rdr2 => cmd_import_yldb(&game_dir, &path, &file),
-        Command::Text { path, out, import: Some(file) } => {
-            cmd_import_text(&game_dir, &path, &file, out.as_deref(), keys)
-        }
-        Command::Xml { path, set: Some(xml), .. } if rdr2 => cmd_set_xml(&game_dir, &path, &xml),
-        Command::Xml { set: Some(_), .. } => bail!("--set is for Red Dead Redemption 2 only so far"),
+        Command::Text { path, out, import: Some(file) } => match single_game(&game_dir, chosen)? {
+            Game::Rdr2 => cmd_import_yldb(&game_dir, &path, &file),
+            Game::Gta4 | Game::Gta5(_) | Game::Gta6 => cmd_import_text(&game_dir, &path, &file, out.as_deref(), keys),
+        },
+        Command::Xml { path, set: Some(xml), .. } => match single_game(&game_dir, chosen)? {
+            Game::Rdr2 => cmd_set_xml(&game_dir, &path, &xml),
+            Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("--set is for Red Dead Redemption 2 only so far"),
+        },
         Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
-        Command::Audio { path, replace, save, .. } if !replace.is_empty() => {
-            cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref())
-        }
-        Command::Audio { path, export, .. } if gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
-        Command::Audio { path, export, entries, find, entry, .. } => {
-            if openrage_app::audiodata::is_audio_data(&path) {
-                let show = AudioDataShow::new(entries, find, entry);
-                cmd_audio_data(&game_dir, &path, &show, keys)
-            } else {
-                cmd_audio(&game_dir, &path, export.as_deref(), keys)
+        Command::Audio { path, replace, save, .. } if !replace.is_empty() => match single_game(&game_dir, chosen)? {
+            Game::Gta4 => cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
+            Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => bail!("--replace works for GTA IV's sounds"),
+        },
+        Command::Audio { path, export, entries, find, entry, .. } => match single_game(&game_dir, chosen)? {
+            Game::Gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
+            Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => {
+                if openrage_app::audiodata::is_audio_data(&path) {
+                    let show = AudioDataShow::new(entries, find, entry);
+                    cmd_audio_data(&game_dir, &path, &show, keys)
+                } else {
+                    cmd_audio(&game_dir, &path, export.as_deref(), keys)
+                }
             }
-        }
+        },
         Command::Put { file, target } => cmd_put(&game_dir, &file, &target, keys),
         Command::Rm { path } => cmd_edit(&game_dir, &path, Op::Remove, &format!("Removed {path}"), keys),
         Command::Mv { from, to } => cmd_mv(&game_dir, &from, &to, keys),
