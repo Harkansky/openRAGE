@@ -349,9 +349,6 @@ fn a_stream_takes_audio_only_that_fits_its_channel() {
             .unwrap_err()
             .to_string()
     };
-    assert!(
-        to("x.wav", 44100, 100).starts_with("x.wav is 44100 Hz, but channel 00000200 of music.awc plays at 48000 Hz")
-    );
     assert!(to("x.wav", 48000, 5000).contains("cannot write music.awc"), "too long");
     // A WAV that names no channel does not add one.
     let err =
@@ -360,4 +357,21 @@ fn a_stream_takes_audio_only_that_fits_its_channel() {
     // Neither added nor deleted, and no .oac.
     let err = without_sounds(&awc, "music.awc", &[0x200]).unwrap_err();
     assert!(err.to_string().contains("channels can be replaced"), "{err}");
+}
+
+#[test]
+fn a_wav_of_another_sample_rate_is_converted_to_the_channels() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    // 2,000 Hz at 44,100 Hz: 3,000 frames last 68 ms, 3,265 samples at 48,000 Hz.
+    let new: Vec<i16> =
+        (0..3000).map(|i| (8000.0 * (i as f64 * std::f64::consts::TAU * 2000.0 / 44100.0).sin()) as i16).collect();
+    let out = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 1, 44100, &new)], WavsTo::Sound(0x200)).unwrap();
+    assert_eq!(
+        (out.changes[0].new_rate, out.notes[0].as_str()),
+        (48000, "x.wav is converted from 44100 Hz to 48000 Hz")
+    );
+    assert!((out.changes[0].new_secs - 3000.0 / 44100.0).abs() < 0.001, "{}", out.changes[0].new_secs);
+    // Too long once converted: 4,000 frames at 44,100 Hz are 4,354 at 48,000 Hz.
+    let err = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 1, 44100, &tone(4000, 40))], WavsTo::Sound(0x200));
+    assert!(err.unwrap_err().to_string().contains("cannot write music.awc"));
 }

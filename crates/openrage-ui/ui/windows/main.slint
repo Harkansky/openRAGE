@@ -2997,7 +2997,7 @@ export component AppWindow inherits Window {
                         description: root.audio-locked == 1 ? @tr("Streamed audio (music, radio, cutscenes) can be played and saved, but not changed yet.")
                             : root.audio-locked == 2 ? @tr("The sounds can be played and saved. Only those of GTA V can be changed.")
                             : root.audio-locked == 3 && !root.edit-mode ? @tr("Streamed audio. Unlock editing to replace a channel.")
-                            : root.audio-locked == 3 ? @tr("Select a channel and use Replace… (a WAV of the same sample rate, not longer). Channels cannot be added or deleted.")
+                            : root.audio-locked == 3 ? @tr("Select a channel and use Replace… (a WAV that is not longer; other sample rates are converted). Channels cannot be added or deleted.")
                             : !root.edit-mode ? @tr("Read-only. Unlock editing to change the sounds.")
                             : @tr("Drag WAV files or an .oac here to replace sounds.");
                         Button {

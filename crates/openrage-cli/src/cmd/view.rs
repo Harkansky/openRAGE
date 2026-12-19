@@ -345,13 +345,12 @@ pub(crate) fn cmd_replace_stream_channels(
         if pcm.channels != 1 {
             bail!("{file} has {} channels; channel {channel} is mono (save it as mono)", pcm.channels);
         }
-        if pcm.sample_rate != sound.sample_rate {
-            bail!(
-                "{file} is at {} Hz; channel {channel} is at {} Hz (save it at that rate)",
-                pcm.sample_rate,
-                sound.sample_rate
-            );
-        }
+        let pcm = if pcm.sample_rate == sound.sample_rate {
+            pcm
+        } else {
+            outln!("{file}: converted from {} Hz to {} Hz", pcm.sample_rate, sound.sample_rate);
+            pcm.resampled(sound.sample_rate)
+        };
         outln!("channel {channel}: {} samples ({:.2} s) of {}", pcm.samples.len(), pcm.duration_secs(), sound.samples);
         new.push((channel, pcm.samples));
     }
