@@ -29,11 +29,29 @@ fn package(content: &str, files: &[(&str, &[u8])]) -> Package {
     Package::read(buf).unwrap()
 }
 
+/// Set in the child process that runs the test with its own config folder.
+const CHILD: &str = "OPENRAGE_OIV_IN_GAME_ROOT";
+
+/// The choice is saved in the user's settings: the test runs again as a child process whose
+/// config folder is a scratch folder, so the real settings stay untouched.
 #[test]
 fn a_new_dlc_pack_goes_into_the_game_when_that_is_chosen() {
-    let root = Scratch::new("oiv-in-game");
-    // SAFETY: the only test in this binary; nothing else reads the environment concurrently.
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", root.join("config")) };
+    match std::env::var_os(CHILD) {
+        Some(root) => in_game(std::path::Path::new(&root)),
+        None => {
+            let root = Scratch::new("oiv-in-game");
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "a_new_dlc_pack_goes_into_the_game_when_that_is_chosen", "--nocapture"])
+                .env(CHILD, root.path())
+                .env("XDG_CONFIG_HOME", root.join("config"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+    }
+}
+
+fn in_game(root: &std::path::Path) {
     let game = root.join("GTAV");
     std::fs::create_dir_all(&game).unwrap();
     std::fs::write(game.join("GTA5.exe"), b"").unwrap();
