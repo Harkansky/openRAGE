@@ -399,7 +399,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEXT")]
         import: Option<PathBuf>,
     },
-    /// Replace the meshes of a GTA V drawable (.ydr), fragment (.yft: vehicles, their
+    /// Replace the meshes of a GTA V (or Red Dead Redemption 2) drawable (.ydr), fragment (.yft: vehicles, their
     /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ model. The
     /// model's shaders and textures stay; OBJ materials go to its shaders in order. Vehicles: OBJ
     /// parts named like a bone (`door_dside_f`, `bonnet`) move with it, parts named after the
@@ -415,6 +415,11 @@ pub(crate) enum Command {
     /// --drawable) gets the OBJ as its collision. --collision (.wft): parts of the collision named
     /// like those of the original (`chassis`, `door_dside_f`) replace them. Not tried in the
     /// running game yet.
+    ///
+    /// Red Dead Redemption 2: drawables (.ydr) only, written with --out. The OBJ's meshes replace
+    /// the original's, OBJ materials go to its shaders in order (--shader: all on one). The
+    /// drawable keeps its own textures; those of the OBJ are not used. The new vertices of a
+    /// skinned drawable are all bound like the original's first vertex.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
