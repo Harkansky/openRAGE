@@ -21,11 +21,6 @@ impl Source for Gta5 {
         "GTA V"
     }
 
-    fn is_dir(&self, dir: &Path) -> bool {
-        use crate::detect::{is_gta5_dir, is_rdr2_dir};
-        is_gta5_dir(dir) && !is_rdr2_dir(dir) && !crate::gta4::is_gta4_dir(dir)
-    }
-
     fn open(&self, _game_dir: &Path) -> Result<Option<Arc<GtaVKeys>>> {
         Ok(crate::load_keys()?)
     }

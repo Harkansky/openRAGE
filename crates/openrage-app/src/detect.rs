@@ -51,7 +51,7 @@ pub fn find_installs() -> Vec<PathBuf> {
     for lib in libraries {
         for folder in GAME_FOLDERS {
             let dir = lib.join("steamapps/common").join(folder);
-            if is_gta5_dir(&dir) || crate::gta4::is_gta4_dir(&dir) {
+            if game_of(&dir, &["gta5", "gta4"]).is_some() {
                 let canonical = dir.canonicalize().unwrap_or(dir);
                 if !found.contains(&canonical) {
                     found.push(canonical);
@@ -62,28 +62,11 @@ pub fn find_installs() -> Vec<PathBuf> {
     found
 }
 
-/// Whether a folder holds GTA V (Legacy or Enhanced): one of its programs.
-pub fn is_gta5_dir(dir: &Path) -> bool {
-    Game::programs(dir).iter().any(|g| matches!(g, Game::Gta5(_)))
-}
-
 /// The program that marks a Red Dead Redemption 2 installation.
 pub const RDR2_EXE: &str = rage_core::game::RDR2_EXE;
 
-/// Whether a folder is a Red Dead Redemption 2 installation.
-pub fn is_rdr2_dir(dir: &Path) -> bool {
-    Game::programs(dir).contains(&Game::Rdr2)
-}
-
 /// The program in the GTA VI Scarlett build.
 pub const GTA6_EXE: &str = rage_core::game::GTA6_EXE;
-
-/// Whether a folder holds GTA VI: its Scarlett executable or archives in the
-/// RPF9 format. Archives can also be explored without the executable through
-/// the recovery view (see [`rage_rpf::rpf9`]).
-pub fn is_gta6_dir(dir: &Path) -> bool {
-    Game::detect(dir) == Detection::Found(Game::Gta6)
-}
 
 /// Whether a folder holds a game OpenRAGE can open.
 pub fn is_game_dir(dir: &Path) -> bool {
@@ -148,6 +131,10 @@ pub fn collect_rpfs(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
+    fn is_gta6(dir: &Path) -> bool {
+        game_of(dir, &["gta6"]) == Some(Game::Gta6)
+    }
+
     use super::*;
 
     #[test]
@@ -159,7 +146,7 @@ mod tests {
 
         // The executable identifies the game even before archives are copied.
         fs::write(dir.join(GTA6_EXE), b"MZ").unwrap();
-        assert!(is_gta6_dir(&dir));
+        assert!(is_gta6(&dir));
         assert!(is_game_dir(&dir));
         assert_eq!(game_name(&dir), Some("GTA VI"));
         fs::remove_file(dir.join(GTA6_EXE)).unwrap();
@@ -167,14 +154,14 @@ mod tests {
         // Archive-only copies remain supported. A non-RPF9 common.rpf must
         // not hide another archive with the RPF9 signature.
         fs::write(dir.join("common.rpf"), b"unrelated data").unwrap();
-        assert!(!is_gta6_dir(&dir));
+        assert!(!is_gta6(&dir));
         fs::write(dir.join("data.RPF"), b"9FPR").unwrap();
-        assert!(is_gta6_dir(&dir));
+        assert!(is_gta6(&dir));
         assert_eq!(game_name(&dir), Some("GTA VI"));
 
         // An RPF9 file copied into another game's folder does not switch it.
         fs::write(dir.join("GTA5.exe"), b"MZ").unwrap();
-        assert!(!is_gta6_dir(&dir));
+        assert!(!is_gta6(&dir));
         assert_eq!(game_name(&dir), Some("GTA V"));
         fs::remove_dir_all(&dir).unwrap();
     }

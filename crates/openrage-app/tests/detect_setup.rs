@@ -9,6 +9,11 @@ use common::Scratch;
 use openrage_app::detect::{self, collect_archives, collect_rpfs};
 use openrage_app::setup::{self, KeyBlobRequired};
 
+/// Whether the folder holds the game of `key` (see [`detect::game_of`]).
+fn is(dir: &std::path::Path, key: &str) -> bool {
+    detect::game_of(dir, &[key]).is_some()
+}
+
 fn with(files: &[&str]) -> Scratch {
     let s = Scratch::new("games");
     for f in files {
@@ -44,12 +49,12 @@ fn each_game_is_told_by_its_program() {
 #[test]
 fn the_kinds_of_game_folder_exclude_each_other_where_they_must() {
     let v = with(&["GTA5.exe"]);
-    assert!(detect::is_gta5_dir(v.path()) && !detect::is_rdr2_dir(v.path()) && !detect::is_gta6_dir(v.path()));
+    assert!(is(v.path(), "gta5") && !is(v.path(), "rdr2") && !is(v.path(), "gta6"));
     let rdr = with(&["RDR2.exe"]);
-    assert!(detect::is_rdr2_dir(rdr.path()) && !detect::is_gta5_dir(rdr.path()));
+    assert!(is(rdr.path(), "rdr2") && !is(rdr.path(), "gta5"));
     let four = with(&["GTAIV.exe", "game_scarlett_master.exe"]);
-    assert!(!detect::is_gta6_dir(four.path()), "GTA IV wins over a stray program");
-    assert!(!detect::is_gta5_dir(four.path()));
+    assert!(!is(four.path(), "gta6"), "GTA IV wins over a stray program");
+    assert!(!is(four.path(), "gta5"));
     assert!(!detect::is_game_dir(&four.join("missing")));
 }
 

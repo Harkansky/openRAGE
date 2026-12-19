@@ -282,7 +282,7 @@ fn an_asset_area_asked_for_anyway_names_the_supported_games() {
 
 #[test]
 fn pictures_lie_below_the_key_of_their_game() {
-    for game in Game::ALL {
+    for game in assets::GAMES {
         let mut v = asset("WEAPON_PISTOL", "", "pistol");
         (v.game, v.category) = (game, Category::Weapons);
         assert_eq!(relative(&v), format!("{}/weapons/weapon_pistol.webp", game.key()));

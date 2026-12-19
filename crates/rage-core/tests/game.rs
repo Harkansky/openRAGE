@@ -1,4 +1,5 @@
 //! Telling the games apart by the files of a game folder.
+#![allow(clippy::disallowed_methods)] // these tests are of `Game::programs` itself
 
 use std::fs;
 use std::path::{Path, PathBuf};

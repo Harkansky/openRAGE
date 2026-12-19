@@ -46,10 +46,6 @@ impl Source for Gta6 {
         "GTA VI"
     }
 
-    fn is_dir(&self, dir: &Path) -> bool {
-        crate::detect::is_gta6_dir(dir)
-    }
-
     fn open(&self, _game_dir: &Path) -> Result<Option<Arc<GtaVKeys>>> {
         crate::rpf9::register(Arc::new(|_| {}));
         Ok(None)

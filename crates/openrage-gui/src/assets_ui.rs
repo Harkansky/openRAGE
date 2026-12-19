@@ -158,7 +158,7 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
 /// shows its areas only for games with a catalogue; if one of them is on
 /// screen and the new game has none, the file explorer takes its place.
 pub(crate) fn game_opened(ui: &AppWindow) {
-    let game = with_app(|a| a.game_dir.as_deref().and_then(Game::of));
+    let game = with_app(|a| a.game_dir.as_deref().and_then(assets::game_of));
     let available = game.is_some();
     with_state(|s| {
         s.stop_pictures.store(true, Ordering::Relaxed);
@@ -178,14 +178,14 @@ fn section_chosen(ui: &AppWindow, section: i32) {
     let Some(category) = category_of(section) else { return };
     with_state(|s| s.current = category);
     let dir = with_app(|a| a.game_dir.clone());
-    let Some((dir, game)) = dir.and_then(|d| Game::of(&d).map(|g| (d, g))) else {
+    let Some((dir, game)) = dir.and_then(|d| assets::game_of(&d).map(|g| (d, g))) else {
         ui.set_asset_state(STATE_UNAVAILABLE);
         return;
     };
     crate::tour::assets::offer(ui);
     pack::shown(ui, game);
     let (fresh, reading) = with_shelf(|s| (s.game.as_deref() == Some(dir.as_path()), s.reading));
-    if game.source().mods() {
+    if assets::source(game).is_some_and(|s| s.mods()) {
         check_mods(ui, dir.clone());
     }
     if fresh {
@@ -356,14 +356,12 @@ fn missing(list: &[Asset], shown: &[usize]) -> Vec<Asset> {
 }
 
 fn file_name(v: &Asset) -> String {
-    format!("{}.webp", v.game.source().picture_name(v).to_ascii_lowercase())
+    format!("{}.webp", v.source().picture_name(v).to_ascii_lowercase())
 }
 
 /// Where the picture of `v` lies below a picture folder: each game has its own.
 fn relative(v: &Asset) -> String {
-    thumbs::relative_path(v.game.key(), v.category, &v.game.source().picture_name(v))
-        .to_string_lossy()
-        .replace('\\', "/")
+    thumbs::relative_path(v.game.key(), v.category, &v.source().picture_name(v)).to_string_lossy().replace('\\', "/")
 }
 
 fn fields(list: &[(String, String)]) -> ModelRc<AssetField> {

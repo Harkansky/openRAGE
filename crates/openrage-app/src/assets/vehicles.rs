@@ -345,7 +345,7 @@ pub fn asset(v: Vehicle) -> super::Asset {
     let mut ids = vec![("handling".to_owned(), v.handling_id.clone())];
     ids.extend(super::file_rows(v.model_path.as_ref(), &v.meta_path));
     super::Asset {
-        game: super::Game::Gta5,
+        game: super::GTA5,
         category: super::Category::Vehicles,
         stats: stats(&v),
         ids,

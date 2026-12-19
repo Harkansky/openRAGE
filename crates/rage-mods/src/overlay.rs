@@ -22,12 +22,14 @@ pub const UPDATE_FOLDER: &str = "update";
 pub const LML_REPLACE_FOLDER: &str = "lml/replace";
 
 /// Whether `game_dir` holds Red Dead Redemption 2 (`RDR2.exe`).
+#[allow(clippy::disallowed_methods)] // reads the programs of one folder: see clippy.toml
 pub fn is_rdr2(game_dir: &Path) -> bool {
     Game::programs(game_dir).contains(&Game::Rdr2)
 }
 
 /// The overlay folder's name for the game in `game_dir`: `update` for GTA IV
 /// (the folder holding `GTAIV.exe`), `lml/replace` for RDR2, `mods` otherwise.
+#[allow(clippy::disallowed_methods)] // reads the programs of one folder: see clippy.toml
 pub fn folder_name(game_dir: &Path) -> &'static str {
     match prefer(&Game::programs(game_dir), &["gta4", "rdr2"]) {
         Some(Game::Gta4) => UPDATE_FOLDER,

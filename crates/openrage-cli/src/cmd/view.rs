@@ -175,7 +175,7 @@ pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: O
     }
     let dict = openrage_app::anim::load_clips(game_dir, keys, path)?;
     outln!("{} clips, {} animations", dict.clips.len(), dict.animations.len());
-    if openrage_app::detect::is_gta6_dir(game_dir) {
+    if openrage_app::detect::game_of(game_dir, &["gta6"]) == Some(openrage_app::batch::Game::Gta6) {
         for model in openrage_app::gta6_models::animation_models(game_dir, path, &dict) {
             outln!("fits {model}");
         }
@@ -301,7 +301,7 @@ pub(crate) fn cmd_gta4_replace_sounds(
     wavs: &[PathBuf],
     save: Option<&Path>,
 ) -> Result<()> {
-    if !openrage_app::gta4::is_gta4_dir(game_dir) {
+    if !(openrage_app::detect::game_of(game_dir, &["gta4"]) == Some(openrage_app::batch::Game::Gta4)) {
         bail!("--replace works for GTA IV's sounds");
     }
     let (data, name) = gta4_sound_file(game_dir, path)?;
@@ -783,7 +783,8 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
 
 fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     use openrage_app::texttable::{self, Kind};
-    let yldb = texttable::is_rdr2_text_table(path) && openrage_app::detect::is_rdr2_dir(game_dir);
+    let yldb = texttable::is_rdr2_text_table(path)
+        && openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(openrage_app::batch::Game::Rdr2);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
     let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
