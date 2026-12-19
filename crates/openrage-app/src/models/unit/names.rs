@@ -174,6 +174,34 @@ fn clothing_wears_its_diffuse_texture_whatever_the_model_calls_it() {
     assert!(model.texture(d, "hat_normal").is_some());
 }
 
+/// The base textures of clothing whose materials ask for `bases` and that holds `inside`, wearing `variants` in turn.
+fn worn_bases(bases: &[&str], inside: &[&str], variants: &[&[&str]]) -> Vec<String> {
+    let pictures = |names: &[&str]| dictionary(names.iter().map(|n| texture(n, 1, 1, &[1; 4])).collect());
+    let mut d = drawable(bases.iter().map(|b| shader(1, &[*b])).collect(), vec![triangle(0)]);
+    d.textures = Some(pictures(inside));
+    let mut drawables = vec![("lowr_004_u".to_owned(), d)];
+    for names in variants {
+        dress_component(&mut drawables, &pictures(names));
+    }
+    drawables[0].1.shaders.iter().map(|s| s.base_texture().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn a_variant_leaves_the_pictures_inside_the_model_alone() {
+    let strip = ["reflective"];
+    assert_eq!(worn_bases(&["lowr_a", "reflective"], &strip, &[&["lowr_a"], &["lowr_b"]]), ["lowr_b", "reflective"]);
+    assert_eq!(worn_bases(&["missing", "reflective"], &strip, &[&["lowr_a"]]), ["lowr_a", "reflective"]);
+    // Nothing else could show the variant: the first material does.
+    assert_eq!(worn_bases(&["jacket"], &["jacket"], &[&["ambulance"], &["police"]]), ["police"]);
+    assert_eq!(worn_bases(&["jacket", "logo"], &["jacket", "logo"], &[&["a"], &["b"]]), ["b", "logo"]);
+}
+
+#[test]
+fn a_variant_of_several_textures_is_matched_by_name_then_by_its_colour_picture() {
+    let variant: &[&str] = &["hair_n", "hair", "hair_s", "band"];
+    assert_eq!(worn_bases(&["band", "other"], &[], &[variant]), ["band", "hair"]);
+}
+
 #[test]
 fn the_texture_variants_of_clothing_are_listed_by_letter() {
     let files = ["m^hat_diff_000_b.ytd", "m^hat_000.ydd", "M^Hat_Diff_000_a.YTD", "m^hat_diff_001_a.ytd"];

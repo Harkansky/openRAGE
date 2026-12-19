@@ -1265,18 +1265,30 @@ pub fn load_variant(
     Ok(dict)
 }
 
-/// Puts the texture of `dict` on the drawables as the game does: in place of their base
-/// texture, whatever that is called, and before one of the same name inside the model.
+/// Puts the texture variant `dict` on the drawables. Shaders find their base texture in it by name; those whose
+/// base texture is nowhere (variant `b` is rarely called what the model asks for) show its colour picture.
+/// Pictures inside the model (logos, reflective strips) stay, unless no shader would show the variant.
 fn dress_component(drawables: &mut [(String, Drawable)], dict: &TextureDictionary) {
-    let Some(worn) = dict.textures.first().map(|t| t.name.as_str()) else { return };
+    let colour = dict.textures.iter().find(|t| !drawable::named_like_a_map(&t.name)).or(dict.textures.first());
+    let Some(worn) = colour.map(|t| t.name.as_str()) else { return };
+    let has = |dict: &TextureDictionary, name: &str| dict.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name));
     for (_, d) in drawables {
+        let inside = |name: &str| !has(dict, name) && d.textures.as_ref().is_some_and(|own| has(own, name));
+        let mut bases = d.shaders.iter().filter_map(|s| s.base_texture());
+        let first = bases.next().filter(|b| inside(b) && bases.all(inside)).map(str::to_owned);
         for shader in &mut d.shaders {
             let Some(base) = shader.base_texture().map(str::to_owned) else { continue };
+            if has(dict, &base) || (inside(&base) && first.as_ref() != Some(&base)) {
+                continue;
+            }
             let samplers = shader.samplers.iter_mut().map(|(_, n)| n);
             shader.textures.iter_mut().chain(samplers).filter(|n| **n == base).for_each(|n| *n = worn.to_owned());
         }
+        // The variant's pictures come before those of the same name inside the model.
         if let Some(own) = &mut d.textures {
-            own.textures.retain(|t| !t.name.eq_ignore_ascii_case(worn));
+            let shown =
+                |name: &str| d.shaders.iter().filter_map(|s| s.base_texture()).any(|b| b.eq_ignore_ascii_case(name));
+            own.textures.retain(|t| !(has(dict, &t.name) && shown(&t.name)));
         }
     }
 }
