@@ -49,3 +49,12 @@ fn channels_stay_apart_and_the_same_rate_is_untouched() {
     assert!(out.samples.chunks(2).skip(50).take(500).all(|f| f[0] == 1000), "a constant stays constant");
     assert_eq!(stereo.resampled(44100).samples, stereo.samples);
 }
+
+#[test]
+fn stereo_is_mixed_to_the_average() {
+    let stereo = Pcm { sample_rate: 8000, channels: 2, samples: vec![1000, 3000, -5, -6, 32767, 32767] };
+    let mono = stereo.mixed_to_mono();
+    assert_eq!((mono.channels, mono.sample_rate), (1, 8000));
+    assert_eq!(mono.samples, [2000, -6, 32767]);
+    assert_eq!(mono.mixed_to_mono().samples, [2000, -6, 32767]);
+}

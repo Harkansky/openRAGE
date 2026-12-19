@@ -375,3 +375,14 @@ fn a_wav_of_another_sample_rate_is_converted_to_the_channels() {
     let err = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 1, 44100, &tone(4000, 40))], WavsTo::Sound(0x200));
     assert!(err.unwrap_err().to_string().contains("cannot write music.awc"));
 }
+
+#[test]
+fn a_stereo_wav_is_mixed_down_for_a_stream_channel() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    let both: Vec<i16> = (0..1000).flat_map(|_| [6000, -2000]).collect();
+    let out = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 2, 48000, &both)], WavsTo::Sound(0x201)).unwrap();
+    assert_eq!(out.notes[0], "x.wav has 2 channels and is mixed down to mono");
+    let back = Awc::parse(out.data, None).unwrap().decode_stream().unwrap();
+    let level = back.samples.iter().skip(1).step_by(2).nth(900).copied().unwrap();
+    assert!((i32::from(level) - 2000).abs() < 200, "{level}");
+}

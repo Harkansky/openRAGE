@@ -98,10 +98,17 @@ fn replace_stream_channels(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)]
     // A WAV that names no channel cannot be added: a stream has the channels it has.
     let to = if to == WavsTo::NamedOrNew { WavsTo::Named(None) } else { to };
     let ids = assign(awc, awc_name, &names, to)?;
-    let pcms = wavs.iter().map(|(name, data)| read_mono(name, data)).collect::<Result<Vec<Pcm>>>()?;
+    let mut notes = Vec::new();
+    let mut pcms = Vec::with_capacity(wavs.len());
+    for (name, data) in wavs {
+        let pcm = rage_formats::wav::read_wav(data).with_context(|| format!("cannot read {name}"))?;
+        if pcm.channels > 1 {
+            notes.push(format!("{name} has {} channels and is mixed down to mono", pcm.channels));
+        }
+        pcms.push(pcm.mixed_to_mono());
+    }
     let mut channels = Vec::with_capacity(ids.len());
     let mut changes = Vec::with_capacity(ids.len());
-    let mut notes = Vec::new();
     for ((id, pcm), source) in ids.iter().zip(&pcms).zip(&names) {
         let Some((channel, sound)) = awc.sounds.iter().enumerate().find(|(_, s)| s.id == *id) else {
             bail!("{awc_name} has no channel {id:08x}")

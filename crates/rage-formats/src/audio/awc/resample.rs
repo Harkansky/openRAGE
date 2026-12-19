@@ -6,6 +6,23 @@ use super::Pcm;
 const LOBES: f64 = 16.0;
 
 impl Pcm {
+    /// The audio as mono: the channels' average (as is when it already is mono).
+    pub fn mixed_to_mono(&self) -> Pcm {
+        let channels = usize::from(self.channels);
+        if channels <= 1 {
+            return self.clone();
+        }
+        let mix = |frame: &[i16]| {
+            let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
+            (f64::from(sum) / channels as f64).round() as i16
+        };
+        Pcm {
+            sample_rate: self.sample_rate,
+            channels: 1,
+            samples: self.samples.chunks_exact(channels).map(mix).collect(),
+        }
+    }
+
     /// The audio at another sample rate (mono or interleaved: each channel on its own).
     pub fn resampled(&self, rate: u32) -> Pcm {
         let channels = usize::from(self.channels.max(1));
