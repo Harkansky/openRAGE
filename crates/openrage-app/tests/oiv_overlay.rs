@@ -25,7 +25,21 @@ fn pack(files: &[(&str, &[u8])]) -> Vec<u8> {
     w.build().unwrap()
 }
 
+/// Gives this test binary its own config folder (the write target is a setting), before any
+/// test reads it: every test starts with a fake game.
+fn own_config() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let config = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("openrage-app-oiv-overlay-config-{}", std::process::id()));
+        // SAFETY: runs once, before any test of this binary reads the environment; the other
+        // tests wait in `call_once` until it is done.
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", config) };
+    });
+}
+
 fn fake_game(name: &str) -> Scratch {
+    own_config();
     let game = Scratch::new(name);
     game.write("GTA5.exe", b"");
     game.write("update/update.rpf", &pack(&[("common/data/dlclist.xml", DLCLIST)]));
@@ -220,4 +234,57 @@ fn absolute_paths_stay_blocked() {
         assert!(install(game.path(), None, &pkg).is_err());
     }
     assert!(!game.join("mods").exists());
+}
+
+#[test]
+fn names_ending_in_a_dot_or_space_are_blocked() {
+    let game = fake_game("trailing-dot");
+    for target in [r"update.\x64\dlcpacks\car\dlc.rpf.", r"update\x64\dlcpacks\car \dlc.rpf", r"scripts \trainer.dll"] {
+        let pkg = package(&format!(r#"<add source="d">{target}</add>"#), &[("d", b"d")]);
+        let plan = preview(game.path(), None, &pkg).unwrap();
+        assert!(plan.blockers.iter().any(|b| b.contains("ending in a dot or space")), "{target}: {:?}", plan.blockers);
+        assert!(install(game.path(), None, &pkg).is_err(), "{target}");
+    }
+    assert!(!game.join("mods").exists());
+    assert!(!game.join("update.").exists() && !game.join("scripts").exists());
+}
+
+#[test]
+fn loose_files_for_rdr2_are_refused_before_anything_is_written() {
+    let game = fake_game("rdr2");
+    game.write("RDR2.exe", b"");
+    game.write("readme.txt", b"readme");
+    let before = game_files(game.path());
+    let content = r#"<add source="d">x64\data\new.meta</add><add source="d">plugin.asi</add>
+        <delete>readme.txt</delete>
+        <archive path="x64\new.rpf" createIfNotExist="True" type="RPF7"><add source="d">a.txt</add></archive>"#;
+    let pkg = package(content, &[("d", b"d")]);
+    let plan = preview(game.path(), None, &pkg).unwrap();
+    let rdr2 = plan.blockers.iter().filter(|b| b.contains("Red Dead Redemption 2")).count();
+    assert_eq!(rdr2, 4, "{:?}", plan.blockers);
+    assert!(install(game.path(), None, &pkg).is_err());
+    assert_eq!(game_files(game.path()), before, "nothing was written");
+    assert!(!game.join("lml").exists() && !game.join("mods").exists());
+}
+
+#[test]
+fn plugin_files_next_to_the_game_are_updated_in_place_and_put_back() {
+    let game = fake_game("plugin-update");
+    game.write("dinput8.dll", b"old loader");
+    game.write("scripts/Trainer.dll", b"old script");
+    let content = r#"<add source="l">dinput8.dll</add><add source="s">scripts\trainer.dll</add>"#;
+    let pkg = package(content, &[("l", b"new loader"), ("s", b"new script")]);
+    let plan = preview(game.path(), None, &pkg).unwrap();
+    assert!(
+        plan.steps.iter().all(|s| s.detail == "in the game folder (uninstalling puts the original back)"),
+        "{:?}",
+        plan.steps
+    );
+    install(game.path(), None, &pkg).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), b"new loader");
+    assert_eq!(std::fs::read(game.join("scripts/Trainer.dll")).unwrap(), b"new script", "the game's casing is kept");
+    assert!(!game.join("mods/dinput8.dll").exists() && !game.join("mods/scripts").exists());
+    uninstall(game.path(), "Car 1.0").unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), b"old loader");
+    assert_eq!(std::fs::read(game.join("scripts/Trainer.dll")).unwrap(), b"old script");
 }
