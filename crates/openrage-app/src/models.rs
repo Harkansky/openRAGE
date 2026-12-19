@@ -71,6 +71,10 @@ pub struct LoadedModel {
     pub expressions: Vec<rage_formats::expression::Expression>,
     /// An RDR2 ped put together from one of its outfits.
     pub ped: Option<PedOutfit>,
+    /// The texture variants of a ped component or prop: (`b_uni`, file name), see [`load_variant`].
+    pub variants: Vec<(String, String)>,
+    /// The variant it wears (index into `variants`).
+    pub variant: usize,
     /// Material index per drawable and shader.
     shader_material: Vec<Vec<usize>>,
     /// A GTA V vehicle's colour combinations (`carvariations`).
@@ -152,6 +156,8 @@ impl LoadedModel {
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
+            variants: Vec::new(),
+            variant: 0,
         };
         model.collect_materials();
         model
@@ -175,6 +181,8 @@ impl LoadedModel {
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
+            variants: Vec::new(),
+            variant: 0,
         };
         model.collect_materials();
         Some(model)
@@ -325,6 +333,23 @@ impl LoadedModel {
     pub fn add_textures(&mut self, name: String, dict: TextureDictionary) {
         self.external.push((name, dict));
         self.collect_materials();
+    }
+
+    /// The textures of the variant the model wears.
+    pub fn worn(&self) -> Option<&TextureDictionary> {
+        let (_, file) = self.variants.get(self.variant)?;
+        self.external.iter().find(|(n, _)| n == file).map(|(_, d)| d)
+    }
+
+    /// Puts texture variant `index` (read with [`load_variant`]) on the model in place of the worn one.
+    pub fn wear(&mut self, index: usize, dict: TextureDictionary) {
+        let Some((_, file)) = self.variants.get(index).cloned() else { return };
+        if let Some((_, old)) = self.variants.get(self.variant) {
+            self.external.retain(|(n, _)| n != old);
+        }
+        dress_component(&mut self.drawables, &dict);
+        self.variant = index;
+        self.add_textures(file, dict);
     }
 
     /// Takes away the dictionaries called `name` (added with [`ADDED_PREFIX`]) and sorts the materials again.
@@ -903,6 +928,8 @@ fn assembled_model(
         skeleton,
         expressions: Vec::new(),
         ped: None,
+        variants: Vec::new(),
+        variant: 0,
     };
     model.collect_materials();
     model
@@ -1017,6 +1044,19 @@ enum Place<'a> {
 }
 
 impl Place<'_> {
+    /// The names of the files next to the file, itself included.
+    fn names(&self) -> Vec<String> {
+        match self {
+            Place::Archive(rpf, id) => {
+                let dir = rpf.entry(*id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
+                rpf.children(dir).map(|c| rpf.entry(c).name.clone()).collect()
+            }
+            Place::Disk(dir) => std::fs::read_dir(dir)
+                .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+                .unwrap_or_default(),
+        }
+    }
+
     /// The resource `name` next to the file.
     fn sibling(&self, name: &str) -> Option<rage_resource::Resource> {
         match self {
@@ -1084,6 +1124,13 @@ fn load_gta5(
     let vehicle = lower.ends_with(".yft") && skeleton.as_ref().is_some_and(|s| s.find_name("chassis").is_some());
     let mut model = assembled_model((drawables, parts), external, skeleton);
     model.liveries = liveries;
+    if lower.ends_with(".ydd") {
+        model.variants = component_variants(&stem, file.place.names());
+        let first = model.variants.first().and_then(|(_, f)| file.place.sibling(f));
+        if let Some(dict) = first.and_then(|r| rage_formats::ytd::parse(&r).ok()) {
+            model.wear(0, dict);
+        }
+    }
     // Weapons: their base picture's alpha picks a palette colour, it is no transparency.
     crate::assets::tint::bake_palettes(&mut model);
     if vehicle {
@@ -1179,6 +1226,59 @@ fn fragment_body(f: &Gta5File) -> Result<Gta5Body> {
         fit_to_skeleton(&mut drawables, sk);
     }
     Ok(Gta5Body::Model(Box::new(assembled_model((drawables, parts), textures, skeleton))))
+}
+
+/// How the diffuse textures of a ped component or prop start: `jbib_000_u` → `jbib_diff_000_`,
+/// `p_head_013` → `p_head_diff_013_`. `None` for other files.
+fn component_diffuse_prefix(stem: &str) -> Option<String> {
+    let lower = stem.to_ascii_lowercase();
+    let bare = lower.strip_suffix("_u").or_else(|| lower.strip_suffix("_r")).unwrap_or(&lower);
+    let (component, number) = bare.rsplit_once('_')?;
+    let numbered = number.len() == 3 && number.bytes().all(|b| b.is_ascii_digit());
+    numbered.then(|| format!("{component}_diff_{number}_"))
+}
+
+/// The texture variants (`…_diff_000_a….ytd`) of a ped component or prop among `files`, in order:
+/// what tells each apart (`a`, `b_uni`) and its file name.
+fn component_variants(stem: &str, files: Vec<String>) -> Vec<(String, String)> {
+    let Some(prefix) = component_diffuse_prefix(stem) else { return Vec::new() };
+    let label = |n: &str| Some(n.to_ascii_lowercase().strip_prefix(&prefix)?.strip_suffix(".ytd")?.to_owned());
+    let mut variants: Vec<_> = files.into_iter().filter_map(|n| Some((label(&n)?, n))).collect();
+    variants.sort();
+    variants
+}
+
+/// Reads a texture variant of the model `vpath` (a file name of [`LoadedModel::variants`]).
+pub fn load_variant(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    vpath: &str,
+    file: &str,
+) -> Result<TextureDictionary> {
+    let folder = vpath.rfind(['/', '\\']).map_or("", |i| &vpath[..=i]);
+    let dict = match rage_mods::resolve(game_dir, &format!("{folder}{file}"), keys)?.0 {
+        Node::ArchiveFile(rpf, id) => rage_formats::ytd::parse(&rpf.read_resource(id)?)?,
+        Node::PlainFile(path) => crate::textures::loose_dictionary(&path)?,
+        _ => bail!("{file} is not a GTA V texture dictionary"),
+    };
+    anyhow::ensure!(!dict.textures.is_empty(), "{file} holds no textures");
+    Ok(dict)
+}
+
+/// Puts the texture of `dict` on the drawables as the game does: in place of their base
+/// texture, whatever that is called, and before one of the same name inside the model.
+fn dress_component(drawables: &mut [(String, Drawable)], dict: &TextureDictionary) {
+    let Some(worn) = dict.textures.first().map(|t| t.name.as_str()) else { return };
+    for (_, d) in drawables {
+        for shader in &mut d.shaders {
+            let Some(base) = shader.base_texture().map(str::to_owned) else { continue };
+            let samplers = shader.samplers.iter_mut().map(|(_, n)| n);
+            shader.textures.iter_mut().chain(samplers).filter(|n| **n == base).for_each(|n| *n = worn.to_owned());
+        }
+        if let Some(own) = &mut d.textures {
+            own.textures.retain(|t| !t.name.eq_ignore_ascii_case(worn));
+        }
+    }
 }
 
 /// Textures usually live next to the model: adder.yft → adder.ytd (+ vehshare.ytd for vehicles).
@@ -1985,6 +2085,8 @@ pub fn load_gta4_members(game: &Path, vpath: &str, wanted: &[(String, u32)]) -> 
             skeleton: d.skeleton.clone(),
             expressions: Vec::new(),
             ped: None,
+            variants: Vec::new(),
+            variant: 0,
         };
         model.collect_materials();
         out.push((name.clone(), model));

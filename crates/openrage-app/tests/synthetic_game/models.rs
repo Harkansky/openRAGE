@@ -82,3 +82,14 @@ fn a_loose_texture_dictionary_is_read() {
     assert_eq!(dict.textures[0].name, "t");
     assert!(openrage_app::textures::loose_dictionary(&game.root.join("loose/model.ydr")).is_err());
 }
+
+#[test]
+fn a_texture_variant_is_read_from_next_to_the_model() {
+    let game = game();
+    game.put("loose/hat_diff_000_b.ytd", &ytd_file());
+    for model in ["loose/hat_000.ydd", "models.rpf/hat_000.ydd"] {
+        let file = if model.starts_with("loose") { "hat_diff_000_b.ytd" } else { "textures.ytd" };
+        assert_eq!(models::load_variant(&game.root, None, model, file).unwrap().textures[0].name, "t");
+        assert!(models::load_variant(&game.root, None, model, "missing.ytd").is_err());
+    }
+}
