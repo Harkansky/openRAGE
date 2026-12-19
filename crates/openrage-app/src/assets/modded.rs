@@ -168,7 +168,7 @@ mod tests {
     fn only_games_that_load_mods_have_changed_assets() {
         let mods = Mods::from_changes(&[change("mods.rpf", ChangeKind::NewFile, false)], |_| None);
         let of = |game| Asset { game, ..asset("mods.rpf/car.yft") };
-        assert!(mods.changed(&of(crate::assets::Game::Gta5)).is_some());
+        assert!(mods.changed(&of(crate::assets::GTA5)).is_some());
         assert_eq!(mods.changed(&of(crate::assets::Game::Gta6)), None);
     }
 
