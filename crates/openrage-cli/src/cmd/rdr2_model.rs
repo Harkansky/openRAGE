@@ -92,19 +92,9 @@ fn read_obj(obj: &Path, o: &ReplaceOptions) -> Result<Vec<openrage_app::obj::Obj
     Ok(meshes)
 }
 
-pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &ReplaceOptions) -> Result<()> {
-    check_options(vpath, o)?;
-    let Some(out) = o.out else { bail!("--out is needed") };
-    let (file, template) = read_template(node, vpath)?;
-    let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
-    let meshes = meshes_of(&read_obj(obj, o)?, &usable, o.shader);
-    if rage_formats::ydr_write::is_skinned_rdr2(&template)? {
-        eprintln!(
-            "warning: the drawable is skinned; every vertex of the new meshes is bound to the bones like the \
-             first vertex of the original, so it moves as one piece"
-        );
-    }
-    for (material, mesh) in &meshes {
+/// Lists the meshes with the shader each material goes to.
+fn print_meshes(meshes: &[(String, rage_formats::ydr_write::NewMesh)]) {
+    for (material, mesh) in meshes {
         outln!(
             "material {material:<24} → shader {} ({} vertices, {} triangles)",
             mesh.shader,
@@ -112,6 +102,27 @@ pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &Rep
             mesh.indices.len() / 3
         );
     }
+}
+
+/// Says that the new vertices of a skinned template are bound like its first vertex.
+fn warn_if_skinned(template: &rage_resource::Resource) -> Result<()> {
+    if rage_formats::ydr_write::is_skinned_rdr2(template)? {
+        eprintln!(
+            "warning: the drawable is skinned; every vertex of the new meshes is bound to the bones like the \
+             first vertex of the original, so it moves as one piece"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &ReplaceOptions) -> Result<()> {
+    check_options(vpath, o)?;
+    let Some(out) = o.out else { bail!("--out is needed") };
+    let (file, template) = read_template(node, vpath)?;
+    let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
+    let meshes = meshes_of(&read_obj(obj, o)?, &usable, o.shader);
+    warn_if_skinned(&template)?;
+    print_meshes(&meshes);
     let new: Vec<_> = meshes.into_iter().map(|(_, m)| m).collect();
     let bytes = build_file(&file, &rage_formats::ydr_write::replace_meshes_rdr2(&template, &new)?)?;
     fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
