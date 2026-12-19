@@ -109,8 +109,17 @@ pub fn game_name(dir: &Path) -> Option<&'static str> {
 
 /// The game in `dir`; for a folder with the programs of several games the
 /// first in the order of `keys` (see [`rage_core::game::prefer`]).
+///
+/// GTA VI counts only as the sole game of the folder: a stray GTA VI program
+/// next to another game's is not the game that is open (as `is_gta6_dir`
+/// always said), whatever `keys` ask for.
 pub fn game_of(dir: &Path, keys: &[&str]) -> Option<Game> {
-    prefer(Game::detect(dir).candidates(), keys)
+    let found = Game::detect(dir);
+    let mut held = found.candidates().to_vec();
+    if held.len() > 1 {
+        held.retain(|g| *g != Game::Gta6);
+    }
+    prefer(&held, keys)
 }
 
 /// Adds the archives (files with one of `extensions`) below `dir` to `out`,
