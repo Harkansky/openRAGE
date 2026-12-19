@@ -529,8 +529,10 @@ pub(crate) enum Command {
         replace: Vec<PathBuf>,
         /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as
         /// `CHANNEL=FILE.wav` (repeatable; channels count from 0, as `openrage audio` lists them).
-        /// The WAV is mono, 16-bit, at the channel's sample rate and not longer than the channel; a
-        /// shorter one is followed by silence. The other channels stay as they are.
+        /// A WAV with several channels is mixed down to mono, and another sample rate is converted to
+        /// the channel's (8-, 16-, 24- and 32-bit PCM and 32-bit float are read). It must not be
+        /// longer than the channel; a shorter one is followed by silence. Each channel is given once;
+        /// the other channels stay as they are.
         #[arg(long, value_name = "CHANNEL=WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace_channel: Vec<String>,
         /// With --replace or --replace-channel: write the changed file here and leave the game alone.
