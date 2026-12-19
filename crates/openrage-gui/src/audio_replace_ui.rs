@@ -57,7 +57,9 @@ impl Locked {
 /// Whether the sounds of `awc` (of the game in `game_dir`) can be changed, or why not.
 pub(crate) fn locked(awc: &Awc, game_dir: Option<&Path>) -> Option<Locked> {
     use rage_formats::awc::WriteError;
-    if game_dir.is_some_and(|d| matches!(openrage_app::detect::game_of(d, &["rdr2", "gta6"]), Some(Game::Rdr2 | Game::Gta6))) {
+    if game_dir
+        .is_some_and(|d| matches!(openrage_app::detect::game_of(d, &["rdr2", "gta6"]), Some(Game::Rdr2 | Game::Gta6)))
+    {
         return Some(Locked::OtherGame);
     }
     match awc.writable() {
