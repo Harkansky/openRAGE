@@ -64,7 +64,7 @@ fn actions(report: &Report) -> Vec<String> {
 const UPDATE: &str = r#"<archive path="update\update.rpf" createIfNotExist="False" type="RPF7">"#;
 
 #[test]
-fn a_game_file_that_is_edited_is_copied_to_the_mods_folder() {
+fn a_file_next_to_the_game_is_edited_in_place_and_put_back_on_uninstall() {
     let game = fake_game("loose-edit");
     let pkg = package(
         r#"<text path="readme.txt" createIfNotExist="False"><replace line="two" condition="Equal">2</replace></text>"#,
@@ -74,12 +74,13 @@ fn a_game_file_that_is_edited_is_copied_to_the_mods_folder() {
     // A loose edit is listed twice: what the commands do, then where the result goes.
     assert_eq!(actions(&report), ["Edit readme.txt", "Edit readme.txt"]);
     assert_eq!(report.steps[0].detail, "1 text command(s)");
-    assert_eq!(report.steps[1].detail, "in the mods folder");
-    assert_eq!(std::fs::read(game.join("mods/readme.txt")).unwrap(), b"one\n2\n");
-    assert_eq!(std::fs::read(game.join("readme.txt")).unwrap(), b"one\ntwo\n", "the game's own file stays");
+    assert_eq!(report.steps[1].detail, "in the game folder (uninstalling puts the original back)");
+    // Not part of the game's data: loaders read such files from the game folder only.
+    assert_eq!(std::fs::read(game.join("readme.txt")).unwrap(), b"one\n2\n");
+    assert!(!game.join("mods/readme.txt").exists());
     assert_eq!(group_name(&pkg), "Mod 1.0");
     uninstall(game.path(), "Mod 1.0").unwrap();
-    assert!(!game.join("mods/readme.txt").exists());
+    assert_eq!(std::fs::read(game.join("readme.txt")).unwrap(), b"one\ntwo\n", "the original is back");
 }
 
 #[test]
@@ -110,15 +111,15 @@ fn the_encoding_of_a_text_file_survives_an_edit() {
     let game = fake_game("encodings");
     let utf16: Vec<u8> =
         [0xFF, 0xFE].into_iter().chain("one\ntwo\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
-    game.write("wide.txt", &utf16);
-    game.write("bom.txt", b"\xef\xbb\xbfone\n");
-    let content = r#"<text path="wide.txt"><add>three</add></text><text path="bom.txt"><add>two</add></text>"#;
+    game.write("x64/wide.txt", &utf16);
+    game.write("x64/bom.txt", b"\xef\xbb\xbfone\n");
+    let content = r#"<text path="x64\wide.txt"><add>three</add></text><text path="x64\bom.txt"><add>two</add></text>"#;
     install(game.path(), None, &package(content, &[])).unwrap();
-    let wide = std::fs::read(game.join("mods/wide.txt")).unwrap();
+    let wide = std::fs::read(game.join("mods/x64/wide.txt")).unwrap();
     let want: Vec<u8> =
         [0xFF, 0xFE].into_iter().chain("one\ntwo\nthree\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
     assert_eq!(wide, want);
-    assert_eq!(std::fs::read(game.join("mods/bom.txt")).unwrap(), b"\xef\xbb\xbfone\ntwo\n");
+    assert_eq!(std::fs::read(game.join("mods/x64/bom.txt")).unwrap(), b"\xef\xbb\xbfone\ntwo\n");
 }
 
 #[test]
