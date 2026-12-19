@@ -105,7 +105,7 @@ pub enum Location {
     /// An opened texture dictionary (`.ytd`); items are its textures in order.
     Textures {
         dict: Arc<rage_formats::ytd::TextureDictionary>,
-        /// The textures of a particle dictionary (`.ypt`): shown and exported, not changed.
+        /// The textures of a particle dictionary (`.ypt`) or a loose file: shown and exported, not changed.
         read_only: bool,
     },
     /// An opened audio container (`.awc`); items are its sounds (or its one
@@ -137,6 +137,11 @@ pub fn is_loose_gta5(path: &Path) -> bool {
     let name = path.to_string_lossy();
     (openrage_app::textures::gta5_model_ext(&name).is_some() || name.to_ascii_lowercase().ends_with(".ytd"))
         && openrage_app::textures::is_loose_resource(path)
+}
+
+/// Whether `listing` shows the textures of a loose file, which cannot be changed.
+pub fn is_loose_textures(listing: &Listing) -> bool {
+    matches!(listing.location, Location::Textures { read_only: true, .. }) && !is_particles(&listing.vpath)
 }
 
 /// GTA VI texture pools (`.ttpf`): they open as folders of [`POOL_PAGE`]

@@ -5,7 +5,7 @@ use super::TextureAction;
 use crate::*;
 use rage_formats::ytd_write::{Edit, EditResult};
 
-/// Whether the open texture list can only be viewed (particle dictionaries).
+/// Whether the open texture list can only be viewed (particle dictionaries, loose files).
 pub(super) fn read_only_textures() -> bool {
     with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Textures { read_only: true, .. })))
 }

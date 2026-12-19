@@ -93,3 +93,21 @@ fn a_texture_variant_is_read_from_next_to_the_model() {
         assert!(models::load_variant(&game.root, None, model, "missing.ytd").is_err());
     }
 }
+
+#[test]
+fn only_a_regular_file_is_read_as_a_loose_resource() {
+    let game = game();
+    game.put("loose/folder.ytd/a.txt", b"");
+    let folder = game.root.join("loose/folder.ytd");
+    assert!(!openrage_app::textures::is_loose_resource(&folder));
+    let e = openrage_app::textures::loose_dictionary(&folder).unwrap_err().to_string();
+    assert!(e.ends_with("folder.ytd is not a file"), "{e}");
+    // A device that never ends.
+    #[cfg(unix)]
+    {
+        let zero = game.root.join("loose/zero.ytd");
+        std::os::unix::fs::symlink("/dev/zero", &zero).unwrap();
+        assert!(!openrage_app::textures::is_loose_resource(&zero));
+        assert!(openrage_app::textures::loose_dictionary(&zero).is_err());
+    }
+}

@@ -945,7 +945,7 @@ fn load_model(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Resu
             load_gta5(game_dir, keys, Place::Archive(&rpf, id), &rpf.entry(id).name, &rpf.read_resource(id)?)
         }
         Node::PlainFile(path) if crate::textures::is_loose_resource(&path) => {
-            let res = rage_resource::Resource::from_rsc7(&std::fs::read(&path)?)?;
+            let res = crate::textures::loose_resource(&path)?;
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             load_gta5(game_dir, keys, Place::Disk(path.parent().unwrap_or(Path::new(""))), &name, &res)
         }
@@ -1064,10 +1064,7 @@ impl Place<'_> {
                 let dir = rpf.entry(*id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
                 rpf.read_resource(rpf.find_child(dir, name)?).ok()
             }
-            Place::Disk(dir) => {
-                let path = rage_rpf::vfs::find_case_insensitive(dir, name)?;
-                rage_resource::Resource::from_rsc7(&std::fs::read(path).ok()?).ok()
-            }
+            Place::Disk(dir) => crate::textures::loose_resource(&rage_rpf::vfs::find_case_insensitive(dir, name)?).ok(),
         }
     }
 }

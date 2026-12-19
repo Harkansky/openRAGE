@@ -48,16 +48,30 @@ fn not_in_archive(vpath: &str) -> String {
     format!("{vpath} is not a file inside an archive")
 }
 
+/// Largest loose resource that is read.
+const MAX_LOOSE_BYTES: u64 = 512 << 20;
+
 /// Whether `path` is a GTA V resource lying loose on disk (as in a FiveM `stream` folder).
 pub fn is_loose_resource(path: &Path) -> bool {
     let mut magic = [0u8; 4];
-    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"RSC7"
+    // Opening a pipe would wait for its other end.
+    path.is_file() && std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"RSC7"
+}
+
+/// Reads a loose GTA V resource. Pipes and devices, which may never end, are refused.
+pub(crate) fn loose_resource(path: &Path) -> Result<rage_resource::Resource> {
+    let meta = std::fs::metadata(path)?;
+    anyhow::ensure!(meta.is_file(), "{} is not a file", path.display());
+    anyhow::ensure!(meta.len() <= MAX_LOOSE_BYTES, "{} is too large", path.display());
+    let mut data = Vec::new();
+    std::fs::File::open(path)?.take(MAX_LOOSE_BYTES).read_to_end(&mut data)?;
+    Ok(rage_resource::Resource::from_rsc7(&data)?)
 }
 
 /// The textures of a loose GTA V `.ytd`, or those inside a loose model.
 pub fn loose_dictionary(path: &Path) -> Result<rage_formats::ytd::TextureDictionary> {
     let name = path.to_string_lossy();
-    let res = rage_resource::Resource::from_rsc7(&std::fs::read(path)?)?;
+    let res = loose_resource(path)?;
     if gta5_model_ext(&name).is_some() {
         return gta5_model_textures(&res, &name).with_context(|| format!("{name} has no textures of its own"));
     }
