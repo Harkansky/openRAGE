@@ -512,8 +512,14 @@ pub(crate) enum TextureAction {
 /// result into the mods folder (in the background).
 pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
     if texture_edit::read_only_textures() {
+        let loose = with_app(|a| a.listing.as_ref().is_some_and(browser::is_loose_textures));
         ui.set_status(
-            "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet.".into(),
+            if loose {
+                "Textures of loose files can be viewed and extracted, not changed yet."
+            } else {
+                "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
+            }
+            .into(),
         );
         return;
     }

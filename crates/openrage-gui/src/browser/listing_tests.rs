@@ -396,5 +396,6 @@ fn a_loose_gta5_dictionary_opens_like_one_in_an_archive() {
     assert_eq!(find(&l, "fake.ytd").kind, ItemKind::File);
     let (l, _) = list_in(&game_path(&s), "stream/hat.ytd");
     assert!(matches!(l.location, Location::Textures { read_only: true, .. }));
+    assert!(is_loose_textures(&l));
     assert_eq!(names(&l), ["alpha", "beta"]);
 }

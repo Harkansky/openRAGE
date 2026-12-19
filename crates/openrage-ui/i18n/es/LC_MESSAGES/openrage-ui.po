@@ -1935,6 +1935,10 @@ msgid "{} textures"
 msgstr "{} texturas"
 
 #: crates/openrage-ui/ui/windows/main.slint:2941
+msgid "Loose file, read-only"
+msgstr "Archivo suelto, solo lectura"
+
+#: crates/openrage-ui/ui/windows/main.slint:2941
 msgid "Particle textures"
 msgstr "Texturas de partículas"
 
