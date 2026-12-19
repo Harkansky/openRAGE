@@ -40,7 +40,9 @@ fn a_new_dlc_pack_goes_into_the_game_when_that_is_chosen() {
         Some(root) => in_game(std::path::Path::new(&root)),
         None => {
             let root = Scratch::new("oiv-in-game");
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
+            // The test binary as cargo started it.
+            let this_test = std::env::args_os().next().unwrap();
+            let status = std::process::Command::new(this_test)
                 .args(["--exact", "a_new_dlc_pack_goes_into_the_game_when_that_is_chosen", "--nocapture"])
                 .env(CHILD, root.path())
                 .env("XDG_CONFIG_HOME", root.join("config"))
