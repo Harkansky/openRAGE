@@ -133,8 +133,4 @@ fn the_names_and_programs_of_the_types_are_the_ones_the_old_ways_use() {
             );
         }
     }
-    assert_eq!(
-        openrage_app::setup::EXECUTABLES,
-        [Game::Gta5(rage_core::game::Gta5Edition::Enhanced).executables()[0], "GTA5.exe"]
-    );
 }

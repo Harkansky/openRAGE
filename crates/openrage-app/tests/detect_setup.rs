@@ -128,3 +128,19 @@ fn the_key_blob_message_is_an_error_of_its_own() {
     assert!(error.to_string().contains("a CodeWalker key blob (magic.dat) is required"));
     assert!(setup::CODEWALKER_MAGIC_PAGE.starts_with("https://github.com/"));
 }
+
+#[test]
+fn asi_status_reads_the_edition_from_the_programs() {
+    use openrage_app::mods::asi;
+    let s = Scratch::new("asi-edition");
+    s.write("GTA5.exe", b"MZ");
+    assert!(!asi::status(s.path()).unwrap().enhanced);
+    // Enhanced next to Legacy is Enhanced; a BattleEye launcher is not a program of its own.
+    s.write("GTA5_Enhanced.exe", b"MZ");
+    s.write("GTA5_Enhanced_BE.exe", b"MZ");
+    let status = asi::status(s.path()).unwrap();
+    assert!(status.enhanced && status.battleye);
+    let other = Scratch::new("asi-other");
+    other.write("GTAIV.exe", b"MZ");
+    assert!(asi::status(other.path()).unwrap_err().to_string().contains("not a GTA V folder"));
+}
