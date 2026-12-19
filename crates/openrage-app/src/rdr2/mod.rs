@@ -316,7 +316,9 @@ pub fn load_words(game_dir: &Path) -> Vec<String> {
 
 /// The RDR2 game folder a file or folder lies in.
 pub fn game_folder(path: &Path) -> Option<PathBuf> {
-    path.ancestors().find(|d| crate::detect::is_rdr2_dir(d)).map(Path::to_path_buf)
+    path.ancestors()
+        .find(|d| crate::detect::game_of(d, &["rdr2"]) == Some(rage_core::game::Game::Rdr2))
+        .map(Path::to_path_buf)
 }
 
 /// The archive keys saved by `openrage rdr2-keys`; `None` before that.

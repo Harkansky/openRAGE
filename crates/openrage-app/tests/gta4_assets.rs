@@ -64,8 +64,8 @@ fn field<'a>(fields: &'a [(String, String)], name: &str) -> &'a str {
 #[test]
 fn the_folder_is_recognised_as_gta_iv() {
     let g = game("assets4-detect");
-    assert_eq!(Game::of(g.path()), Some(Game::Gta4));
-    assert!(!Game::Gta4.source().picture_pack(), "no pack is offered: none is published");
+    assert_eq!(assets::game_of(g.path()), Some(Game::Gta4));
+    assert!(!assets::source(Game::Gta4).unwrap().picture_pack(), "no pack is offered: none is published");
 }
 
 #[test]
@@ -96,7 +96,8 @@ fn vehicles_of_the_base_game_and_an_episode_stand_side_by_side() {
 #[test]
 fn pictures_of_the_same_name_do_not_meet() {
     let g = game("assets4-pictures");
-    let names: Vec<String> = list(&g, Category::Vehicles).iter().map(|c| Game::Gta4.source().picture_name(c)).collect();
+    let names: Vec<String> =
+        list(&g, Category::Vehicles).iter().map(|c| assets::source(Game::Gta4).unwrap().picture_name(c)).collect();
     assert_eq!(names, ["taxi", "TLAD_taxi", "truck"]);
 }
 

@@ -80,7 +80,7 @@ pub(super) fn wire_pack(ui: &AppWindow) {
 /// The asset explorer came on screen for `game`.
 pub(super) fn shown(ui: &AppWindow, game: Game) {
     let pack = known(game);
-    if !game.source().picture_pack() || pack.state == PACK_LOADING {
+    if !assets::source(game).is_some_and(|s| s.picture_pack()) || pack.state == PACK_LOADING {
         return;
     }
     match with_app(|a| a.cfg.thumb_pack(game.key())) {

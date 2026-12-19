@@ -160,7 +160,7 @@ pub(crate) fn show_setup(ui: &AppWindow, can_cancel: bool) {
         ui.set_setup_magic_path(magic.map(|p| p.display().to_string()).unwrap_or_default().into());
         // Closing goes back to a game that is open and readable.
         let open = a.game_dir.as_deref().is_some_and(|d| {
-            detect::is_gta6_dir(d)
+            detect::game_of(d, &["gta6"]) == Some(Game::Gta6)
                 || a.keys.is_some()
                 || rage_rpf::rpf8::has_default_keys()
                 || rage_rpf::gta4::default_key().is_some()
@@ -181,7 +181,7 @@ pub(crate) fn show_folder_hint(ui: &AppWindow) {
     let hint = if text.trim().is_empty() {
         String::new()
     } else if let Some(name) = detect::game_name(&dir) {
-        if detect::is_gta6_dir(&dir) {
+        if detect::game_of(&dir, &["gta6"]) == Some(Game::Gta6) {
             format!(
                 "Found {name}. Its archives open read-only, with their folders and names if OpenRAGE knows this build of the game. Otherwise only the files that can be recovered are listed, without names, and the first scan can take several minutes. Press Open to continue."
             )

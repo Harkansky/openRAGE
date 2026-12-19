@@ -87,9 +87,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use openrage_app::config::Config;
-use openrage_app::detect::{self, is_rdr2_dir};
+use openrage_app::detect;
 use openrage_app::extract::{extract_entry, human_size};
-use openrage_app::gta4::is_gta4_dir;
 use openrage_app::install::{self, Op};
 use openrage_app::setup::{self, KeyBlobRequired, KeySource};
 use openrage_app::{game_language_from_locale, index_path, load_keys, suggest};
@@ -305,9 +304,9 @@ fn pick_game_dir(cfg: &Config) -> (bool, Option<PathBuf>) {
 /// Registers the games that need it; true when the game can be browsed without the GTA V keys.
 fn register_game_formats(game_dir: Option<&Path>) -> bool {
     game_dir.is_some_and(|d| {
-        (is_rdr2_dir(d) && register_rdr2(d))
-            || (is_gta4_dir(d) && openrage_app::gta4::register(d).is_ok())
-            || detect::is_gta6_dir(d)
+        (detect::game_of(d, &["rdr2"]) == Some(Game::Rdr2) && register_rdr2(d))
+            || (detect::game_of(d, &["gta4"]) == Some(Game::Gta4) && openrage_app::gta4::register(d).is_ok())
+            || detect::game_of(d, &["gta6"]) == Some(Game::Gta6)
     })
 }
 

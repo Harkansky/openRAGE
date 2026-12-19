@@ -151,6 +151,7 @@ fn loads_native(value: &str) -> bool {
 }
 
 /// Reads the facts about the ASI mods of a GTA V folder.
+#[allow(clippy::disallowed_methods)] // reads the programs of one folder: see clippy.toml
 pub fn status(game_dir: &Path) -> Result<Status> {
     let programs = Game::programs(game_dir);
     if !programs.iter().any(|g| matches!(g, Game::Gta5(_))) {

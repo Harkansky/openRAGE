@@ -140,10 +140,10 @@ pub(super) fn thumbs_args(args: &[String]) -> anyhow::Result<ThumbsArgs> {
 pub(crate) fn thumbs_command(args: &[String]) -> anyhow::Result<()> {
     let cfg = Config::load();
     let dir = cfg.default_game.clone().or(cfg.game_dir.clone()).unwrap_or_default();
-    let game = Game::of(&dir).with_context(|| {
+    let game = assets::game_of(&dir).with_context(|| {
         format!("the default game is none of {} (Settings → Game)", assets::supported_games().join(", "))
     })?;
-    let keys = game.source().open(&dir)?;
+    let keys = assets::source(game).with_context(|| "the game has no catalogues")?.open(&dir)?;
     let a = thumbs_args(args)?;
     for category in &a.categories {
         let todo: Vec<Asset> = assets::catalogue(*category, &dir, keys.clone())
