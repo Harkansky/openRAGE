@@ -84,10 +84,56 @@ fn read_mono(name: &str, data: &[u8]) -> Result<Pcm> {
 fn refuse_streams(awc: &Awc, awc_name: &str) -> Result<()> {
     if awc.stream_format.is_some() {
         bail!(
-            "{awc_name} is streamed audio (music, radio, cutscenes); only containers of single sounds can be changed so far"
+            "{awc_name} is streamed audio (music, radio, cutscenes): its channels can be replaced, but sounds \
+             cannot be added or deleted"
         );
     }
     Ok(())
+}
+
+/// The channels of a stream (`awc`) given the audio of WAV files, converted to the channel's sample rate; they
+/// must not be longer than the channel then; the stream keeps its layout, so a shorter one is followed by silence.
+fn replace_stream_channels(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: WavsTo) -> Result<Replaced> {
+    let names: Vec<String> = wavs.iter().map(|(n, _)| n.clone()).collect();
+    // A WAV that names no channel cannot be added: a stream has the channels it has.
+    let to = if to == WavsTo::NamedOrNew { WavsTo::Named(None) } else { to };
+    let ids = assign(awc, awc_name, &names, to)?;
+    let mut notes = Vec::new();
+    let mut pcms = Vec::with_capacity(wavs.len());
+    for (name, data) in wavs {
+        let pcm = rage_formats::wav::read_wav(data).with_context(|| format!("cannot read {name}"))?;
+        if pcm.channels > 1 {
+            notes.push(format!("{name} has {} channels and is mixed down to mono", pcm.channels));
+        }
+        pcms.push(pcm.mixed_to_mono());
+    }
+    let mut channels = Vec::with_capacity(ids.len());
+    let mut changes = Vec::with_capacity(ids.len());
+    for ((id, pcm), source) in ids.iter().zip(&pcms).zip(&names) {
+        let Some((channel, sound)) = awc.sounds.iter().enumerate().find(|(_, s)| s.id == *id) else {
+            bail!("{awc_name} has no channel {id:08x}")
+        };
+        if pcm.sample_rate != sound.sample_rate {
+            notes.push(format!("{source} is converted from {} Hz to {} Hz", pcm.sample_rate, sound.sample_rate));
+        }
+        let pcm = pcm.resampled(sound.sample_rate);
+        changes.push(SoundChange {
+            id: *id,
+            source: source.clone(),
+            old: Some((sound.duration_secs(), sound.sample_rate)),
+            new_secs: pcm.duration_secs(),
+            new_rate: pcm.sample_rate,
+            codec: Codec::Adpcm,
+        });
+        channels.push((channel, pcm.samples));
+    }
+    let new: Vec<(usize, &[i16])> = channels.iter().map(|(c, s)| (*c, s.as_slice())).collect();
+    let data = awc.with_stream_channels_replaced(&new).with_context(|| format!("cannot write {awc_name}"))?;
+    let shorter = changes.iter().any(|c| c.old.is_some_and(|(secs, _)| c.new_secs < secs));
+    if shorter {
+        notes.push("A channel given shorter audio is silent after it".to_owned());
+    }
+    Ok(Replaced { data, changes, notes })
 }
 
 /// Which sounds WAV files go to.
@@ -194,7 +240,9 @@ pub fn replace_with_wavs(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], 
     if wavs.is_empty() {
         bail!("no WAV files");
     }
-    refuse_streams(awc, awc_name)?;
+    if awc.stream_format.is_some() {
+        return replace_stream_channels(awc, awc_name, wavs, to);
+    }
     let names: Vec<String> = wavs.iter().map(|(n, _)| n.clone()).collect();
     let ids = assign(awc, awc_name, &names, to)?;
     let pcms = wavs.iter().map(|(name, data)| read_mono(name, data)).collect::<Result<Vec<Pcm>>>()?;

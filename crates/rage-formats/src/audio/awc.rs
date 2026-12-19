@@ -43,6 +43,7 @@ pub type Decrypt<'a> = &'a dyn Fn(&mut [u8]);
 /// Per channel of a stream, per block: data, samples to skip, samples.
 type StreamBlocks<'a> = Vec<Vec<(&'a [u8], usize, usize)>>;
 
+mod resample;
 mod stream;
 mod stream_write;
 mod write;

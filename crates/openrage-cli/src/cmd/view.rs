@@ -342,16 +342,18 @@ pub(crate) fn cmd_replace_stream_channels(
         })?;
         let wav = fs::read(file).with_context(|| format!("reading {file}"))?;
         let pcm = rage_formats::wav::read_wav(&wav).with_context(|| file.to_owned())?;
-        if pcm.channels != 1 {
-            bail!("{file} has {} channels; channel {channel} is mono (save it as mono)", pcm.channels);
-        }
-        if pcm.sample_rate != sound.sample_rate {
-            bail!(
-                "{file} is at {} Hz; channel {channel} is at {} Hz (save it at that rate)",
-                pcm.sample_rate,
-                sound.sample_rate
-            );
-        }
+        let pcm = if pcm.channels > 1 {
+            outln!("{file}: {} channels mixed down to mono", pcm.channels);
+            pcm.mixed_to_mono()
+        } else {
+            pcm
+        };
+        let pcm = if pcm.sample_rate == sound.sample_rate {
+            pcm
+        } else {
+            outln!("{file}: converted from {} Hz to {} Hz", pcm.sample_rate, sound.sample_rate);
+            pcm.resampled(sound.sample_rate)
+        };
         outln!("channel {channel}: {} samples ({:.2} s) of {}", pcm.samples.len(), pcm.duration_secs(), sound.samples);
         new.push((channel, pcm.samples));
     }
