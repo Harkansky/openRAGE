@@ -48,6 +48,12 @@ pub trait Source: Sync {
     fn picture_pack(&self) -> bool {
         false
     }
+
+    /// Whether the game loads a folder of mods, so that assets can be marked
+    /// as changed by one.
+    fn mods(&self) -> bool {
+        true
+    }
 }
 
 /// GTA V, as the asset explorer names it: its editions share one catalogue
@@ -55,20 +61,22 @@ pub trait Source: Sync {
 pub const GTA5: Game = Game::Gta5(Gta5Edition::Legacy);
 
 /// Every game with catalogues, in the order the page names them.
-pub const GAMES: [Game; 2] = [GTA5, Game::Gta4];
+pub const GAMES: [Game; 3] = [GTA5, Game::Gta4, Game::Gta6];
 
 /// The module that knows the game, `None` for a game without catalogues.
 pub fn source(game: Game) -> Option<&'static dyn Source> {
     match game {
         Game::Gta5(_) => Some(&super::gta5::Gta5),
         Game::Gta4 => Some(&super::gta4::Gta4),
-        Game::Rdr2 | Game::Gta6 => None,
+        Game::Gta6 => Some(&super::gta6::Gta6),
+        Game::Rdr2 => None,
     }
 }
 
-/// The game with catalogues installed in `dir`: GTA IV, or GTA V when the
-/// folder holds no other game's program (a folder that holds several is none).
-/// GTA V comes as [`GTA5`] whatever its edition.
+/// The game with catalogues installed in `dir`: GTA IV, GTA V when the
+/// folder holds no other game's program (a folder that holds several is none),
+/// or GTA VI when it is the only game. GTA V comes as [`GTA5`] whatever its
+/// edition.
 pub fn game_of(dir: &Path) -> Option<Game> {
     let found = Game::detect(dir);
     // A stray GTA VI program next to another game's is not a second game here.
@@ -78,6 +86,8 @@ pub fn game_of(dir: &Path) -> Option<Game> {
         Some(Game::Gta4)
     } else if !held.is_empty() && held.iter().all(|g| matches!(g, Game::Gta5(_))) {
         Some(GTA5)
+    } else if held == [Game::Gta6] {
+        Some(Game::Gta6)
     } else {
         None
     }

@@ -149,3 +149,12 @@ fn asi_status_reads_the_edition_from_the_programs() {
     other.write("GTAIV.exe", b"MZ");
     assert!(asi::status(other.path()).unwrap_err().to_string().contains("not a GTA V folder"));
 }
+
+#[test]
+fn a_stray_gta6_program_is_not_the_game_that_is_open() {
+    let four = with(&["GTAIV.exe", "game_scarlett_master.exe"]);
+    assert_eq!(detect::game_of(four.path(), &["gta6"]), None, "GTA IV is open, not GTA VI");
+    assert_eq!(detect::game_of(four.path(), &["gta6", "gta4"]), Some(rage_core::game::Game::Gta4));
+    let alone = with(&["game_scarlett_master.exe"]);
+    assert_eq!(detect::game_of(alone.path(), &["gta6"]), Some(rage_core::game::Game::Gta6));
+}
