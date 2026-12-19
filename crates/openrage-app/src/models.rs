@@ -1268,26 +1268,34 @@ pub fn load_variant(
 fn dress_component(drawables: &mut [(String, Drawable)], dict: &TextureDictionary) {
     let colour = dict.textures.iter().find(|t| !drawable::named_like_a_map(&t.name)).or(dict.textures.first());
     let Some(worn) = colour.map(|t| t.name.as_str()) else { return };
-    let has = |dict: &TextureDictionary, name: &str| dict.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name));
     for (_, d) in drawables {
-        let inside = |name: &str| !has(dict, name) && d.textures.as_ref().is_some_and(|own| has(own, name));
-        let mut bases = d.shaders.iter().filter_map(|s| s.base_texture());
-        let first = bases.next().filter(|b| inside(b) && bases.all(inside)).map(str::to_owned);
-        for shader in &mut d.shaders {
-            let Some(base) = shader.base_texture().map(str::to_owned) else { continue };
-            if has(dict, &base) || (inside(&base) && first.as_ref() != Some(&base)) {
-                continue;
-            }
-            let samplers = shader.samplers.iter_mut().map(|(_, n)| n);
-            shader.textures.iter_mut().chain(samplers).filter(|n| **n == base).for_each(|n| *n = worn.to_owned());
-        }
+        rename_bases(d, dict, worn);
         // The variant's pictures come before those of the same name inside the model.
         if let Some(own) = &mut d.textures {
             let shown =
                 |name: &str| d.shaders.iter().filter_map(|s| s.base_texture()).any(|b| b.eq_ignore_ascii_case(name));
-            own.textures.retain(|t| !(has(dict, &t.name) && shown(&t.name)));
+            own.textures.retain(|t| !(holds(dict, &t.name) && shown(&t.name)));
         }
     }
+}
+
+/// Calls the base textures of `d` that the variant `dict` takes the place of `worn`.
+fn rename_bases(d: &mut Drawable, dict: &TextureDictionary, worn: &str) {
+    let inside = |name: &str| !holds(dict, name) && d.textures.as_ref().is_some_and(|own| holds(own, name));
+    let mut bases = d.shaders.iter().filter_map(|s| s.base_texture());
+    let first = bases.next().filter(|b| inside(b) && bases.all(inside)).map(str::to_owned);
+    for shader in &mut d.shaders {
+        let Some(base) = shader.base_texture().map(str::to_owned) else { continue };
+        if holds(dict, &base) || (inside(&base) && first.as_ref() != Some(&base)) {
+            continue;
+        }
+        let samplers = shader.samplers.iter_mut().map(|(_, n)| n);
+        shader.textures.iter_mut().chain(samplers).filter(|n| **n == base).for_each(|n| *n = worn.to_owned());
+    }
+}
+
+fn holds(dict: &TextureDictionary, name: &str) -> bool {
+    dict.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name))
 }
 
 /// Textures usually live next to the model: adder.yft → adder.ytd (+ vehshare.ytd for vehicles).
