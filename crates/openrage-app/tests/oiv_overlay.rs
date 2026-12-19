@@ -239,6 +239,7 @@ fn absolute_paths_stay_blocked() {
 #[test]
 fn names_ending_in_a_dot_or_space_are_blocked() {
     let game = fake_game("trailing-dot");
+    let before = game_files(game.path());
     for target in [r"update.\x64\dlcpacks\car\dlc.rpf.", r"update\x64\dlcpacks\car \dlc.rpf", r"scripts \trainer.dll"] {
         let pkg = package(&format!(r#"<add source="d">{target}</add>"#), &[("d", b"d")]);
         let plan = preview(game.path(), None, &pkg).unwrap();
@@ -246,7 +247,8 @@ fn names_ending_in_a_dot_or_space_are_blocked() {
         assert!(install(game.path(), None, &pkg).is_err(), "{target}");
     }
     assert!(!game.join("mods").exists());
-    assert!(!game.join("update.").exists() && !game.join("scripts").exists());
+    // Compared as a whole: on Windows `update.` names the `update` folder itself.
+    assert_eq!(game_files(game.path()), before, "nothing was written");
 }
 
 #[test]
