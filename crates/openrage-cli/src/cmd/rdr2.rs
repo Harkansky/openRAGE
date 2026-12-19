@@ -406,7 +406,7 @@ fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, 
         Err(err) => t.fail(at, err),
     }
 }
-/// Parses a non-archive entry the way the selected check says; without one it is only read.
+
 /// A metadata file: converted to XML, or with `rebuild` converted to XML and back.
 fn scan_meta_file(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
     if rebuild {
@@ -415,6 +415,8 @@ fn scan_meta_file(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At,
         scan_meta(rpf, e, at, t);
     }
 }
+
+/// Parses a non-archive entry the way the selected check says; without one it is only read.
 fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool, at: &At, t: &mut Tally) {
     if checks.anims {
         scan_anims(rpf, e, at, t);
