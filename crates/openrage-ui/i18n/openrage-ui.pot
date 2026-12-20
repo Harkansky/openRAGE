@@ -5254,7 +5254,7 @@ msgid "Episode"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/sound.slint
-msgid "Streamed audio: a channel can be replaced with a WAV that is not longer than it (other sample rates are converted). Channels cannot be added or deleted."
+msgid "Streamed audio: Replace takes a WAV with one channel for each channel of the stream; a single channel is replaced from the file list. The audio must not be longer than the stream (other sample rates are converted). Channels cannot be added or deleted."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint
