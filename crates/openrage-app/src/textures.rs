@@ -232,6 +232,13 @@ fn gta5_dictionary(res: &rage_resource::Resource, vpath: &str) -> Option<rage_fo
     if gta5_model_ext(vpath).is_some() { gta5_model_textures(res, vpath) } else { rage_formats::ytd::parse(res).ok() }
 }
 
+/// Whether a new texture of this name holds colour (stored as sRGB): normal and material maps, which the
+/// game names `_nm`, `_n`, `_ma` and `_mb`, hold data and stay linear.
+fn srgb_by_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    !["_nm", "_n", "_ma", "_mb"].iter().any(|suffix| name.ends_with(suffix))
+}
+
 /// A texture for the dictionary under `name` from a picture file (PNG, JPEG,
 /// TGA, BMP, GIF, WebP) or a DDS file (taken as it is, `options` do not
 /// apply). `existing` is the texture of that name the dictionary has, if any.
@@ -250,13 +257,15 @@ pub fn texture_from_file(
         None => None,
         Some(ImportSize::Pixels(w, h)) => Some((w, h)),
         Some(ImportSize::Same) => Some(
-            existing.map(|t| (t.width, t.height)).context("--size same: the dictionary has no texture of that name")?,
+            existing
+                .map(|t| (t.width, t.height))
+                .context("the dictionary has no texture of that name to take the size from: pick a size")?,
         ),
     };
     let codec = options.codec.or_else(|| existing.and_then(|t| Codec::for_format(t.format))).unwrap_or(Codec::Auto);
     let encode = EncodeOptions {
         codec,
-        srgb: options.srgb.unwrap_or_else(|| existing.is_some_and(|t| t.format.is_srgb())),
+        srgb: options.srgb.unwrap_or_else(|| existing.map_or_else(|| srgb_by_name(name), |t| t.format.is_srgb())),
         size,
         levels: options.levels,
         usage: 0,
