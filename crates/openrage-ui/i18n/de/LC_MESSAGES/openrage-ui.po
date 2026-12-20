@@ -1939,6 +1939,10 @@ msgid "{} textures"
 msgstr "{} Texturen"
 
 #: crates/openrage-ui/ui/windows/main.slint:2941
+msgid "Loose file, read-only"
+msgstr "Lose Datei, schreibgeschützt"
+
+#: crates/openrage-ui/ui/windows/main.slint:2941
 msgid "Particle textures"
 msgstr "Partikeltexturen"
 
@@ -4637,6 +4641,10 @@ msgstr "Eigene Farben"
 #: crates/openrage-ui/ui/windows/viewer.slint:1001
 msgid "Livery"
 msgstr "Lackierung"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:984
+msgid "Texture"
+msgstr "Textur"
 
 #: crates/openrage-ui/ui/windows/viewer.slint:1013
 msgid "Click a colour to paint a material; untick to hide it."
