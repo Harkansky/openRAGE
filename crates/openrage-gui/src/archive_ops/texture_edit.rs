@@ -69,11 +69,16 @@ pub(super) fn pick_edit(
         TextureAction::Replace => selected.clone().unwrap_or_default(),
         _ => file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
     };
+    // A large picture takes a while to encode: show that before it starts.
+    let _ = weak.upgrade_in_event_loop(|ui| set_busy(&ui, true, "Converting the picture…".into()));
     match edit_from_file(game_dir, keys.clone(), browser::texture_owner(ytd), &name, &file, options) {
         Ok(edit) => Some(edit),
         Err(e) => {
             let msg = format!("{e:#}");
-            let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                set_busy(&ui, false, String::new());
+                ui.set_status(msg.into());
+            });
             None
         }
     }
