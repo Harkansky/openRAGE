@@ -5046,3 +5046,27 @@ msgstr "Todos los episodios"
 #: crates/openrage-ui/ui/windows/assets.slint
 msgid "Episode"
 msgstr "Episodio"
+
+#: crates/openrage-ui/ui/windows/main.slint:2970
+msgid "Format of imported pictures"
+msgstr "Formato de las imágenes importadas"
+
+#: crates/openrage-ui/ui/windows/main.slint:2971
+msgid "Same format"
+msgstr "Mismo formato"
+
+#: crates/openrage-ui/ui/windows/main.slint:2971
+msgid "Automatic"
+msgstr "Automático"
+
+#: crates/openrage-ui/ui/windows/main.slint:2976
+msgid "Size of imported pictures"
+msgstr "Tamaño de las imágenes importadas"
+
+#: crates/openrage-ui/ui/windows/main.slint:2977
+msgid "Picture size"
+msgstr "Tamaño de la imagen"
+
+#: crates/openrage-ui/ui/windows/main.slint:2977
+msgid "Same size"
+msgstr "Mismo tamaño"
