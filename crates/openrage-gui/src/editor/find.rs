@@ -1,11 +1,11 @@
 //! Find and replace in the text editor (Ctrl+F, Ctrl+H): where a text occurs, which occurrence is next, and
 //! the text with occurrences replaced.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, SharedString};
 
 use crate::EditorWindow;
 
@@ -72,88 +72,194 @@ pub fn replace_all(text: &str, query: &str, with: &str, match_case: bool) -> (St
     (out, found.len())
 }
 
-/// Selects the match to go to from `from` and names it in the bar ("3 of 12"); says so when there is none.
-/// Returns where the selected match starts.
-fn select(win: &EditorWindow, from: usize, forwards: bool) -> Option<usize> {
-    let text = win.get_text();
-    let query = win.get_find_text();
-    let found = matches(&text, &query, win.get_find_match_case());
-    let Some(i) = step(&found, from, forwards) else {
-        win.set_find_failed(!query.is_empty());
-        win.set_find_status(if query.is_empty() { "" } else { "No results" }.into());
-        if !query.is_empty() {
-            win.invoke_select_range(0, 0);
-        }
-        return None;
-    };
-    let m = &found[i];
-    win.set_find_failed(false);
-    win.set_find_status(format!("{} of {}", i + 1, found.len()).into());
-    win.invoke_select_range(offset(m.start), offset(m.end));
-    Some(m.start)
+/// Where byte `at` of `before` is in `after`, a text that differs from it in one place (what was typed, pasted
+/// or cut): where it was for a change behind it, moved along for one before it, and the start of a change
+/// that goes over it.
+pub fn moved(before: &str, after: &str, at: usize) -> usize {
+    let (before, after) = (before.as_bytes(), after.as_bytes());
+    let start = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let rest = before.len().min(after.len()) - start;
+    let end = before.iter().rev().zip(after.iter().rev()).take(rest).take_while(|(a, b)| a == b).count();
+    if at >= before.len() - end { at + after.len() - before.len() } else { at.min(start) }
 }
 
-/// A byte offset as the text field takes it.
-fn offset(at: usize) -> i32 {
-    i32::try_from(at).unwrap_or(i32::MAX)
+/// A byte offset or a count as the window takes it.
+fn int(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// The last replace, to take it back: the text and its unsaved mark before it, and where the search stood.
+struct Undo {
+    text: SharedString,
+    modified: bool,
+    at: usize,
+}
+
+/// The find and replace bar of one editor window.
+pub(super) struct Search {
+    /// Where the match the search stands on starts, or else where it goes on from. The text field does not
+    /// tell where its cursor is, so a search starts at the top and then walks from match to match.
+    at: Cell<usize>,
+    /// The search stands on a match: Replace changes that one, and the next is looked for behind it.
+    on_match: Cell<bool>,
+    /// The text as the search last saw it, to tell where it was typed into since.
+    seen: RefCell<SharedString>,
+    /// The last replace, while it can be taken back.
+    undo: RefCell<Option<Undo>>,
+}
+
+impl Search {
+    /// Tells the bar how many matches there are and which one the search stands on, if any ("3 of 12").
+    fn show(&self, win: &EditorWindow, found: &[Range<usize>], current: Option<usize>) {
+        self.on_match.set(current.is_some());
+        win.set_find_replaced(0);
+        win.set_find_total(int(found.len()));
+        win.set_find_current(current.map_or(0, |i| int(i + 1)));
+    }
+
+    /// Selects the match to go to from `from` and names it in the bar; the bar says so when there is none.
+    fn go(&self, win: &EditorWindow, from: usize, forwards: bool) {
+        let text = win.get_text();
+        let query = win.get_find_text();
+        let found = matches(&text, &query, win.get_find_match_case());
+        let current = step(&found, from, forwards);
+        match current {
+            Some(i) => win.invoke_select_range(int(found[i].start), int(found[i].end)),
+            None if query.is_empty() => {}
+            None => win.invoke_select_range(0, 0),
+        }
+        self.at.set(current.map_or(0, |i| found[i].start));
+        self.show(win, &found, current);
+        *self.seen.borrow_mut() = text;
+    }
+
+    /// The next match (forwards) or the one before. A match the search does not stand on is not passed over:
+    /// one at the very start is the next one after "Replace all".
+    fn step(&self, win: &EditorWindow, forwards: bool) {
+        let from = self.at.get() + usize::from(forwards && self.on_match.get());
+        self.go(win, from, forwards);
+    }
+
+    /// The text was typed into. What was replaced before can no longer be taken back: Ctrl+Z is the text
+    /// field's own again. The search stays on its match where that is still one, and the bar counts again;
+    /// nothing is selected, which would take the cursor away.
+    pub(super) fn text_edited(&self, win: &EditorWindow, text: &SharedString) {
+        self.undo.take();
+        win.set_replace_undoable(false);
+        let before = self.seen.replace(text.clone());
+        self.at.set(moved(&before, text, self.at.get()));
+        let query = win.get_find_text();
+        // A bar that is not shown counts again when it is.
+        if !win.get_find_shown() || query.is_empty() {
+            return;
+        }
+        let found = matches(text, &query, win.get_find_match_case());
+        let current = found.iter().position(|m| self.on_match.get() && m.start == self.at.get());
+        self.show(win, &found, current);
+    }
+
+    /// Shows what a replace made of the text and keeps what it was, to take the replace back once.
+    fn replaced(&self, win: &EditorWindow, before: SharedString, changed: &str) {
+        let undo = Undo { text: before, modified: win.get_modified(), at: self.at.get() };
+        super::set_text(win, changed);
+        win.set_modified(true);
+        *self.undo.borrow_mut() = Some(undo);
+        win.set_replace_undoable(true);
+    }
+
+    fn replace_one(&self, win: &EditorWindow) {
+        let text = win.get_text();
+        let with = win.get_replace_text();
+        let found = matches(&text, &win.get_find_text(), win.get_find_match_case());
+        // The match the search stands on; one it does not stand on (any more) is only selected.
+        let Some(m) = found.iter().find(|m| self.on_match.get() && m.start == self.at.get()) else {
+            self.go(win, self.at.get(), true);
+            return;
+        };
+        let changed = [&text[..m.start], &with, &text[m.end..]].concat();
+        let after = m.start + with.len();
+        self.replaced(win, text, &changed);
+        self.go(win, after, true);
+    }
+
+    fn replace_all(&self, win: &EditorWindow) {
+        let text = win.get_text();
+        let (changed, count) =
+            replace_all(&text, &win.get_find_text(), &win.get_replace_text(), win.get_find_match_case());
+        if count == 0 {
+            self.go(win, 0, true);
+            return;
+        }
+        self.replaced(win, text, &changed);
+        self.at.set(0);
+        self.show(win, &[], None);
+        win.invoke_select_range(0, 0);
+        win.set_find_replaced(int(count));
+        *self.seen.borrow_mut() = win.get_text();
+    }
+
+    /// Takes the last replace back: the text and its unsaved mark are as before it, and the search stands
+    /// where it stood.
+    fn undo_replace(&self, win: &EditorWindow) {
+        let Some(undo) = self.undo.take() else { return };
+        // Another text was shown since (reloaded, or another view of the file).
+        if !win.get_replace_undoable() {
+            return;
+        }
+        // Saved since the replace: the text brought back is not the one in the file.
+        let modified = undo.modified || !win.get_modified();
+        // Tabs look the way they are shown now.
+        let text =
+            if win.get_has_tabs() { super::show_tabs(&undo.text, win.get_tabs_shown()) } else { undo.text.into() };
+        super::set_text(win, &text);
+        win.set_modified(modified);
+        self.go(win, undo.at, true);
+    }
 }
 
 /// Wires the find and replace bar of an editor window.
-pub(super) fn wire(win: &EditorWindow) {
-    // Where the selected match starts: the search goes on from there. The text field does not tell where its
-    // cursor is, so a search starts at the top and then walks from match to match.
-    let at = Rc::new(Cell::new(0usize));
+pub(super) fn wire(win: &EditorWindow) -> Rc<Search> {
+    let search = Rc::new(Search {
+        at: Cell::new(0),
+        on_match: Cell::new(false),
+        seen: RefCell::new(win.get_text()),
+        undo: RefCell::new(None),
+    });
 
-    let (w, pos) = (win.as_weak(), Rc::clone(&at));
+    let (w, s) = (win.as_weak(), Rc::clone(&search));
     win.on_find_edited(move || {
         let Some(win) = w.upgrade() else { return };
         // The match the search stands on stays selected while more of it is typed.
-        pos.set(select(&win, pos.get(), true).unwrap_or(0));
+        s.go(&win, s.at.get(), true);
     });
 
-    let (w, pos) = (win.as_weak(), Rc::clone(&at));
+    let (w, s) = (win.as_weak(), Rc::clone(&search));
     win.on_find_step(move |forwards| {
-        let Some(win) = w.upgrade() else { return };
-        let from = if forwards { pos.get() + 1 } else { pos.get() };
-        pos.set(select(&win, from, forwards).unwrap_or(0));
-    });
-
-    let (w, pos) = (win.as_weak(), Rc::clone(&at));
-    win.on_replace_one(move || {
-        let Some(win) = w.upgrade() else { return };
-        let text = win.get_text();
-        let query = win.get_find_text();
-        let with = win.get_replace_text();
-        let found = matches(&text, &query, win.get_find_match_case());
-        // The match the search stands on; if the text changed under it, the next one is only selected.
-        let Some(m) = found.iter().find(|m| m.start == pos.get()) else {
-            pos.set(select(&win, pos.get(), true).unwrap_or(0));
-            return;
-        };
-        let mut changed = String::with_capacity(text.len() + with.len());
-        changed.push_str(&text[..m.start]);
-        changed.push_str(&with);
-        changed.push_str(&text[m.end..]);
-        let after = m.start + with.len();
-        win.set_text(changed.into());
-        win.set_modified(true);
-        pos.set(select(&win, after, true).unwrap_or(0));
-    });
-
-    let (w, pos) = (win.as_weak(), at);
-    win.on_replace_all(move || {
-        let Some(win) = w.upgrade() else { return };
-        let (changed, count) =
-            replace_all(&win.get_text(), &win.get_find_text(), &win.get_replace_text(), win.get_find_match_case());
-        if count == 0 {
-            pos.set(select(&win, 0, true).unwrap_or(0));
-            return;
+        if let Some(win) = w.upgrade() {
+            s.step(&win, forwards);
         }
-        win.set_text(changed.into());
-        win.set_modified(true);
-        pos.set(0);
-        win.invoke_select_range(0, 0);
-        win.set_find_failed(false);
-        win.set_find_status(format!("{count} replaced").into());
     });
+
+    let (w, s) = (win.as_weak(), Rc::clone(&search));
+    win.on_replace_one(move || {
+        if let Some(win) = w.upgrade() {
+            s.replace_one(&win);
+        }
+    });
+
+    let (w, s) = (win.as_weak(), Rc::clone(&search));
+    win.on_replace_all(move || {
+        if let Some(win) = w.upgrade() {
+            s.replace_all(&win);
+        }
+    });
+
+    let (w, s) = (win.as_weak(), Rc::clone(&search));
+    win.on_undo_replace(move || {
+        if let Some(win) = w.upgrade() {
+            s.undo_replace(&win);
+        }
+    });
+
+    search
 }

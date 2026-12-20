@@ -1,6 +1,7 @@
 use i_slint_backend_testing::ElementHandle;
+use slint::ComponentHandle;
 
-use crate::editor::find::{matches, replace_all, step};
+use crate::editor::find::{matches, moved, replace_all, step};
 use crate::editor::*;
 use crate::test_env::main_window;
 use crate::{AppWindow, EditorWindow};
@@ -20,6 +21,35 @@ fn press(win: &EditorWindow, label: &str) {
 fn look_for(win: &EditorWindow, query: &str) {
     win.set_find_text(query.into());
     win.invoke_find_edited();
+}
+
+/// Types into the text of the window: it is `text` afterwards.
+fn type_text(win: &EditorWindow, text: &str) {
+    win.set_text(text.into());
+    win.invoke_text_edited(text.into());
+}
+
+/// Presses Ctrl+Z in the window.
+fn ctrl_z(win: &EditorWindow) {
+    use slint::platform::{Key, WindowEvent};
+    for e in [
+        WindowEvent::KeyPressed { text: Key::Control.into() },
+        WindowEvent::KeyPressed { text: "z".into() },
+        WindowEvent::KeyReleased { text: "z".into() },
+        WindowEvent::KeyReleased { text: Key::Control.into() },
+    ] {
+        win.window().dispatch_event(e);
+    }
+}
+
+/// An editor in edit mode with its replace bar shown, looking for `query` to replace it with `with`.
+fn replacing(ui: &AppWindow, text: &str, query: &str, with: &str) -> EditorWindow {
+    ui.set_edit_mode(true);
+    let win = open_text(ui, "a.txt", text);
+    win.invoke_open_find(true);
+    look_for(&win, query);
+    win.set_replace_text(with.into());
+    win
 }
 
 #[test]
@@ -51,6 +81,23 @@ fn stepping_goes_round_at_both_ends() {
     assert_eq!(step(&found, 4, false), Some(1));
     assert_eq!(step(&found, 0, false), Some(2));
     assert_eq!(step(&[], 0, true), None);
+}
+
+#[test]
+fn a_place_in_the_text_moves_with_what_is_typed_before_it() {
+    // Typed behind it: it stays.
+    assert_eq!(moved("one two", "one two!", 4), 4);
+    assert_eq!(moved("one two", "one twoo", 4), 4);
+    // Typed or cut before it: it moves along.
+    assert_eq!(moved("one two", "a one two", 4), 6);
+    assert_eq!(moved("one two", "ne two", 4), 3);
+    assert_eq!(moved("ä two", "öö two", 3), 5);
+    // Typed right at it: that is before it.
+    assert_eq!(moved("one two", "one a two", 4), 6);
+    // A change that goes over it: where that starts.
+    assert_eq!(moved("one two", "oXo", 4), 1);
+    assert_eq!(moved("one two", "", 4), 0);
+    assert_eq!(moved("", "one", 0), 3);
 }
 
 #[test]
@@ -194,4 +241,213 @@ fn the_bar_keeps_its_distance_from_the_edit_mode_strip() {
     let (strip, field) = (part("EditorWindow::tour-lock"), part("EditorWindow::find-field"));
     let gap = field.absolute_position().y - (strip.absolute_position().y + strip.size().height);
     assert!(gap >= 12.0, "the find field is {gap} below the strip");
+}
+
+#[test]
+fn the_buttons_for_the_next_and_the_previous_match_have_names_of_their_own() {
+    let ui = main_window();
+    let win = open_text(&ui, "a.txt", "one two one");
+    win.invoke_open_find(false);
+    look_for(&win, "one");
+    press(&win, "Next match");
+    assert_eq!(win.get_find_status(), "2 of 2");
+    press(&win, "Previous match");
+    assert_eq!(win.get_find_status(), "1 of 2");
+    // The guided tour goes on with "Next".
+    assert!(ElementHandle::find_by_accessible_label(&win, "Next").next().is_none());
+}
+
+#[test]
+fn the_bar_speaks_the_language_of_the_app() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    slint::select_bundled_translation("de").expect("German is bundled");
+    assert_eq!(win.get_find_status(), "1 von 2");
+    type_text(&win, "o-ne two one");
+    assert_eq!(win.get_find_status(), "1 Ergebnisse");
+    win.invoke_replace_all();
+    assert_eq!(win.get_find_status(), "1 ersetzt");
+    look_for(&win, "three");
+    assert_eq!(win.get_find_status(), "Keine Ergebnisse");
+    for label in ["Vorheriger Treffer", "Nächster Treffer", "Rückgängig (Strg+Z)"] {
+        assert!(ElementHandle::find_by_accessible_label(&win, label).next().is_some(), "no {label}");
+    }
+    slint::select_bundled_translation("en").expect("English source language");
+    assert_eq!(win.get_find_status(), "No results");
+}
+
+#[test]
+fn replacing_counts_the_lines_again() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two three", " ", "\n");
+    win.invoke_replace_one();
+    assert_eq!((win.get_text().as_str(), win.get_line_count()), ("one\ntwo three", 2));
+    win.invoke_replace_all();
+    assert_eq!((win.get_text().as_str(), win.get_line_count()), ("one\ntwo\nthree", 3));
+    win.invoke_undo_replace();
+    assert_eq!((win.get_text().as_str(), win.get_line_count()), ("one\ntwo three", 2));
+}
+
+#[test]
+fn a_replace_is_taken_back_once_with_the_text_the_unsaved_mark_and_the_match_as_before() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    assert!(!win.get_replace_undoable(), "nothing replaced yet");
+    win.invoke_find_step(true);
+    win.invoke_replace_one();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("one two 1", "1 of 1"));
+    assert!(win.get_modified() && win.get_replace_undoable());
+    win.invoke_undo_replace();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("one two one", "2 of 2"));
+    assert!(!win.get_modified() && !win.get_replace_undoable());
+    // One step: there is nothing more to take back.
+    win.invoke_undo_replace();
+    assert_eq!(win.get_text(), "one two one");
+}
+
+#[test]
+fn replace_all_is_taken_back_as_one() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    win.set_modified(true);
+    win.invoke_find_step(true);
+    win.invoke_replace_all();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("1 two 1", "2 replaced"));
+    win.invoke_undo_replace();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("one two one", "2 of 2"));
+    assert!(win.get_modified(), "it was unsaved before the replace");
+}
+
+#[test]
+fn ctrl_z_takes_a_replace_back_until_the_text_is_typed_into() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    win.invoke_replace_all();
+    ctrl_z(&win);
+    assert_eq!(win.get_text(), "one two one");
+    assert!(!win.get_modified());
+    win.invoke_replace_all();
+    type_text(&win, "1 two 1!");
+    assert!(!win.get_replace_undoable());
+    // The key is the text field's own again, and so is what it takes back.
+    ctrl_z(&win);
+    win.invoke_undo_replace();
+    assert_eq!(win.get_text(), "1 two 1!");
+}
+
+#[test]
+fn the_undo_button_names_the_shortcut_and_is_lit_while_a_replace_can_be_taken_back() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    let lit = || {
+        let button = ElementHandle::find_by_accessible_label(&win, "Undo (Ctrl+Z)").next().expect("an undo button");
+        button.accessible_enabled()
+    };
+    assert_eq!(lit(), Some(false));
+    win.invoke_replace_one();
+    assert_eq!(lit(), Some(true));
+    // Not while the text cannot be changed.
+    set_editable(false);
+    assert!(win.get_replace_undoable());
+    win.invoke_open_find(true);
+    assert!(!win.get_replace_shown());
+    ctrl_z(&win);
+    assert_eq!(win.get_text(), "1 two one");
+    set_editable(true);
+    win.invoke_open_find(true);
+    assert_eq!(lit(), Some(true));
+    press(&win, "Undo (Ctrl+Z)");
+    assert_eq!(win.get_text(), "one two one");
+    assert_eq!(lit(), Some(false));
+}
+
+#[test]
+fn a_replace_taken_back_after_saving_leaves_the_text_unsaved() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    win.invoke_replace_all();
+    // Saved: the file has the replaced text.
+    win.set_modified(false);
+    win.invoke_undo_replace();
+    assert_eq!(win.get_text(), "one two one");
+    assert!(win.get_modified());
+}
+
+#[test]
+fn another_text_in_the_window_leaves_no_replace_to_take_back() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    win.invoke_replace_all();
+    // As reloading the file or choosing another view of it does.
+    set_text(&win, "one");
+    assert!(!win.get_replace_undoable());
+    win.invoke_undo_replace();
+    assert_eq!(win.get_text(), "one");
+}
+
+#[test]
+fn a_replace_taken_back_shows_tabs_the_way_they_are_shown_now() {
+    let ui = main_window();
+    let win = replacing(&ui, "a\tb a", "a", "c");
+    win.invoke_replace_all();
+    assert_eq!(win.get_text(), "c\u{a0}b c");
+    win.invoke_toggle_tabs();
+    assert_eq!(win.get_text(), "c→b c");
+    win.invoke_undo_replace();
+    assert_eq!(win.get_text(), "a→b a");
+}
+
+#[test]
+fn typing_into_the_text_counts_again_and_replace_stays_on_its_match() {
+    let ui = main_window();
+    let win = replacing(&ui, "one one one", "one", "1");
+    win.invoke_find_step(true);
+    assert_eq!(win.get_find_status(), "2 of 3");
+    // Behind the match: one more to find.
+    type_text(&win, "one one one one");
+    assert_eq!(win.get_find_status(), "2 of 4");
+    // Before it: it is the third now, and still the one to replace.
+    type_text(&win, "one, one one one one");
+    assert_eq!(win.get_find_status(), "3 of 5");
+    win.invoke_replace_one();
+    assert_eq!(win.get_text(), "one, one 1 one one");
+    assert_eq!(win.get_find_status(), "3 of 4");
+}
+
+#[test]
+fn a_match_that_was_typed_into_is_not_replaced_before_it_is_selected_again() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    assert_eq!(win.get_find_status(), "1 of 2");
+    type_text(&win, "o-ne two one");
+    assert_eq!((win.get_find_status().as_str(), win.get_find_failed()), ("1 results", false));
+    win.invoke_replace_one();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("o-ne two one", "1 of 1"));
+    win.invoke_replace_one();
+    assert_eq!(win.get_text(), "o-ne two 1");
+    type_text(&win, "o-ne two one");
+    type_text(&win, "o-ne two");
+    assert_eq!((win.get_find_status().as_str(), win.get_find_failed()), ("No results", true));
+}
+
+#[test]
+fn typing_takes_the_count_of_what_was_replaced_away() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1 one");
+    win.invoke_replace_all();
+    assert_eq!(win.get_find_status(), "2 replaced");
+    type_text(&win, "1 one two 1 one!");
+    assert_eq!(win.get_find_status(), "2 results");
+}
+
+#[test]
+fn after_replace_all_the_next_match_is_the_first_one() {
+    let ui = main_window();
+    let win = replacing(&ui, "aXa", "a", "aa");
+    win.invoke_replace_all();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("aaXaa", "2 replaced"));
+    win.invoke_find_step(true);
+    assert_eq!(win.get_find_status(), "1 of 4", "the match at the very start is not passed over");
+    win.invoke_find_step(true);
+    assert_eq!(win.get_find_status(), "2 of 4");
 }

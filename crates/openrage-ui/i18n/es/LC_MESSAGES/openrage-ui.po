@@ -808,9 +808,13 @@ msgstr "Reemplazar (Ctrl+H)"
 msgid "Find in this text"
 msgstr "Buscar en este texto"
 
-#: crates/openrage-ui/ui/windows/editor.slint:340
-msgid "Previous"
+#: crates/openrage-ui/ui/windows/editor.slint:383
+msgid "Previous match"
 msgstr "Anterior"
+
+#: crates/openrage-ui/ui/windows/editor.slint:388
+msgid "Next match"
+msgstr "Siguiente"
 
 #: crates/openrage-ui/ui/windows/editor.slint:350
 msgid "Match case"
@@ -2062,6 +2066,8 @@ msgid "Nothing matches “{}”"
 msgstr "No hay coincidencias con «{}»"
 
 #: crates/openrage-ui/ui/windows/main.slint:3334
+#: crates/openrage-ui/ui/windows/editor.slint:74
+#: crates/openrage-ui/ui/windows/editor.slint:74
 msgid "No results"
 msgstr "No hay resultados"
 
@@ -3098,6 +3104,10 @@ msgstr "Reemplazar"
 msgid "Replace all"
 msgstr "Reemplazar todo"
 
+#: crates/openrage-ui/ui/windows/editor.slint:431
+msgid "Undo (Ctrl+Z)"
+msgstr "Deshacer (Ctrl+Z)"
+
 #: crates/openrage-ui/ui/windows/oiv_install.slint:212
 msgid "Other"
 msgstr "Otros"
@@ -3107,6 +3117,8 @@ msgid "{} added"
 msgstr "{} añadidos"
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:222
+#: crates/openrage-ui/ui/windows/editor.slint:72
+#: crates/openrage-ui/ui/windows/editor.slint:72
 msgid "{} replaced"
 msgstr "{} reemplazados"
 
@@ -3965,6 +3977,8 @@ msgid "{} results · {}"
 msgstr "{} resultados · {}"
 
 #: crates/openrage-ui/ui/windows/search.slint:315
+#: crates/openrage-ui/ui/windows/editor.slint:76
+#: crates/openrage-ui/ui/windows/editor.slint:76
 msgid "{} results"
 msgstr "{} resultados"
 

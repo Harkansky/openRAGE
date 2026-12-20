@@ -63,15 +63,27 @@ export component EditorWindow inherits Window {
     in-out property <string> find-text;
     in-out property <string> replace-text;
     in-out property <bool> find-match-case;
-    // Which match is selected and how many there are, or that there is none (then `find-failed`).
-    in property <string> find-status;
-    in property <bool> find-failed;
+    // Which match the search stands on (counted from 1; 0: on none) and how many there are.
+    in property <int> find-current;
+    in property <int> find-total;
+    // How many "Replace all" changed, while the bar says so.
+    in property <int> find-replaced;
+    // What the bar says about it, and that nothing was found.
+    out property <string> find-status: root.find-replaced > 0 ? @tr("{} replaced", root.find-replaced)
+        : root.find-text == "" ? ""
+        : root.find-total == 0 ? @tr("No results")
+        : root.find-current > 0 ? @tr("{} of {}", root.find-current, root.find-total)
+        : @tr("{} results", root.find-total);
+    out property <bool> find-failed: root.find-text != "" && root.find-total == 0 && root.find-replaced == 0;
+    // The last replace can be taken back: the text is still as it left it.
+    in property <bool> replace-undoable;
     // What is looked for changed: the first match from where the search stands is selected.
     callback find-edited();
     // The next match (true) or the one before.
     callback find-step(bool);
     callback replace-one();
     callback replace-all();
+    callback undo-replace();
     // The guided tour of the editor (`editor` while it runs, "" otherwise) and its step; it was read to its end
     // or skipped; no tour is to start on its own any more.
     in-out property <string> tour;
@@ -95,6 +107,7 @@ export component EditorWindow inherits Window {
     // The margin around the read-only banner, none around the edit-mode strip (for the tour).
     property <length> lock-inset: !root.editable || root.locked-reason != "" ? Theme.space-xl : 0px;
     property <bool> can-save: root.editable && root.locked-reason == "" && root.modified && !root.saving;
+    property <bool> can-undo-replace: root.replace-undoable && !editor.read-only;
     // Line numbers beside the text. Not while lines are wrapped: a wrapped line takes several rows, and the
     // text field does not tell where each one starts.
     property <bool> numbered: !root.wrap;
@@ -133,6 +146,17 @@ export component EditorWindow inherits Window {
     }
 
     scope := FocusScope {
+        // Ctrl+Z takes the last replace back, wherever the cursor is: a replace sets the whole text, which
+        // empties the text field's own history. Only until the text is typed into; from then on the
+        // key is the text field's again.
+        capture-key-pressed(event) => {
+            if (root.can-undo-replace && event.modifiers.control && !event.modifiers.shift
+                    && !event.modifiers.alt && event.text.to-lowercase() == "z") {
+                root.undo-replace();
+                return accept;
+            }
+            reject
+        }
         KeyBinding {
             keys: @keys(Control + S);
             activated => {
@@ -356,12 +380,12 @@ export component EditorWindow inherits Window {
                             text: root.find-status;
                         }
                         Button {
-                            text: @tr("Previous");
+                            text: @tr("Previous match");
                             enabled: root.find-text != "";
                             clicked => { root.find-step(false); }
                         }
                         Button {
-                            text: @tr("Next");
+                            text: @tr("Next match");
                             enabled: root.find-text != "";
                             clicked => { root.find-step(true); }
                         }
@@ -400,6 +424,13 @@ export component EditorWindow inherits Window {
                             text: @tr("Replace all");
                             enabled: !editor.read-only && root.find-text != "";
                             clicked => { root.replace-all(); }
+                        }
+                        // Always there, so that the buttons before it stay where they are; names the shortcut.
+                        Button {
+                            icon: @image-url("../icons/undo.svg");
+                            text: @tr("Undo (Ctrl+Z)");
+                            enabled: root.can-undo-replace;
+                            clicked => { root.undo-replace(); }
                         }
                     }
                 }
