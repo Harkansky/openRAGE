@@ -171,7 +171,15 @@ pub(crate) fn cmd_edit_textures(
 ) -> Result<()> {
     use rage_formats::ytd_write::Edit;
     let import = pictures.import_options()?;
-    let existing = if edits.sets.is_empty() { None } else { load_ytd(game_dir, path, keys.clone()).ok() };
+    let existing = if edits.sets.is_empty() {
+        None
+    } else {
+        load_ytd(game_dir, path, keys.clone())
+            .inspect_err(|e| {
+                eprintln!("warning: cannot read {path} ({e:#}); format and colour space come from the options only");
+            })
+            .ok()
+    };
     let mut list = Vec::new();
     for s in edits.sets {
         let (name, file) = s.split_once('=').context("--set expects name=file")?;
