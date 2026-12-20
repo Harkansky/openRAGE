@@ -6,7 +6,7 @@
 //!   (high, medium, low, very low), each a pointer-list header (pointer, count);
 //! * model: `0x08` geometry pointers + count, `0x20` shader index per geometry;
 //! * geometry: `0x18` vertex buffer, `0x38` index buffer;
-//! * vertex buffer, Legacy: `0x08` stride, `0x10` data, `0x18` count,
+//! * vertex buffer, Legacy: `0x08` stride, `0x10` data (else at `0x20`), `0x18` count,
 //!   `0x30` declaration (component flags + 4-bit types);
 //!   Enhanced: `0x08` count, `0x0C` stride, `0x18` data, `0x38` declaration
 //!   (52 element slots with offsets and DXGI formats);
@@ -439,7 +439,7 @@ impl Shader {
 
 /// Whether a texture's name says it is a map of something other than colour
 /// (normals, specular, dirt, …): `wall_n`, `wall_nm`, `brick_nrm02`, `door_spec`.
-fn named_like_a_map(name: &str) -> bool {
+pub fn named_like_a_map(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     // A number after the kind of map: `wall_n2`, `wall_nrm_01`.
     let stem = n.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
@@ -891,7 +891,11 @@ fn read_vertex_buffer_gen9(res: &Resource, vb: u64) -> Result<(usize, usize, u64
 
 fn read_vertex_buffer_legacy(res: &Resource, vb: u64) -> Result<(usize, usize, u64, VertexLayout), ResourceError> {
     let stride = res.u16(vb + 0x08)? as usize;
-    let data = res.u64(vb + 0x10)?;
+    // Some files leave the first pointer empty and fill only the second.
+    let data = match res.u64(vb + 0x10)? {
+        0 => res.u64(vb + 0x20)?,
+        data => data,
+    };
     let count = res.u32(vb + 0x18)? as usize;
     Ok((count, stride, data, legacy_layout(res, res.u64(vb + 0x30)?, stride)?))
 }

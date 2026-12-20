@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 use rage_rpf::Rpf7;
 use rage_rpf::vfs;
@@ -387,7 +388,11 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
         return Ok(w);
     }
     let path = cache_path(game_dir).context("no cache directory")?;
-    let world = if crate::detect::is_rdr2_dir(game_dir) { build_listed(game_dir)? } else { build(game_dir, keys)? };
+    let world = if crate::detect::game_of(game_dir, &["rdr2"]) == Some(Game::Rdr2) {
+        build_listed(game_dir)?
+    } else {
+        build(game_dir, keys)?
+    };
     if let Some(changed) = before.stamp_until(index_state(game_dir)) {
         let _ = save(&world, &path, changed);
     }

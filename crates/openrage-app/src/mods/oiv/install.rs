@@ -49,20 +49,76 @@ fn norm(p: &str) -> String {
     p.replace('\\', "/").split('/').filter(|s| !s.is_empty() && *s != ".").collect::<Vec<_>>().join("/")
 }
 
+/// The game's mount point for DLC packs, as `dlclist.xml` names them.
+const DLCPACKS_MOUNT: &str = "dlcpacks:";
+
+/// A path of a top-level command as a path relative to the game folder:
+/// `dlcpacks:/x/dlc.rpf` is `update/x64/dlcpacks/x/dlc.rpf`, and a leading
+/// `mods/` (the overlay folder itself) is dropped, since every write already
+/// goes there.
+fn top_level_path(raw: &str, overlay: &str) -> String {
+    let n = norm(raw);
+    let n = match n.get(..DLCPACKS_MOUNT.len()) {
+        Some(head) if head.eq_ignore_ascii_case(DLCPACKS_MOUNT) => {
+            format!("update/x64/dlcpacks/{}", norm(&n[DLCPACKS_MOUNT.len()..]))
+        }
+        _ => n,
+    };
+    match n.split_once('/') {
+        Some((first, rest)) if first.eq_ignore_ascii_case(overlay) => rest.to_owned(),
+        _ => n,
+    }
+}
+
+/// Whether a loose file belongs to the data the game itself loads (archives,
+/// `update/`, `x64/`, `common/`): those go to the overlay folder like every
+/// other change. Other new files (`.asi`, `.dll`, script folders) are read by
+/// loaders from the game folder only.
+fn is_game_data(rel: &str) -> bool {
+    let first = rel.split('/').next().unwrap_or_default();
+    ["update", "x64", "common"].iter().any(|d| first.eq_ignore_ascii_case(d))
+        || rel.split('/').any(|s| s.to_ascii_lowercase().ends_with(".rpf"))
+}
+
+/// Whether a part of the path ends in a dot or space (`update.`, `dlc.rpf `): Windows drops
+/// those, so the file would land somewhere other than the name says.
+fn trailing_dot_or_space(path: &str) -> bool {
+    norm(path).split('/').any(|s| s != ".." && (s.ends_with('.') || s.ends_with(' ')))
+}
+
+/// The path a command works on.
+fn path_of(cmd: &Command) -> Option<&str> {
+    match cmd {
+        Command::Add { target, .. } | Command::Delete { target } => Some(target),
+        Command::Archive { path, .. }
+        | Command::Text { path, .. }
+        | Command::Xml { path, .. }
+        | Command::Pso { path, .. } => Some(path),
+        Command::Defragment { .. } => None,
+    }
+}
+
+/// The command with another path.
+fn with_path(cmd: &Command, new: String) -> Command {
+    let mut cmd = cmd.clone();
+    match &mut cmd {
+        Command::Add { target, .. } | Command::Delete { target } => *target = new,
+        Command::Archive { path, .. }
+        | Command::Text { path, .. }
+        | Command::Xml { path, .. }
+        | Command::Pso { path, .. } => *path = new,
+        Command::Defragment { .. } => {}
+    }
+    cmd
+}
+
 /// The path of a command if it could reach outside the folder it is meant for
 /// (`..`, a drive or an absolute path, control characters). Packages come from
 /// the internet; a step like that is never what a mod needs.
 fn escaping_path(cmd: &Command) -> Option<&str> {
-    let raw = match cmd {
-        Command::Add { target, .. } | Command::Delete { target } => target,
-        Command::Archive { path, .. }
-        | Command::Text { path, .. }
-        | Command::Xml { path, .. }
-        | Command::Pso { path, .. } => path,
-        Command::Defragment { .. } => return None,
-    };
+    let raw = path_of(cmd)?;
     let n = norm(raw);
-    (!n.is_empty() && vfs::safe_relative_path(&n).is_none()).then_some(raw.as_str())
+    (!n.is_empty() && vfs::safe_relative_path(&n).is_none()).then_some(raw)
 }
 
 fn join(a: &str, b: &str) -> String {
@@ -194,23 +250,73 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Writes a loose file: replacing a game file goes to the mods folder,
-    /// a new file goes to the game folder (where loaders expect `.asi`, `.dll`, …).
+    /// Refuses a loose file for RDR2, whose loader only replaces files inside the game's
+    /// archives: a blocker, so the preview shows it and nothing is written.
+    fn refuse_rdr2(&mut self, rel: &str) -> bool {
+        let rdr2 = rage_mods::overlay::is_rdr2(self.game_dir);
+        if rdr2 {
+            self.report
+                .blockers
+                .push(format!("{rel}: for Red Dead Redemption 2 only files inside the game's archives can be changed"));
+        }
+        rdr2
+    }
+
+    /// Writes a loose file. The game's data (archives, `update/`, `x64/`, `common/`) goes
+    /// into the mods folder (or, if the user chose to write into the game itself, the
+    /// game folder). Other files (`.asi`, `.dll`, script folders) are read by loaders from
+    /// the game folder only: they are written there, and one that is replaced is kept in
+    /// the journal, so uninstalling puts it back.
     fn write_loose(&mut self, rel: &str, data: Vec<u8>, action: &'static str) -> Result<()> {
-        let in_mods = rage_mods::mods_dir(self.game_dir)
-            .and_then(|m| vfs::find_case_insensitive(&m, rel))
-            .is_some_and(|p| p.is_file());
+        if self.refuse_rdr2(rel) {
+            return Ok(());
+        }
         let in_game = vfs::find_case_insensitive(self.game_dir, rel).is_some_and(|p| p.is_file());
-        let to_game_folder = !in_mods && !in_game;
-        let detail = if to_game_folder { "new file in the game folder" } else { "in the mods folder" };
+        let plugin_file = !is_game_data(rel);
+        let direct = install::write_target(self.game_dir) == install::WriteTarget::Game;
+        let detail = match (plugin_file, in_game, direct) {
+            (true, false, _) => "new file in the game folder",
+            (true, true, _) => "in the game folder (uninstalling puts the original back)",
+            (false, _, true) => "in the game folder (writing into the game is chosen)",
+            (false, _, false) => "in the mods folder",
+        };
         self.step(action, rel, detail);
         self.staged.insert(rel.to_ascii_lowercase(), Some(data.clone()));
         if !self.dry {
-            let mods = install::mods_dir_or_create(self.game_dir)?;
             let description = format!("{}: wrote {rel}", self.group);
-            Journal::new(&mods).grouped(Some(&self.group)).write_file(to_game_folder, rel, &data, &description)?;
+            if plugin_file {
+                let mods = install::mods_dir_or_create(self.game_dir)?;
+                Journal::new(&mods).grouped(Some(&self.group)).write_file(true, rel, &data, &description)?;
+            } else {
+                install::put_loose_grouped(self.game_dir, rel, &data, &description, Some(&self.group))?;
+            }
         }
         Ok(())
+    }
+
+    /// Whether `prefix` is an archive: in the game or mods folder, or made by this package.
+    fn is_archive(&self, prefix: &str) -> bool {
+        if !prefix.to_ascii_lowercase().ends_with(".rpf") {
+            return false;
+        }
+        let key = prefix.to_ascii_lowercase();
+        if let Some(s) = self.staged.get(&key) {
+            return s.is_some();
+        }
+        let is_file = |root: &Path| vfs::find_case_insensitive(root, prefix).is_some_and(|p| p.is_file());
+        self.created.contains(&key)
+            || is_file(self.game_dir)
+            || rage_mods::mods_dir(self.game_dir).is_some_and(|m| is_file(&m))
+    }
+
+    /// A top-level path that runs through an archive (`update/update.rpf/common/data/dlclist.xml`),
+    /// split into the archive and the path inside it.
+    fn through_archive(&self, rel: &str) -> Option<(String, String)> {
+        let segs: Vec<&str> = rel.split('/').collect();
+        (1..segs.len()).find_map(|n| {
+            let prefix = segs[..n].join("/");
+            self.is_archive(&prefix).then(|| (prefix, segs[n..].join("/")))
+        })
     }
 
     fn write_edited(&mut self, scope: &Scope, path: &str, data: Vec<u8>) -> Result<()> {
@@ -225,14 +331,40 @@ impl Run<'_> {
     }
 
     fn walk(&mut self, commands: &[Command], scope: &Scope) -> Result<()> {
-        for cmd in commands {
-            if let Some(raw) = escaping_path(cmd) {
+        for original in commands {
+            // A path of the game folder is made relative to it first (`dlcpacks:/`, `mods/`).
+            let top = match (&scope.archive, path_of(original)) {
+                (None, Some(p)) => {
+                    with_path(original, top_level_path(p, rage_mods::overlay::folder_name(self.game_dir)))
+                }
+                _ => original.clone(),
+            };
+            if let Some(raw) = path_of(original).filter(|_| path_of(&top).is_some_and(trailing_dot_or_space)) {
+                self.report.blockers.push(format!(
+                    "\"{raw}\" has a name ending in a dot or space, which Windows drops; the package is not safe \
+                     to install"
+                ));
+                continue;
+            }
+            if escaping_path(&top).is_some() {
+                let raw = path_of(original).unwrap_or_default();
                 self.report
                     .blockers
                     .push(format!("\"{raw}\" leaves the game folder; the package is not safe to install"));
                 continue;
             }
-            self.command(cmd, scope)?;
+            // A top-level path through an archive is a change inside that archive.
+            let inside = match (&scope.archive, path_of(&top)) {
+                (None, Some(rel)) => self.through_archive(rel),
+                _ => None,
+            };
+            match inside {
+                Some((archive, inner)) => {
+                    let inner_scope = Scope { archive: Some(archive), prefix: String::new() };
+                    self.command(&with_path(&top, inner), &inner_scope)?;
+                }
+                None => self.command(&top, scope)?,
+            }
         }
         Ok(())
     }
@@ -286,6 +418,9 @@ impl Run<'_> {
     }
 
     fn delete_loose(&mut self, rel: &str) -> Result<()> {
+        if self.refuse_rdr2(rel) {
+            return Ok(());
+        }
         let in_mods = rage_mods::mods_dir(self.game_dir)
             .and_then(|m| vfs::find_case_insensitive(&m, rel))
             .is_some_and(|p| p.is_file());
@@ -325,6 +460,9 @@ impl Run<'_> {
     /// The scope of a top-level archive, which is created in the mods folder if it is new.
     fn enter_top_archive(&mut self, path: &str, exists: bool) -> Result<Scope> {
         let rel = norm(path);
+        if !exists && self.refuse_rdr2(&rel) {
+            return Ok(Scope { archive: Some(rel), prefix: String::new() });
+        }
         if !exists {
             self.step("Create", &rel, "new archive in the mods folder");
             self.created.insert(rel.to_ascii_lowercase());

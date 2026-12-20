@@ -120,7 +120,8 @@ fn run() -> Result<()> {
         return cmd_ttpf(path, export.as_deref(), *from, *count, *max_side);
     }
 
-    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims } = &cli.command {
+    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims, collisions } = &cli.command
+    {
         let checks = Checks {
             textures: *textures,
             models: *models,
@@ -129,6 +130,7 @@ fn run() -> Result<()> {
             rebuild: *rebuild,
             audio: *audio,
             anims: *anims,
+            collisions: *collisions,
         };
         return cmd_rpf8(path, *list, checks);
     }
@@ -369,7 +371,17 @@ fn run() -> Result<()> {
             Game::Rdr2 => cmd_set_xml(&game_dir, &path, &xml),
             Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("--set is for Red Dead Redemption 2 only so far"),
         },
+        Command::XmlWrite { xml, out, template, stored } => match single_game(&game_dir, chosen)? {
+            Game::Rdr2 => cmd_xml_write(&game_dir, &xml, &out, &template, !stored),
+            Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("xml-write is for Red Dead Redemption 2 only so far"),
+        },
         Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
+        Command::Audio { path, replace_channel, save, .. } if !replace_channel.is_empty() => {
+            match single_game(&game_dir, chosen)? {
+                Game::Gta5(_) => cmd_replace_stream_channels(&game_dir, &path, &replace_channel, save.as_deref(), keys),
+                Game::Gta4 | Game::Rdr2 | Game::Gta6 => bail!("--replace-channel works for GTA V's streams"),
+            }
+        }
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
             Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => bail!("--replace works for GTA IV's sounds"),

@@ -19,6 +19,7 @@ pub(crate) struct Checks {
     pub(crate) rebuild: bool,
     pub(crate) audio: bool,
     pub(crate) anims: bool,
+    pub(crate) collisions: bool,
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -215,6 +216,27 @@ pub(crate) fn cmd_set_xml(game_dir: &Path, path: &str, xml: &Path) -> Result<()>
     Ok(())
 }
 
+/// `openrage xml-write`: writes XML as a metadata file of its own, from template files.
+pub(crate) fn cmd_xml_write(
+    game_dir: &Path,
+    xml: &Path,
+    out: &Path,
+    templates: &[String],
+    deflate: bool,
+) -> Result<()> {
+    use openrage_app::rdr2::metadata::{template, write_file};
+    if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
+        rage_formats::names::register(names);
+    }
+    let templates =
+        templates.iter().map(|t| template(game_dir, t).with_context(|| t.clone())).collect::<Result<Vec<_>>>()?;
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let data = write_file(&templates, &text, deflate)?;
+    fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Wrote {} ({})", out.display(), human(data.len() as u64));
+    Ok(())
+}
+
 /// `openrage text <path> --import <file>`: writes edited text back into a text table.
 pub(crate) fn cmd_import_yldb(game_dir: &Path, path: &str, file: &Path) -> Result<()> {
     use openrage_app::texttable;
@@ -326,6 +348,35 @@ fn scan_models(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
+/// Reads a collision file (.ybn); with --list, each file gets a line with its bounds and triangles.
+fn scan_collisions(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, list: bool) {
+    if !(e.ext_id == 6 && e.is_resource) {
+        return;
+    }
+    let read = || {
+        let res = rpf.read_resource(e).map_err(|err| err.to_string())?;
+        rage_formats::ybn::parse_rdr2(&res).map_err(|err| err.to_string())
+    };
+    match read() {
+        Ok((d, stats)) => {
+            t.textures += 1;
+            t.triangles += stats.triangles;
+            t.parts += stats.bounds;
+            t.cloths += stats.primitives;
+            if list {
+                t.lines.push(format!(
+                    "{}  bounds {} triangles {} primitives {} meshes {}",
+                    at.indent,
+                    stats.bounds,
+                    stats.triangles,
+                    stats.primitives,
+                    d.meshes.len()
+                ));
+            }
+        }
+        Err(err) => t.fail(at, err),
+    }
+}
 fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
     // Extension id 76 is `.#ldb` (`.yldb` on PC).
     if !(e.ext_id == 76 && e.is_resource) {
@@ -355,16 +406,26 @@ fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, 
         Err(err) => t.fail(at, err),
     }
 }
+
+/// A metadata file: converted to XML, or with `rebuild` converted to XML and back.
+fn scan_meta_file(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
+    if rebuild {
+        scan_rebuild(rpf, e, at, t);
+    } else {
+        scan_meta(rpf, e, at, t);
+    }
+}
+
 /// Parses a non-archive entry the way the selected check says; without one it is only read.
-fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, at: &At, t: &mut Tally) {
+fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool, at: &At, t: &mut Tally) {
     if checks.anims {
         scan_anims(rpf, e, at, t);
+    } else if checks.collisions {
+        scan_collisions(rpf, e, at, t, list);
     } else if checks.audio {
         scan_audio(rpf, e, at, t);
-    } else if checks.meta && checks.rebuild {
-        scan_rebuild(rpf, e, at, t);
     } else if checks.meta {
-        scan_meta(rpf, e, at, t);
+        scan_meta_file(rpf, e, checks.rebuild, at, t);
     } else if checks.models {
         scan_models(rpf, e, at, t);
     } else if checks.texts {
@@ -383,7 +444,7 @@ fn walk_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, w: &Walk, t: &mut Tally) {
     }
     let at = At { indent: w.indent, name: &name };
     if e.ext_id != 0 {
-        return check_entry(rpf, e, w.checks, &at, t);
+        return check_entry(rpf, e, w.checks, w.list, &at, t);
     }
     match rpf.open_child(e) {
         Ok(child) => {
@@ -530,6 +591,9 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.audio {
         outln!("\n{textures} sounds decoded ({:.1} hours)", triangles as f64 / 3600.0);
+    }
+    if checks.collisions {
+        outln!("\n{textures} collision files read ({triangles} triangles, {parts} bounds, {cloths} primitives)");
     }
     if checks.anims {
         outln!("\n{textures} clips, {triangles} animations read (every frame evaluated)");

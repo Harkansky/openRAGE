@@ -205,7 +205,8 @@ pub(crate) fn open_model(ui: &AppWindow, model: String, ycd: Option<String>) {
 /// animations without a named vehicle; they are ranked by how many of the
 /// animated bones their skeletons have.
 pub(crate) fn suggest_models(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, profile: &suggest::Profile) -> Vec<String> {
-    if is_gta4_dir(game_dir) {
+    let game = openrage_app::detect::game_of(game_dir, &["gta4", "rdr2"]);
+    if game == Some(Game::Gta4) {
         let tags: std::collections::HashSet<u16> =
             profile.animations.iter().flat_map(|(t, _)| t.iter().copied()).collect();
         return openrage_app::gta4::animation_models(game_dir, &tags);
@@ -216,7 +217,7 @@ pub(crate) fn suggest_models(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, profi
     let named = named_models(&index, profile);
     let mut candidates: Vec<suggest::Candidate> = Vec::new();
     let mut load: Vec<String> = named.clone();
-    if is_rdr2_dir(game_dir) {
+    if game == Some(Game::Rdr2) {
         candidates.extend(rdr2_ped_candidates(&index, game_dir, profile));
     } else if let Some(animal) = &profile.animal {
         load.extend(search_paths(&index, &format!("a_c_{animal}"), 160).into_iter().filter(|v| v.ends_with(".ydd")));
@@ -364,6 +365,16 @@ fn skeleton_candidates(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, load: &[Str
     candidates
 }
 
+/// The corners of what is shown of a model that stands alone ([`standing`](openrage_app::models::LoadedModel::standing)).
+pub(crate) fn standing_bounds(
+    model: &openrage_app::models::LoadedModel,
+    shown: &[bool],
+) -> Option<([f32; 3], [f32; 3])> {
+    let (lo, hi) = openrage_app::render::bounds(model, shown)?;
+    let [a, b] = [lo, hi].map(|p| rage_formats::math::transform_point(&model.standing(), p));
+    Some((std::array::from_fn(|k| a[k].min(b[k])), std::array::from_fn(|k| a[k].max(b[k]))))
+}
+
 /// Renders a model into an image of `w × h` pixels: on the GPU if there is
 /// one, else with the software renderer. With `grid`, the floor grid and the
 /// axes are drawn around it.
@@ -375,7 +386,7 @@ pub(crate) fn render_image(
     (w, h): (usize, usize),
 ) -> Option<(slint::Image, ModelRc<GizmoAxis>)> {
     let look = model.look.read().ok()?.clone();
-    let Some((lo, hi)) = openrage_app::render::bounds(&model.loaded, &look.parts) else {
+    let Some((lo, hi)) = standing_bounds(&model.loaded, &look.parts) else {
         // Nothing shown: an empty (transparent) image.
         let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, h as u32);
         return Some((slint::Image::from_rgba8_premultiplied(buffer), ModelRc::default()));
@@ -389,7 +400,14 @@ pub(crate) fn render_image(
     {
         return Some((img, gizmo));
     }
-    let rgba = openrage_app::render::render_camera(&model.loaded, &look, &model.materials, &camera, skin, w, h);
+    let item = openrage_app::render::SceneItem {
+        model: &model.loaded,
+        look: &look,
+        materials: &model.materials,
+        transform: model.loaded.standing(),
+        skin,
+    };
+    let rgba = openrage_app::render::render_scene(&[item], &camera, w, h);
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w as u32, h as u32);
     Some((slint::Image::from_rgba8(buffer), gizmo))
 }
@@ -614,10 +632,10 @@ pub(crate) fn is_gta6_clips(lower: &str) -> bool {
 }
 
 /// What kind of animation a clip dictionary holds, for its preview.
-fn clip_kind(gta6: bool, gta4: bool, profile: &suggest::Profile) -> String {
+fn clip_kind(gta6: bool, game: Option<Game>, profile: &suggest::Profile) -> String {
     if gta6 {
         "GTA VI animation".to_owned()
-    } else if gta4 {
+    } else if game == Some(Game::Gta4) {
         "GTA IV animation".to_owned()
     } else {
         profile.describe()
@@ -645,7 +663,7 @@ fn clip_facts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> anyh
     // The kinds are told apart by GTA V's bone tags. GTA VI names bones by hash:
     // its fitting models are the skeletons that have the bones the animations move.
     let gta6 = is_gta6_clips(&vpath.to_ascii_lowercase());
-    info.push(kv("Kind", clip_kind(gta6, is_gta4_dir(game_dir), &profile)));
+    info.push(kv("Kind", clip_kind(gta6, openrage_app::detect::game_of(game_dir, &["gta4"]), &profile)));
     let names: Vec<&str> = dict.clips.iter().take(12).map(|c| c.name.as_str()).collect();
     let more = if dict.clips.len() > 12 { ", …" } else { "" };
     info.push(kv("Clips", format!("{}{more}", names.join(", "))));

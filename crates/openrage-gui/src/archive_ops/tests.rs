@@ -190,7 +190,9 @@ fn particle_textures_cannot_be_changed() {
     let ui = headless();
     open_listing(&game_path(&s), "common.rpf/textures/test.ytd");
     with_app(|a| {
-        if let Some(Location::Textures { read_only, .. }) = a.listing.as_mut().map(|l| &mut l.location) {
+        let listing = a.listing.as_mut().unwrap();
+        listing.vpath = "common.rpf/textures/test.ypt".into();
+        if let Location::Textures { read_only, .. } = &mut listing.location {
             *read_only = true;
         }
     });
@@ -199,6 +201,9 @@ fn particle_textures_cannot_be_changed() {
         ui.get_status(),
         "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
     );
+    with_app(|a| a.listing.as_mut().unwrap().vpath = "stream/hat.ytd".into());
+    edit_texture(&ui, TextureAction::Remove);
+    assert_eq!(ui.get_status(), "Textures of loose files can be viewed and extracted, not changed yet.");
 }
 
 #[test]

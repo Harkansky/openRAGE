@@ -824,6 +824,10 @@ msgstr "Dejar de ajustar líneas"
 msgid "Tour of this view"
 msgstr "Recorrido por esta vista"
 
+#: crates/openrage-ui/ui/windows/editor.slint:381
+msgid "Lines: {}"
+msgstr "Líneas: {}"
+
 #: crates/openrage-ui/ui/windows/editor.slint:329
 msgid "Read-only until you unlock"
 msgstr "Solo lectura hasta que desbloquees"
@@ -1935,6 +1939,10 @@ msgid "{} textures"
 msgstr "{} texturas"
 
 #: crates/openrage-ui/ui/windows/main.slint:2941
+msgid "Loose file, read-only"
+msgstr "Archivo suelto, solo lectura"
+
+#: crates/openrage-ui/ui/windows/main.slint:2941
 msgid "Particle textures"
 msgstr "Texturas de partículas"
 
@@ -1972,6 +1980,7 @@ msgid "Audio container"
 msgstr "Contenedor de audio"
 
 #: crates/openrage-ui/ui/windows/main.slint:2974
+#: crates/openrage-ui/ui/windows/sound.slint:192
 msgid ""
 "Streamed audio (music, radio, cutscenes) can be played and saved, but not "
 "changed yet."
@@ -1980,6 +1989,7 @@ msgstr ""
 "guardar, pero por ahora no modificar."
 
 #: crates/openrage-ui/ui/windows/main.slint:2975
+#: crates/openrage-ui/ui/windows/sound.slint:193
 msgid "The sounds can be played and saved. Only those of GTA V can be changed."
 msgstr ""
 "Los sonidos se pueden reproducir y guardar. Solo se pueden modificar los de "
@@ -4358,14 +4368,6 @@ msgstr "Reproducir automáticamente la pista siguiente"
 msgid "Show the track name hash"
 msgstr "Mostrar el hash del nombre de la pista"
 
-#: crates/openrage-ui/ui/windows/sound.slint:309
-msgid "Streamed audio cannot be changed yet"
-msgstr "El audio en streaming aún no se puede modificar"
-
-#: crates/openrage-ui/ui/windows/sound.slint:309
-msgid "Only GTA V sounds can be changed"
-msgstr "Solo se pueden modificar los sonidos de GTA V"
-
 #: crates/openrage-ui/ui/windows/sound.slint:338
 msgid "Position in the track"
 msgstr "Posición en la pista"
@@ -4618,6 +4620,10 @@ msgstr "Colores propios"
 #: crates/openrage-ui/ui/windows/viewer.slint:1001
 msgid "Livery"
 msgstr "Librea"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:984
+msgid "Texture"
+msgstr "Textura"
 
 #: crates/openrage-ui/ui/windows/viewer.slint:1013
 msgid "Click a colour to paint a material; untick to hide it."
@@ -5047,26 +5053,70 @@ msgstr "Todos los episodios"
 msgid "Episode"
 msgstr "Episodio"
 
-#: crates/openrage-ui/ui/windows/main.slint:2970
+#: crates/openrage-ui/ui/windows/main.slint
 msgid "Format of imported pictures"
 msgstr "Formato de las imágenes importadas"
 
-#: crates/openrage-ui/ui/windows/main.slint:2971
+#: crates/openrage-ui/ui/windows/main.slint
 msgid "Same format"
 msgstr "Mismo formato"
 
-#: crates/openrage-ui/ui/windows/main.slint:2971
+#: crates/openrage-ui/ui/windows/main.slint
 msgid "Automatic"
 msgstr "Automático"
 
-#: crates/openrage-ui/ui/windows/main.slint:2976
+#: crates/openrage-ui/ui/windows/main.slint
 msgid "Size of imported pictures"
 msgstr "Tamaño de las imágenes importadas"
 
-#: crates/openrage-ui/ui/windows/main.slint:2977
+#: crates/openrage-ui/ui/windows/main.slint
 msgid "Picture size"
 msgstr "Tamaño de la imagen"
 
-#: crates/openrage-ui/ui/windows/main.slint:2977
+#: crates/openrage-ui/ui/windows/main.slint
 msgid "Same size"
 msgstr "Mismo tamaño"
+
+#: crates/openrage-ui/ui/windows/sound.slint
+msgid "Streamed audio: Replace takes a WAV with one channel for each channel of the stream; a single channel is replaced from the file list. The audio must not be longer than the stream (other sample rates are converted). Channels cannot be added or deleted."
+msgstr "Audio en streaming: Reemplazar toma un WAV con un canal por cada canal del stream; un solo canal se reemplaza desde la lista de archivos. El audio no puede ser más largo que el stream (otras frecuencias de muestreo se convierten). No se pueden añadir ni eliminar canales."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Streamed audio. Unlock editing to replace a channel."
+msgstr "Audio en streaming. Desbloquea la edición para reemplazar un canal."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Select a channel and use Replace… (a WAV that is not longer; other sample rates are converted). Channels cannot be added or deleted."
+msgstr "Selecciona un canal y usa Reemplazar… (un WAV no más largo; otras frecuencias de muestreo se convierten). No se pueden añadir ni eliminar canales."
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Year"
+msgstr "Año"
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Base body"
+msgstr "Cuerpo base"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Weapon definition (.#mt)"
+msgstr "Definición del arma (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Ped definition (metapeds.#mt)"
+msgstr "Definición del ped (metapeds.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Archetype (.#typ)"
+msgstr "Arquetipo (.#typ)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Vehicle definition (.#mt)"
+msgstr "Definición del vehículo (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Parts by slot"
+msgstr "Piezas por ranura"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Handling (vehiclehandling.#mt)"
+msgstr "Handling (vehiclehandling.#mt)"

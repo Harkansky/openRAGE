@@ -87,12 +87,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use openrage_app::config::Config;
-use openrage_app::detect::{self, is_rdr2_dir};
+use openrage_app::detect;
 use openrage_app::extract::{extract_entry, human_size};
-use openrage_app::gta4::is_gta4_dir;
 use openrage_app::install::{self, Op};
 use openrage_app::setup::{self, KeyBlobRequired, KeySource};
 use openrage_app::{game_language_from_locale, index_path, load_keys, suggest};
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 use rage_index::{EntryTag, HitReason, Index, LANGUAGES};
 use rage_rpf::vfs::{self, Node};
@@ -209,6 +209,12 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
     APP.with(|a| f(a.borrow_mut().as_mut().expect("app initialized")))
 }
 
+/// The game in the open folder; for a folder with the programs of several
+/// games the first in the order of `keys` (see [`detect::game_of`]).
+fn current_game(keys: &[&str]) -> Option<Game> {
+    with_app(|a| a.game_dir.as_deref().and_then(|d| detect::game_of(d, keys)))
+}
+
 fn main() -> anyhow::Result<()> {
     logging::init(Config::load().log_level.as_deref());
     let result = run();
@@ -298,9 +304,9 @@ fn pick_game_dir(cfg: &Config) -> (bool, Option<PathBuf>) {
 /// Registers the games that need it; true when the game can be browsed without the GTA V keys.
 fn register_game_formats(game_dir: Option<&Path>) -> bool {
     game_dir.is_some_and(|d| {
-        (is_rdr2_dir(d) && register_rdr2(d))
-            || (is_gta4_dir(d) && openrage_app::gta4::register(d).is_ok())
-            || detect::is_gta6_dir(d)
+        (detect::game_of(d, &["rdr2"]) == Some(Game::Rdr2) && register_rdr2(d))
+            || (detect::game_of(d, &["gta4"]) == Some(Game::Gta4) && openrage_app::gta4::register(d).is_ok())
+            || detect::game_of(d, &["gta6"]) == Some(Game::Gta6)
     })
 }
 

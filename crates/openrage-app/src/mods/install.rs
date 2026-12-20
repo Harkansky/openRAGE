@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use rage_core::game::{Detection, Game};
 use rage_crypto::GtaVKeys;
 use rage_rpf::{ArchiveEditor, CommitStats, RawEntry, vfs};
 
@@ -394,7 +395,7 @@ pub enum WriteTarget {
 
 /// Whether a game's own files may be changed in place: not for GTA VI, whose archives are read-only.
 pub fn can_write_in_game(game_dir: &Path) -> bool {
-    !crate::detect::is_gta6_dir(game_dir)
+    Game::detect(game_dir) != Detection::Found(Game::Gta6)
 }
 
 fn same_game(a: &Path, b: &Path) -> bool {
@@ -618,6 +619,17 @@ pub fn apply_at(
 /// (`mods`, GTA IV: `update`) at the same path, so the game loads it instead
 /// of its own; recorded for undo. Returns the written file.
 pub fn put_loose(game_dir: &Path, vpath: &str, data: &[u8], description: &str) -> Result<PathBuf> {
+    put_loose_grouped(game_dir, vpath, data, description, None)
+}
+
+/// Like [`put_loose`], recording the journal entry under `group` (e.g. a package).
+pub fn put_loose_grouped(
+    game_dir: &Path,
+    vpath: &str,
+    data: &[u8],
+    description: &str,
+    group: Option<&str>,
+) -> Result<PathBuf> {
     if rage_mods::overlay::is_rdr2(game_dir) {
         bail!("{vpath}: for RDR2 only files inside the game's archives can be replaced (through lml/replace)");
     }
@@ -636,9 +648,9 @@ pub fn put_loose(game_dir: &Path, vpath: &str, data: &[u8], description: &str) -
         } else if vfs::find_case_insensitive(&mods, &rel).is_some_and(|p| p.is_file()) {
             bail!("{folder}/{rel} would replace the new file in the game: change that copy or remove it first");
         }
-        return Journal::new(&mods).write_file(true, &rel, data, description);
+        return Journal::new(&mods).grouped(group).write_file(true, &rel, data, description);
     }
-    Journal::new(&mods).write_file(false, &rel, data, description)
+    Journal::new(&mods).grouped(group).write_file(false, &rel, data, description)
 }
 
 /// Removes a loose file from the overlay folder (the game's own file is used
