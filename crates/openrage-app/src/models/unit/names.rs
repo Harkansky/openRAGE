@@ -3,8 +3,31 @@ use rage_core::hash::joaat;
 use super::support::{close, dictionary, drawable, shader, texture, triangle};
 use crate::models::{
     LoadedModel, component_diffuse_prefix, component_variants, default_visibility, dictionary_names, dress_component,
-    is_model, is_ped_dictionary, material_color, ped_group, vehicle_shared_names,
+    is_head_prop, is_model, is_ped_dictionary, material_color, ped_group, vehicle_shared_names,
 };
+
+#[test]
+fn head_props_are_told_apart_from_clothing() {
+    for stem in ["p_head_000", "mp_m_freemode_01_p^P_Eyes_012", "p_ears_001", "p_mouth_000"] {
+        assert!(is_head_prop(stem), "{stem}");
+    }
+    for stem in ["jbib_000_u", "p_lwrist_000", "mp_m^hat_000", "p_head", ""] {
+        assert!(!is_head_prop(stem), "{stem}");
+    }
+}
+
+#[test]
+fn a_head_prop_stands_with_its_bones_x_axis_up_and_keeps_the_files_axes() {
+    let model = |name: &str| {
+        LoadedModel::from_drawables(vec![(name.into(), drawable(vec![shader(1, &["x"])], vec![triangle(0)]))])
+    };
+    let mut hat = model("p_head_000#0000002a");
+    assert_eq!(rage_formats::math::transform_point(&hat.standing(), [1.0, 2.0, 3.0]), [-3.0, 2.0, 1.0]);
+    assert_eq!(hat.parts[0].transform, rage_formats::math::IDENTITY);
+    hat.skeleton = Some(Default::default());
+    assert_eq!(hat.standing(), rage_formats::math::IDENTITY);
+    assert_eq!(model("jbib_000_u").standing(), rage_formats::math::IDENTITY);
+}
 
 fn strings(names: &[&str]) -> Vec<String> {
     names.iter().map(|n| n.to_string()).collect()

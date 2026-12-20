@@ -188,6 +188,15 @@ impl LoadedModel {
         Some(model)
     }
 
+    /// How the model stands when it is shown alone: a head prop without its ped is turned so the head
+    /// bone's X axis (up the neck) points up. The parts keep the file's axes, for exports and scenes.
+    pub fn standing(&self) -> Mat4 {
+        // Columns: X → Z, Y → Y, Z → -X.
+        const UPRIGHT: Mat4 = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let head_prop = self.skeleton.is_none() && self.drawables.first().is_some_and(|(n, _)| is_head_prop(n));
+        if head_prop { UPRIGHT } else { math::IDENTITY }
+    }
+
     /// Finds a texture by name: embedded in the drawable first, then next to the model
     /// ([`LoadedModel::find_texture`] also says where it was found).
     pub fn texture<'a>(&'a self, drawable: &'a Drawable, name: &str) -> Option<&'a Texture> {
@@ -1238,6 +1247,13 @@ fn fragment_body(f: &Gta5File) -> Result<Gta5Body> {
         fit_to_skeleton(&mut drawables, sk);
     }
     Ok(Gta5Body::Model(Box::new(assembled_model((drawables, parts), textures, skeleton))))
+}
+
+/// Whether `stem` is a prop worn on the head (`p_head_000`, `…^p_eyes_012`): rigid, in the head bone's axes.
+fn is_head_prop(stem: &str) -> bool {
+    let lower = stem.to_ascii_lowercase();
+    let bare = lower.rsplit('^').next().unwrap_or(&lower);
+    ["p_head_", "p_eyes_", "p_ears_", "p_mouth_"].iter().any(|p| bare.strip_prefix(p).is_some_and(|n| !n.is_empty()))
 }
 
 /// How the diffuse textures of a ped component or prop start: `jbib_000_u` → `jbib_diff_000_`,

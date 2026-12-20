@@ -114,7 +114,7 @@ impl State {
     fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
         let m = self.model()?;
         let look = m.look.read().ok()?;
-        render::bounds(&m.loaded, &look.parts)
+        crate::model_ui::standing_bounds(&m.loaded, &look.parts)
     }
 
     fn camera(&self, lo: [f32; 3], hi: [f32; 3]) -> Camera {
