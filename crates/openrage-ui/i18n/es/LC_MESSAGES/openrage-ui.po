@@ -1935,6 +1935,10 @@ msgid "{} textures"
 msgstr "{} texturas"
 
 #: crates/openrage-ui/ui/windows/main.slint:2941
+msgid "Loose file, read-only"
+msgstr "Archivo suelto, solo lectura"
+
+#: crates/openrage-ui/ui/windows/main.slint:2941
 msgid "Particle textures"
 msgstr "Texturas de partículas"
 
@@ -4613,6 +4617,10 @@ msgstr "Colores propios"
 msgid "Livery"
 msgstr "Librea"
 
+#: crates/openrage-ui/ui/windows/viewer.slint:984
+msgid "Texture"
+msgstr "Textura"
+
 #: crates/openrage-ui/ui/windows/viewer.slint:1013
 msgid "Click a colour to paint a material; untick to hide it."
 msgstr ""
@@ -5040,3 +5048,47 @@ msgstr "Todos los episodios"
 #: crates/openrage-ui/ui/windows/assets.slint
 msgid "Episode"
 msgstr "Episodio"
+
+#: crates/openrage-ui/ui/windows/sound.slint
+msgid "Streamed audio: Replace takes a WAV with one channel for each channel of the stream; a single channel is replaced from the file list. The audio must not be longer than the stream (other sample rates are converted). Channels cannot be added or deleted."
+msgstr "Audio en streaming: Reemplazar toma un WAV con un canal por cada canal del stream; un solo canal se reemplaza desde la lista de archivos. El audio no puede ser más largo que el stream (otras frecuencias de muestreo se convierten). No se pueden añadir ni eliminar canales."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Streamed audio. Unlock editing to replace a channel."
+msgstr "Audio en streaming. Desbloquea la edición para reemplazar un canal."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Select a channel and use Replace… (a WAV that is not longer; other sample rates are converted). Channels cannot be added or deleted."
+msgstr "Selecciona un canal y usa Reemplazar… (un WAV no más largo; otras frecuencias de muestreo se convierten). No se pueden añadir ni eliminar canales."
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Year"
+msgstr "Año"
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Base body"
+msgstr "Cuerpo base"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Weapon definition (.#mt)"
+msgstr "Definición del arma (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Ped definition (metapeds.#mt)"
+msgstr "Definición del ped (metapeds.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Archetype (.#typ)"
+msgstr "Arquetipo (.#typ)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Vehicle definition (.#mt)"
+msgstr "Definición del vehículo (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Parts by slot"
+msgstr "Piezas por ranura"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Handling (vehiclehandling.#mt)"
+msgstr "Handling (vehiclehandling.#mt)"

@@ -793,6 +793,83 @@ pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
     })
 }
 
+/// A resource saved as a file of its own (`RSC8` header, uncompressed pages)
+/// with the pages of `res`: `file`'s header, its page sizes replaced by those
+/// of `res` (which can be longer than the pages `file` has). `None` if `file`
+/// is no such resource or its pages are not 16-byte multiples.
+pub fn resource_file_with_pages(file: &[u8], res: &rage_resource::Resource) -> Option<Vec<u8>> {
+    let flags = resource_file_flags(file)?;
+    if !res.system.len().is_multiple_of(16) || !res.graphics.len().is_multiple_of(16) {
+        return None;
+    }
+    let virtual_flags = res.system.len() as u64 | (flags & 0xF);
+    let physical_flags = (res.graphics.len() as u64 | (flags >> 32 & 0xF)) << 32;
+    let mut out = file[..8].to_vec();
+    out.extend((virtual_flags | physical_flags).to_le_bytes());
+    out.extend(&res.system);
+    out.extend(&res.graphics);
+    Some(out)
+}
+
+/// Reads a resource saved as a file of its own: like [`parse_resource_file`], and also the
+/// files whose pages are deflated, as the game's streaming folders have them (the version
+/// is then the first byte of the info word). A file that does not inflate is read as stored,
+/// as other tools write them without the marker of [`stream_file`].
+pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
+    let (info, flags) = stream_header(file)?;
+    if info >> 8 & 0x1F == 0x1F {
+        return parse_resource_file(file);
+    }
+    inflated_file(file, info, flags).or_else(|| parse_resource_file(file))
+}
+
+/// The resource of a file whose pages are deflated.
+fn inflated_file(file: &[u8], info: u32, flags: u64) -> Option<rage_resource::Resource> {
+    let pages = inflate_pages(&file[16..])?;
+    let (virtual_len, physical_len) = ((flags & 0xFFFF_FFF0) as usize, (flags >> 32 & 0xFFFF_FFF0) as usize);
+    let graphics = pages.get(virtual_len..virtual_len + physical_len)?.to_vec();
+    Some(rage_resource::Resource { version: info & 0xFF, system: pages[..virtual_len].to_vec(), graphics })
+}
+
+/// The info word and the page flags of the `RSC8` header.
+fn stream_header(file: &[u8]) -> Option<(u32, u64)> {
+    let magic = u32::from_le_bytes(file.get(0..4)?.try_into().ok()?);
+    let info = u32::from_le_bytes(file.get(4..8)?.try_into().ok()?);
+    let flags = u64::from_le_bytes(file.get(8..16)?.try_into().ok()?);
+    (magic == RSC8_MAGIC).then_some((info, flags))
+}
+
+fn inflate_pages(deflated: &[u8]) -> Option<Vec<u8>> {
+    let mut pages = Vec::new();
+    flate2::read::DeflateDecoder::new(deflated).take(crate::MAX_UNPACKED).read_to_end(&mut pages).ok()?;
+    Some(pages)
+}
+
+/// A resource without a graphics segment (an error otherwise) as a file of its own, with the `RSC8` header. With
+/// `deflate` the pages are compressed, as in a resource's `stream` folder; without, they are
+/// stored as they are (what [`parse_resource_file`] reads and an archive editor stores).
+pub fn stream_file(res: &rage_resource::Resource, deflate: bool) -> std::io::Result<Vec<u8>> {
+    if !res.graphics.is_empty() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the resource has a graphics segment"));
+    }
+    // Sizes are multiples of 16: the lowest four bits of the flags hold half of the version.
+    let mut system = res.system.clone();
+    system.resize(system.len().next_multiple_of(16), 0);
+    let flags = system.len() as u64 | (u64::from(res.version >> 4) & 0xF) | (u64::from(res.version & 0xF) << 32);
+    let info = if deflate { res.version } else { res.version | 0x1F << 8 };
+    let mut out = Vec::with_capacity(16 + system.len());
+    out.extend(RSC8_MAGIC.to_le_bytes());
+    out.extend(info.to_le_bytes());
+    out.extend(flags.to_le_bytes());
+    if !deflate {
+        out.extend(&system);
+        return Ok(out);
+    }
+    let mut z = flate2::write::DeflateEncoder::new(out, flate2::Compression::default());
+    std::io::Write::write_all(&mut z, &system)?;
+    z.finish()
+}
+
 /// Matches the NUL-separated paths of a name table to the entries.
 fn apply_names(entries: &mut [Entry], names: &[u8], platform: char) {
     for name in names.split(|&b| b == 0).filter(|n| !n.is_empty()) {
@@ -807,6 +884,27 @@ fn apply_names(entries: &mut [Entry], names: &[u8], platform: char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_files_read_back_stored_and_deflated() {
+        let system: Vec<u8> = (0..5008u32).map(|i| (i % 7) as u8).collect();
+        let res = rage_resource::Resource { version: 3, system: system.clone(), graphics: Vec::new() };
+        for deflate in [false, true] {
+            let read = parse_stream_file(&stream_file(&res, deflate).unwrap()).unwrap();
+            assert_eq!(read.version, 3, "{deflate}");
+            assert!(read.system == system && read.graphics.is_empty(), "{deflate}");
+        }
+        assert!(stream_file(&res, true).unwrap().len() < 2000);
+        assert!(parse_stream_file(b"RSC8").is_none());
+        // Stored, but without the marker: it does not inflate, so it is read as stored.
+        let mut plain = stream_file(&res, false).unwrap();
+        plain[5] = 3;
+        plain[6] = 0;
+        let read = parse_stream_file(&plain).unwrap();
+        assert!(read.version == 3 && read.system == system);
+        let with_graphics = rage_resource::Resource { graphics: vec![0; 16], ..res };
+        assert!(stream_file(&with_graphics, true).is_err());
+    }
 
     fn entry_bytes(hash: u32, ext: u8, key: u8, offset: u64, disk: u64, comp: u64, size: u64) -> Vec<u8> {
         let q0 = u64::from(hash) | u64::from(key) << 40 | u64::from(ext) << 48;
@@ -898,5 +996,31 @@ mod tests {
         let e = Entry::parse(&entry_bytes(0xABCD, 5, 3, 0x1230, 0x40, 2, 7));
         assert_eq!((e.offset, e.size_on_disk, e.compression, e.key_id), (0x1230, 0x40, Compression::Oodle, 3));
         assert_eq!(e.display_name('y'), "hash/0000ABCD.ytd");
+    }
+    fn resource_file(version: u32, system: &[u8], graphics: &[u8]) -> Vec<u8> {
+        let flags =
+            (system.len() as u64 | u64::from(version >> 4)) | (graphics.len() as u64 | u64::from(version & 0xF)) << 32;
+        let mut file = RSC8_MAGIC.to_le_bytes().to_vec();
+        file.extend(uncompressed_info(0x51).to_le_bytes());
+        file.extend(flags.to_le_bytes());
+        file.extend(system);
+        file.extend(graphics);
+        file
+    }
+
+    #[test]
+    fn a_resource_file_takes_pages_of_another_size() {
+        let file = resource_file(0xA2, &[1; 32], &[2; 16]);
+        let mut res = parse_resource_file(&file).unwrap();
+        assert_eq!((res.version, res.system.len(), res.graphics.len()), (0xA2, 32, 16));
+        res.system.extend([3; 48]);
+        let longer = resource_file_with_pages(&file, &res).unwrap();
+        assert_eq!(&longer[..8], &file[..8]);
+        let back = parse_resource_file(&longer).unwrap();
+        assert_eq!((back.version, back.system.len(), back.graphics.len()), (0xA2, 80, 16));
+        assert_eq!(back.system[32..], [3; 48]);
+        res.system.push(0);
+        assert!(resource_file_with_pages(&file, &res).is_none(), "pages are 16-byte multiples");
+        assert!(resource_file_with_pages(b"not a resource", &res).is_none());
     }
 }

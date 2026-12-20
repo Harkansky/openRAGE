@@ -1939,6 +1939,10 @@ msgid "{} textures"
 msgstr "{} Texturen"
 
 #: crates/openrage-ui/ui/windows/main.slint:2941
+msgid "Loose file, read-only"
+msgstr "Lose Datei, schreibgeschützt"
+
+#: crates/openrage-ui/ui/windows/main.slint:2941
 msgid "Particle textures"
 msgstr "Partikeltexturen"
 
@@ -4638,6 +4642,10 @@ msgstr "Eigene Farben"
 msgid "Livery"
 msgstr "Lackierung"
 
+#: crates/openrage-ui/ui/windows/viewer.slint:984
+msgid "Texture"
+msgstr "Textur"
+
 #: crates/openrage-ui/ui/windows/viewer.slint:1013
 msgid "Click a colour to paint a material; untick to hide it."
 msgstr ""
@@ -5066,3 +5074,47 @@ msgstr "Alle Episoden"
 #: crates/openrage-ui/ui/windows/assets.slint
 msgid "Episode"
 msgstr "Episode"
+
+#: crates/openrage-ui/ui/windows/sound.slint
+msgid "Streamed audio: Replace takes a WAV with one channel for each channel of the stream; a single channel is replaced from the file list. The audio must not be longer than the stream (other sample rates are converted). Channels cannot be added or deleted."
+msgstr "Gestreamtes Audio: Ersetzen nimmt eine WAV-Datei mit einem Kanal für jeden Kanal des Streams; einen einzelnen Kanal ersetzt man in der Dateiliste. Das Audio darf nicht länger sein als der Stream (andere Abtastraten werden umgerechnet). Kanäle können nicht hinzugefügt oder gelöscht werden."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Streamed audio. Unlock editing to replace a channel."
+msgstr "Gestreamtes Audio. Bearbeiten entsperren, um einen Kanal zu ersetzen."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Select a channel and use Replace… (a WAV that is not longer; other sample rates are converted). Channels cannot be added or deleted."
+msgstr "Einen Kanal auswählen und „Ersetzen…“ benutzen (eine WAV-Datei, nicht länger; andere Abtastraten werden umgerechnet). Kanäle können nicht hinzugefügt oder gelöscht werden."
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Year"
+msgstr "Baujahr"
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Base body"
+msgstr "Grundkörper"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Weapon definition (.#mt)"
+msgstr "Waffendefinition (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Ped definition (metapeds.#mt)"
+msgstr "Ped-Definition (metapeds.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Archetype (.#typ)"
+msgstr "Archetyp (.#typ)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Vehicle definition (.#mt)"
+msgstr "Fahrzeugdefinition (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Parts by slot"
+msgstr "Bauteile je Steckplatz"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Handling (vehiclehandling.#mt)"
+msgstr "Handling (vehiclehandling.#mt)"

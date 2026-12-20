@@ -29,7 +29,8 @@ pub const EXECUTABLE: &str = rage_core::game::GTA4_EXE;
 const PROOF_ARCHIVE: &str = "pc/models/cdimages/vehicles.img";
 
 /// Whether `dir` is a GTA IV game folder (the one holding `GTAIV.exe`).
-pub fn is_gta4_dir(dir: &Path) -> bool {
+#[allow(clippy::disallowed_methods)] // reads the programs of one folder: see clippy.toml
+fn is_gta4_dir(dir: &Path) -> bool {
     rage_core::game::Game::programs(dir).contains(&rage_core::game::Game::Gta4)
 }
 

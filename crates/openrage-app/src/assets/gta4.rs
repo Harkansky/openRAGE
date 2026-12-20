@@ -34,10 +34,6 @@ impl Source for Gta4 {
         "GTA IV"
     }
 
-    fn is_dir(&self, dir: &Path) -> bool {
-        crate::gta4::is_gta4_dir(dir)
-    }
-
     fn open(&self, game_dir: &Path) -> Result<Option<Arc<GtaVKeys>>> {
         crate::gta4::register(game_dir)?;
         Ok(None)

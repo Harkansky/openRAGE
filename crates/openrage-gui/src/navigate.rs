@@ -34,7 +34,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     start_index_update(ui);
     // GTA VI: its archives are read through once to find their files. That
     // starts now, not when an archive is opened first.
-    match with_app(|a| a.game_dir.clone()).filter(|d| detect::is_gta6_dir(d)) {
+    match with_app(|a| a.game_dir.clone()).filter(|d| detect::game_of(d, &["gta6"]) == Some(Game::Gta6)) {
         Some(dir) => {
             openrage_app::rpf9::index_in_background(&dir);
             crate::names_ui::offer_list(ui);
@@ -62,8 +62,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
 
 /// Whether the game's whole map can be shown (Tools → Map of the game): GTA VI, GTA V, RDR2 and GTA IV.
 pub(crate) fn has_world_map(dir: &Path) -> bool {
-    let placed_by_map_files = detect::is_gta6_dir(dir) || detect::is_gta5_dir(dir) || detect::is_rdr2_dir(dir);
-    placed_by_map_files || openrage_app::gta4::is_gta4_dir(dir)
+    detect::is_game_dir(dir)
 }
 
 pub(crate) fn rebuild_tree(ui: &AppWindow) {

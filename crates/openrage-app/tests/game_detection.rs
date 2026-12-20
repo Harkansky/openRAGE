@@ -3,7 +3,7 @@
 //!
 //! Each row is one folder (the files in it) and what every way makes of it:
 //! `batch::game_of`, `detect::game_name`, `plugins::game_id`,
-//! `rage_mods::overlay::folder_name`, `assets::Game::of` and the new detection.
+//! `rage_mods::overlay::folder_name`, `assets::game_of` and the new detection.
 //! The rows where the old ways disagree are the point of the table: they are
 //! the folders with the programs of two games, and the one with only GTA VI
 //! archives or no game at all. Moving a caller to `Game::detect` must not
@@ -27,7 +27,7 @@ fn row(files: &[&str]) -> [String; 6] {
         format!("{:?}", detect::game_name(dir)),
         format!("{:?}", plugins::game_id(dir)),
         rage_mods::overlay::folder_name(dir).to_owned(),
-        format!("{:?}", assets::Game::of(dir)),
+        format!("{:?}", assets::game_of(dir)),
         match Game::detect(dir) {
             Detection::Unknown => "Unknown".to_owned(),
             Detection::Found(g) => format!("Found({})", g.name()),
@@ -43,12 +43,12 @@ type Case = (&'static [&'static str], [&'static str; 6]);
 
 #[rustfmt::skip]
 const SINGLE: &[Case] = &[
-    (&["GTA5.exe"],          ["gta5", "Some(\"GTA V\")",          "Gta5", "mods",        "Some(Gta5)", "Found(GTA V)"]),
-    (&["GTA5_Enhanced.exe"], ["gta5", "Some(\"GTA V Enhanced\")", "Gta5", "mods",        "Some(Gta5)", "Found(GTA V Enhanced)"]),
+    (&["GTA5.exe"],          ["gta5", "Some(\"GTA V\")",          "Gta5", "mods",        "Some(Gta5(Legacy))", "Found(GTA V)"]),
+    (&["GTA5_Enhanced.exe"], ["gta5", "Some(\"GTA V Enhanced\")", "Gta5", "mods",        "Some(Gta5(Legacy))", "Found(GTA V Enhanced)"]),
     (&["GTAIV.exe"],         ["gta4", "Some(\"GTA IV\")",         "Gta4", "update",      "Some(Gta4)", "Found(GTA IV)"]),
     (&["RDR2.exe"],          ["rdr2", "Some(\"RDR2\")",           "Rdr2", "lml/replace", "None",       "Found(RDR2)"]),
     // GTA VI: the plugin way has no GTA VI and says GTA V.
-    (&["game_scarlett_master.exe"], ["gta6", "Some(\"GTA VI\")",  "Gta5", "mods",        "None",       "Found(GTA VI)"]),
+    (&["game_scarlett_master.exe"], ["gta6", "Some(\"GTA VI\")",  "Gta5", "mods",        "Some(Gta6)", "Found(GTA VI)"]),
     // No game: `batch` and `plugins` fall back to GTA V.
     (&["readme.txt"],        ["gta5", "None",                     "Gta5", "mods",        "None",       "Unknown"]),
 ];
@@ -56,7 +56,7 @@ const SINGLE: &[Case] = &[
 #[rustfmt::skip]
 const SEVERAL: &[Case] = &[
     // Both programs of GTA V: one game, the Enhanced edition wins everywhere.
-    (&["GTA5.exe", "GTA5_Enhanced.exe"], ["gta5", "Some(\"GTA V Enhanced\")", "Gta5", "mods", "Some(Gta5)", "Found(GTA V Enhanced)"]),
+    (&["GTA5.exe", "GTA5_Enhanced.exe"], ["gta5", "Some(\"GTA V Enhanced\")", "Gta5", "mods", "Some(Gta5(Legacy))", "Found(GTA V Enhanced)"]),
     // GTA IV and GTA V: all ways say GTA IV except `game_name`, which says GTA V (it asks GTA V first).
     (&["GTAIV.exe", "GTA5.exe"],   ["gta4", "Some(\"GTA V\")", "Gta4", "update",      "Some(Gta4)", "Ambiguous(GTA IV, GTA V)"]),
     // RDR2 and GTA V: all old ways say RDR2 (`assets` has no RDR2 and leaves GTA V out too).
@@ -65,7 +65,7 @@ const SEVERAL: &[Case] = &[
     (&["GTAIV.exe", "RDR2.exe"],   ["rdr2", "Some(\"RDR2\")",  "Rdr2", "update",      "Some(Gta4)", "Ambiguous(GTA IV, RDR2)"]),
     // A stray GTA VI program next to GTA IV or GTA V: the old ways keep the other game.
     (&["GTAIV.exe", "game_scarlett_master.exe"], ["gta4", "Some(\"GTA IV\")", "Gta4", "update", "Some(Gta4)", "Ambiguous(GTA IV, GTA VI)"]),
-    (&["GTA5.exe", "game_scarlett_master.exe"],  ["gta5", "Some(\"GTA V\")",  "Gta5", "mods",   "Some(Gta5)", "Ambiguous(GTA V, GTA VI)"]),
+    (&["GTA5.exe", "game_scarlett_master.exe"],  ["gta5", "Some(\"GTA V\")",  "Gta5", "mods",   "Some(Gta5(Legacy))", "Ambiguous(GTA V, GTA VI)"]),
     (&["RDR2.exe", "game_scarlett_master.exe"],  ["rdr2", "Some(\"RDR2\")",   "Rdr2", "lml/replace", "None", "Ambiguous(RDR2, GTA VI)"]),
 ];
 
@@ -95,7 +95,7 @@ fn rpf9_archives_alone_tell_gta6_the_same_as_its_program() {
         assert_eq!(detect::game_name(dir), Some("GTA VI"));
         assert_eq!(format!("{:?}", plugins::game_id(dir)), "Gta5");
         assert_eq!(rage_mods::overlay::folder_name(dir), "mods");
-        assert_eq!(assets::Game::of(dir), None);
+        assert_eq!(assets::game_of(dir), Some(Game::Gta6));
         assert_eq!(Game::detect(dir), Detection::Found(Game::Gta6));
     }
 }
@@ -117,7 +117,7 @@ fn the_outer_steam_folder_of_gta4_is_told_by_nobody_and_normalised_the_same() {
     s.write("GTAIV/GTAIV.exe", b"MZ");
     assert_eq!(openrage_app::gta4::normalize_dir(s.path()), Game::normalize_dir(s.path()));
     assert_eq!(Game::detect(s.path()), Detection::Unknown);
-    assert!(!openrage_app::gta4::is_gta4_dir(s.path()));
+    assert_eq!(openrage_app::detect::game_of(s.path(), &["gta4"]), None);
 }
 
 #[test]

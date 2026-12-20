@@ -189,6 +189,25 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         mods: bool,
     },
+    /// RDR2: write XML (as `xml` prints it, edited) as a file of its own, for a resource's
+    /// `stream` folder: a .ymap or .ytyp, or a `_manifest.ymf`. The structures come from template
+    /// files, the game's own or yours (a .ytyp with rooms and portals, say): for a .ymap or .ytyp
+    /// the first is the base and the others add the structures it lacks; for a PSO file there is
+    /// one, a stock `_manifest.ymf` (names in it are written as hashes).
+    XmlWrite {
+        /// The XML file.
+        xml: PathBuf,
+        /// Where to write the file.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// A file on disk or a virtual path of the game; at least one (repeat for more).
+        #[arg(short, long, required = true)]
+        template: Vec<String>,
+        /// Store the pages as they are, as an archive editor wants them (default: deflated,
+        /// as in a resource's `stream` folder).
+        #[arg(long)]
+        stored: bool,
+    },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).
     Map {
@@ -334,6 +353,9 @@ pub(crate) enum Command {
         /// Instead of only reading files, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio"])]
         anims: bool,
+        /// Instead of only reading files, read every collision file (.ybn); with --list, one line of counts per file.
+        #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims"])]
+        collisions: bool,
     },
     /// Show facts about a Scaleform movie (.gfx) or a Bink video (.bik, .bk2).
     Media {
@@ -380,7 +402,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEXT")]
         import: Option<PathBuf>,
     },
-    /// Replace the meshes of a GTA V drawable (.ydr), fragment (.yft: vehicles, their
+    /// Replace the meshes of a GTA V (or Red Dead Redemption 2) drawable (.ydr), fragment (.yft: vehicles, their
     /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ model. The
     /// model's shaders and textures stay; OBJ materials go to its shaders in order. Vehicles: OBJ
     /// parts named like a bone (`door_dside_f`, `bonnet`) move with it, parts named after the
@@ -396,6 +418,11 @@ pub(crate) enum Command {
     /// --drawable) gets the OBJ as its collision. --collision (.wft): parts of the collision named
     /// like those of the original (`chassis`, `door_dside_f`) replace them. Not tried in the
     /// running game yet.
+    ///
+    /// Red Dead Redemption 2: drawables (.ydr) only, written with --out. The OBJ's meshes replace
+    /// the original's, OBJ materials go to its shaders in order (--shader: all on one). The
+    /// drawable keeps its own textures; those of the OBJ are not used. The new vertices of a
+    /// skinned drawable are all bound like the original's first vertex.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
@@ -506,10 +533,18 @@ pub(crate) enum Command {
         /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
         /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
         /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
-        #[arg(long, value_name = "WAV", conflicts_with_all = ["export", "entries", "find", "entry"])]
+        #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
-        /// With --replace: write the changed file here and leave the game alone.
-        #[arg(long, value_name = "FILE", requires = "replace")]
+        /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as
+        /// `CHANNEL=FILE.wav` (repeatable; channels count from 0, as `openrage audio` lists them).
+        /// A WAV with several channels is mixed down to mono, and another sample rate is converted to
+        /// the channel's (8-, 16-, 24- and 32-bit PCM and 32-bit float are read). It must not be
+        /// longer than the channel; a shorter one is followed by silence. Each channel is given once;
+        /// the other channels stay as they are.
+        #[arg(long, value_name = "CHANNEL=WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
+        replace_channel: Vec<String>,
+        /// With --replace or --replace-channel: write the changed file here and leave the game alone.
+        #[arg(long, value_name = "FILE", requires = "replace_any")]
         save: Option<PathBuf>,
         /// For a .rel file: list all its entries (name or hash, type, size).
         #[arg(long, conflicts_with = "export")]

@@ -6,6 +6,7 @@ pub mod dress;
 pub mod game;
 pub mod gta4;
 pub mod gta5;
+pub mod gta6;
 pub mod modded;
 pub mod packs;
 pub mod paint;
@@ -20,7 +21,8 @@ pub mod weapons;
 #[cfg(test)]
 mod tests;
 
-pub use game::{Game, catalogue, load, supported_games, supports};
+pub use game::{GAMES, GTA5, catalogue, game_of, load, source, supported_games, supports};
+pub use rage_core::game::Game;
 
 /// The DLC pack a file of GTA V belongs to: the folder name after `dlcpacks/`
 /// (`mpchristmas2017`), or `None` for the base game and its updates.
@@ -70,7 +72,7 @@ impl Category {
 pub type Stat = (&'static str, String, &'static str);
 
 /// One entry of a catalogue as the asset explorer shows it, whatever its kind.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Asset {
     /// The game it belongs to; its pictures are kept under that game's name.
     pub game: Game,
@@ -102,10 +104,43 @@ pub struct Asset {
     pub paint: Option<paint::Paint>,
 }
 
+impl Default for Asset {
+    fn default() -> Self {
+        Self {
+            game: GTA5,
+            category: Category::default(),
+            name: String::new(),
+            title: String::new(),
+            class: String::new(),
+            info: String::new(),
+            model_path: None,
+            older_models: Vec::new(),
+            meta_path: String::new(),
+            ids: Vec::new(),
+            stats: Vec::new(),
+            fields: Vec::new(),
+            extra: Vec::new(),
+            paint: None,
+        }
+    }
+}
+
 impl Asset {
-    /// The game's hash of its name (`joaat`, lower case).
+    /// The game's hash of its name (`joaat`, lower case). A name that is only
+    /// known as its hash (`hash_0E0E822D`) is that hash.
     pub fn hash(&self) -> u32 {
-        rage_core::hash::joaat(&self.name.to_ascii_lowercase())
+        let known = self.name.strip_prefix("hash_").filter(|digits| digits.len() == 8);
+        known
+            .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+            .unwrap_or_else(|| rage_core::hash::joaat(&self.name.to_ascii_lowercase()))
+    }
+
+    /// The 64-bit hash a name stands for that is only known as it
+    /// (`hash_0123456789ABCDEF`, GTA VI's entries without a name). Its 32-bit
+    /// name hash is not known: [`Asset::hash`] is then only that of the text.
+    pub fn long_hash(&self) -> Option<u64> {
+        let digits = self.name.strip_prefix("hash_").filter(|digits| digits.len() == 16)?;
+        u64::from_str_radix(digits, 16).ok()
     }
 
     /// The DLC pack or episode it comes from (see [`game::Source::dlc`]): that
@@ -114,7 +149,12 @@ impl Asset {
     pub fn dlc(&self) -> Option<&str> {
         let path =
             if self.meta_path.is_empty() { self.model_path.as_deref().unwrap_or_default() } else { &self.meta_path };
-        self.game.source().dlc(path)
+        self.source().dlc(path)
+    }
+
+    /// The module that knows its game.
+    pub fn source(&self) -> &'static dyn game::Source {
+        source(self.game).expect("an asset belongs to a game with catalogues")
     }
 
     /// Its model files, the newest first.

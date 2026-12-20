@@ -33,8 +33,8 @@ fn no_progress(_: usize, _: usize) {}
 #[test]
 fn only_the_folder_with_the_executable_is_a_game_folder() {
     let g = game("detect");
-    assert!(gta4::is_gta4_dir(g.path()));
-    assert!(!gta4::is_gta4_dir(&g.join("pc")));
+    assert_eq!(gta4::game_folder(&g.join("GTAIV.exe")).as_deref(), Some(g.path()));
+    assert_eq!(gta4::game_folder(&g.join("pc/models")).as_deref(), Some(g.path()));
     let archive = g.join("pc/models/cdimages/vehicles.img");
     assert_eq!(gta4::game_folder(&archive).as_deref(), Some(g.path()));
     assert_eq!(gta4::game_folder(g.path()), None, "the folder itself is not inside one");

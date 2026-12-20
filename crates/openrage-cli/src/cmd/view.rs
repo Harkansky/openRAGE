@@ -175,7 +175,7 @@ pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: O
     }
     let dict = openrage_app::anim::load_clips(game_dir, keys, path)?;
     outln!("{} clips, {} animations", dict.clips.len(), dict.animations.len());
-    if openrage_app::detect::is_gta6_dir(game_dir) {
+    if openrage_app::detect::game_of(game_dir, &["gta6"]) == Some(openrage_app::batch::Game::Gta6) {
         for model in openrage_app::gta6_models::animation_models(game_dir, path, &dict) {
             outln!("fits {model}");
         }
@@ -301,7 +301,7 @@ pub(crate) fn cmd_gta4_replace_sounds(
     wavs: &[PathBuf],
     save: Option<&Path>,
 ) -> Result<()> {
-    if !openrage_app::gta4::is_gta4_dir(game_dir) {
+    if !(openrage_app::detect::game_of(game_dir, &["gta4"]) == Some(openrage_app::batch::Game::Gta4)) {
         bail!("--replace works for GTA IV's sounds");
     }
     let (data, name) = gta4_sound_file(game_dir, path)?;
@@ -321,6 +321,55 @@ pub(crate) fn cmd_gta4_replace_sounds(
         return Ok(());
     }
     cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), None)
+}
+
+/// GTA V: gives channels of a multi-channel stream the audio of WAV files (`CHANNEL=FILE.wav`).
+pub(crate) fn cmd_replace_stream_channels(
+    game_dir: &Path,
+    path: &str,
+    specs: &[String],
+    save: Option<&Path>,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    let awc = openrage_app::audio::load(game_dir, keys.clone(), path)?;
+    awc.stream_writable()?;
+    let mut new = Vec::new();
+    for spec in specs {
+        let (channel, file) = spec.split_once('=').with_context(|| format!("{spec:?}: use CHANNEL=FILE.wav"))?;
+        let channel: usize = channel.trim().parse().with_context(|| format!("{channel:?} is not a channel number"))?;
+        let sound = awc.sounds.get(channel).with_context(|| match awc.sounds.len() {
+            0 => format!("the stream has no channels, not {channel}"),
+            n => format!("the stream has {n} channels (0 to {}), not {channel}", n - 1),
+        })?;
+        if new.iter().any(|(c, _)| *c == channel) {
+            anyhow::bail!("channel {channel} is given twice");
+        }
+        let wav = fs::read(file).with_context(|| format!("reading {file}"))?;
+        let pcm = rage_formats::wav::read_wav(&wav).with_context(|| file.to_owned())?;
+        let pcm = if pcm.channels > 1 {
+            outln!("{file}: {} channels mixed down to mono", pcm.channels);
+            pcm.mixed_to_mono()
+        } else {
+            pcm
+        };
+        let pcm = if pcm.sample_rate == sound.sample_rate {
+            pcm
+        } else {
+            outln!("{file}: converted from {} Hz to {} Hz", pcm.sample_rate, sound.sample_rate);
+            pcm.resampled(sound.sample_rate)
+        };
+        outln!("channel {channel}: {} samples ({:.2} s) of {}", pcm.samples.len(), pcm.duration_secs(), sound.samples);
+        new.push((channel, pcm.samples));
+    }
+    let refs: Vec<(usize, &[i16])> = new.iter().map(|(c, s)| (*c, s.as_slice())).collect();
+    let data = awc.with_stream_channels_replaced(&refs)?;
+    let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or(path);
+    if let Some(out) = save {
+        fs::write(out, &data)?;
+        outln!("Saved {}", out.display());
+        return Ok(());
+    }
+    cmd_edit(game_dir, path, Op::Set(data), &format!("New audio for {name}"), keys)
 }
 
 /// The container's sounds and the first chunks of its first streams.
@@ -738,7 +787,8 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
 
 fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     use openrage_app::texttable::{self, Kind};
-    let yldb = texttable::is_rdr2_text_table(path) && openrage_app::detect::is_rdr2_dir(game_dir);
+    let yldb = texttable::is_rdr2_text_table(path)
+        && openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(openrage_app::batch::Game::Rdr2);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
     let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {

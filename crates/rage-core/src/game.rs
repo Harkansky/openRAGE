@@ -101,6 +101,7 @@ impl Game {
 
     /// What the folder `dir` holds. Games are told by their program; GTA VI is
     /// also told by RPF9 archives when no program of any game is there.
+    #[allow(clippy::disallowed_methods)] // the detector is what reads the programs: see clippy.toml
     pub fn detect(dir: &Path) -> Detection {
         let found = Self::programs(dir);
         match found.as_slice() {
