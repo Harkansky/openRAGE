@@ -233,7 +233,11 @@ pub(crate) fn cmd_replace_model(
     o: ReplaceOptions,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let (rpf, id) = match rage_mods::resolve(game_dir, vpath, keys.clone())?.0 {
+    let node = rage_mods::resolve(game_dir, vpath, keys.clone())?.0;
+    if matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
+        return super::rdr2_model::replace_rdr2_drawable(node, vpath, obj, &o);
+    }
+    let (rpf, id) = match node {
         Node::ArchiveFile(rpf, id) => (rpf, id),
         Node::Gta4File(a, id) => return gta4_model::replace(game_dir, vpath, &a.read(id)?, obj, &o),
         _ => bail!("{vpath} is not a file inside an archive"),
