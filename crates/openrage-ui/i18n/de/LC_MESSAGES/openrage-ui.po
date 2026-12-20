@@ -826,6 +826,10 @@ msgstr "Zeilen nicht mehr umbrechen"
 msgid "Tour of this view"
 msgstr "Tour durch diese Ansicht"
 
+#: crates/openrage-ui/ui/windows/editor.slint:381
+msgid "Lines: {}"
+msgstr "Zeilen: {}"
+
 #: crates/openrage-ui/ui/windows/editor.slint:329
 msgid "Read-only until you unlock"
 msgstr "Schreibgeschützt, bis du entsperrst"
