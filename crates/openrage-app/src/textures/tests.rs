@@ -174,9 +174,21 @@ fn a_picture_becomes_a_texture_like_the_one_it_replaces() {
     let t = texture_from_file("old", &path, &ImportOptions::default(), Some(&old)).unwrap();
     assert_eq!((t.width, t.height, t.format), (20, 12, Format::BC3_UNORM_SRGB));
     assert_eq!(t.data.len(), t.expected_size().unwrap());
-    // Nothing to follow: BC1 for an opaque picture, data (not colour).
-    let new = texture_from_file("new", &path, &ImportOptions::default(), None).unwrap();
-    assert_eq!(new.format, Format::BC1_UNORM);
+    // Nothing to follow: BC1 for an opaque picture, colour unless the name says it holds data.
+    let new = texture_from_file("new_ab", &path, &ImportOptions::default(), None).unwrap();
+    assert_eq!(new.format, Format::BC1_UNORM_SRGB);
+    let normals = texture_from_file("new_nm", &path, &ImportOptions::default(), None).unwrap();
+    assert_eq!(normals.format, Format::BC1_UNORM);
+}
+
+#[test]
+fn only_maps_of_data_are_linear_by_name() {
+    for data in ["rock_nm", "ROCK_N", "rock_ma", "rock_mb"] {
+        assert!(!srgb_by_name(data), "{data}");
+    }
+    for colour in ["rock_ab", "rock_abal", "rock", "enamel", "name"] {
+        assert!(srgb_by_name(colour), "{colour}");
+    }
 }
 
 #[test]

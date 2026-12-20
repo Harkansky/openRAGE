@@ -5079,6 +5079,30 @@ msgstr "Alle Episoden"
 msgid "Episode"
 msgstr "Episode"
 
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Format of imported pictures"
+msgstr "Format importierter Bilder"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Same format"
+msgstr "Gleiches Format"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Automatic"
+msgstr "Automatisch"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Size of imported pictures"
+msgstr "Größe importierter Bilder"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Picture size"
+msgstr "Bildgröße"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Same size"
+msgstr "Gleiche Größe"
+
 #: crates/openrage-ui/ui/windows/sound.slint
 msgid "Streamed audio: Replace takes a WAV with one channel for each channel of the stream; a single channel is replaced from the file list. The audio must not be longer than the stream (other sample rates are converted). Channels cannot be added or deleted."
 msgstr "Gestreamtes Audio: Ersetzen nimmt eine WAV-Datei mit einem Kanal für jeden Kanal des Streams; einen einzelnen Kanal ersetzt man in der Dateiliste. Das Audio darf nicht länger sein als der Stream (andere Abtastraten werden umgerechnet). Kanäle können nicht hinzugefügt oder gelöscht werden."
