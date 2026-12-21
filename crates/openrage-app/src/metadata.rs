@@ -80,7 +80,8 @@ fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
         return from_psin(data);
     }
     if rage_formats::pso::is_pso(data) {
-        return if rdr2 { from_pso(data, true) } else { from_pso_either(data) };
+        // A loose file of a game not known says by its layout whether it is Red Dead's.
+        return from_pso(data, rdr2 || rage_formats::pso::is_rdr2(data));
     }
     if rage_formats::rbf::is_rbf(data) {
         let (text, errors, root) = rage_formats::rbf::to_xml(data)?;
@@ -97,19 +98,6 @@ fn from_psin(data: &[u8]) -> Result<Xml> {
     let psin = rage_formats::psin::parse(data)?;
     let (text, errors) = psin.to_xml();
     Ok(Xml { text, encoding: Encoding::Pso, root: Some(psin.root_type()), errors })
-}
-
-/// A PSO file of a game not known (a loose `_manifest.ymf`, say): read as a GTA V one, and as
-/// a Red Dead Redemption 2 one (whose pointers differ) when only that reads without problems.
-fn from_pso_either(data: &[u8]) -> Result<Xml> {
-    let gta = from_pso(data, false);
-    if gta.as_ref().is_ok_and(|x| x.errors.is_empty()) {
-        return gta;
-    }
-    match from_pso(data, true) {
-        Ok(x) if x.errors.is_empty() => Ok(x),
-        _ => gta,
-    }
 }
 
 fn from_pso(data: &[u8], rdr2: bool) -> Result<Xml> {
