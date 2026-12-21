@@ -79,7 +79,7 @@ impl Rows {
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("error: {e:#}");
+        eprintln!("error: {}", openrage_app::mods::explain_error(&e));
         std::process::exit(1);
     }
 }
